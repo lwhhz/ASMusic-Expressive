@@ -581,6 +581,57 @@ class AppController(
     }
     // endregion
 
+    // region 本地歌单排序
+
+    /** 在本地歌单内上 / 下移动歌曲（[offset] 为 -1 / +1）：按当前顺序重排、写盘成功后刷新。 */
+    fun moveLocalPlaylistTrack(
+        playlistId: String,
+        orderedTrackKeys: List<String>,
+        trackKey: String,
+        offset: Int,
+    ) {
+        val index = orderedTrackKeys.indexOf(trackKey)
+        val targetIndex = index + offset
+        if (index < 0 || targetIndex !in orderedTrackKeys.indices) return
+        val reordered = orderedTrackKeys.toMutableList().apply { add(targetIndex, removeAt(index)) }
+        scope.launch {
+            val ok = runCatching { ports.library.reorderLocalPlaylistTracks(playlistId, reordered) }.getOrDefault(false)
+            if (ok) {
+                refresh()
+                showMessage("已调整歌曲顺序")
+            } else {
+                showMessage("调整歌曲顺序失败，请稍后重试")
+            }
+        }
+    }
+
+    /** 把本地歌单在"我的歌单"的本地部分上 / 下移动一位（[offset] 为 -1 / +1）。 */
+    fun moveLocalPlaylist(
+        playlistId: String,
+        offset: Int,
+    ) {
+        scope.launch {
+            val playlists = runCatching { ports.library.localPlaylists() }.getOrNull()
+            if (playlists == null) {
+                showMessage("调整歌单顺序失败，请稍后重试")
+                return@launch
+            }
+            val ids = playlists.map { it.sourceId }
+            val index = ids.indexOf(playlistId)
+            val targetIndex = index + offset
+            if (index < 0 || targetIndex !in ids.indices) return@launch
+            val reordered = ids.toMutableList().apply { add(targetIndex, removeAt(index)) }
+            val ok = runCatching { ports.library.reorderLocalPlaylists(reordered) }.getOrDefault(false)
+            if (ok) {
+                refresh()
+                showMessage("已调整歌单顺序")
+            } else {
+                showMessage("调整歌单顺序失败，请稍后重试")
+            }
+        }
+    }
+    // endregion
+
     fun refresh() {
         _state.update { it.copy(refreshToken = it.refreshToken + 1) }
     }

@@ -663,3 +663,31 @@ classic 已废弃，不再作为性能或体验对照基线。
 - `:expressive-ui:testDebugUnitTest`：**102 项**全通过（批次 4 后 95 项 → +7：`PlaylistManagementRobolectricTest` 4→8、`AppControllerTest` 13→15、`ExtensionRegistriesTest` 5→6）。
 - `:androidApp:testDebugUnitTest`：**221 项**全通过。
 - 本批只做单元测试与 Robolectric 验证，未重新构建/安装 Release APK。
+## 24. 任务 1 批次 6：本地歌单歌曲与歌单重排（2026-12-25）
+
+### 24.1 端口与适配
+- `LibraryPort` 新增 `reorderLocalPlaylistTracks(playlistId, orderedTrackKeys)` 与 `reorderLocalPlaylists(orderedIds)`（默认 `false`）；未列出的歌曲 / 歌单保持原相对顺序排在最后，与 `LocalPlaylistRepository.reorder` / `reorderPlaylists` 语义一致。
+- `LegacyMusicAdapter` 分别转发 `bridge.reorderLocalPlaylist` 与 `bridge.reorderLocalPlaylists`（空列表直接返回 `false`）；`FakeMusicPorts` 用相同算法在内存实现，供单测与预览使用。
+- `MusicPorts` 注释说明：只影响歌单内顺序 / 歌单顺序，不修改下载或本地文件。
+
+### 24.2 歌曲上移 / 下移（注册表驱动）
+- `TrackActionContext` 新增 `orderedTrackKeys: List<String> = emptyList()`（本地歌单内的完整歌曲顺序）；`TrackRow` 新增 `localTrackOrder: List<String> = emptyList()` 并透传到上下文；`detailSupplementalItems` 只在本地歌单详情传入 `detail.tracks.map { it.key }`。
+- `ExpressiveComposition` 默认歌曲动作：本地歌单内 `index > 0` 提供“上移”（priority 8，`KeyboardArrowUp`）；`index < lastIndex` 提供“下移”（priority 7，`KeyboardArrowDown`）；弹层顺序为 添加到歌单(10) → 上移(8) → 下移(7) → 从当前歌单移除(5)。处理器调用 `controller.moveLocalPlaylistTrack(...)`。
+- `AppController.moveLocalPlaylistTrack(playlistId, orderedTrackKeys, trackKey, offset)`：越界或未知歌曲直接忽略；重排后调用端口；成功 `refresh()` + “已调整歌曲顺序”，失败“调整歌曲顺序失败，请稍后重试”。
+
+### 24.3 本地歌单排序
+- `PlaylistActionTarget` 新增 `orderIndex: Int = -1` 与 `orderCount: Int = 0`。
+- `LocalPlaylistDetailScreen` 新增第二路加载 `localPlaylists`（key `"local-playlist-order"`，随 `refreshToken` 刷新），计算当前歌单在本地歌单中的位置并写入 `PlaylistActionTarget`；默认歌单动作在 `isLocal` 且 `orderIndex > 0` 时提供“上移歌单”(8)，`orderIndex < orderCount - 1` 时提供“下移歌单”(7)，菜单顺序为 重命名(10) → 上移歌单(8) → 下移歌单(7) → 删除歌单(0)。只有一个本地歌单或顺序未知时不显示移动项。
+- `AppController.moveLocalPlaylist(playlistId, offset)`：读取 `localPlaylists()` 当前顺序、交换一位后调用 `reorderLocalPlaylists`；成功 `refresh()` + “已调整歌单顺序”，失败“调整歌单顺序失败，请稍后重试”。
+
+### 24.4 测试与验证
+- `FakeMusicPortsLocalPlaylistTest` +1：重排歌曲（未列出项后置、缺失歌单返回 `false`）；重排歌单（先交换两首，再传单个 id 验证未列出的歌单排在最后）。
+- `AppControllerTest` +2：`moveLocalPlaylistTrack` 重排 / 刷新 / 提示 / 越界忽略；`moveLocalPlaylist` 交换本地歌单顺序 / 提示 / 已在首位再上移忽略。
+- `PlaylistManagementRobolectricTest` +2：本地歌单详情第一首只有“下移”没有“上移”，下移后数据与界面行序同步变化，最后一首再“上移”；菜单中“上移歌单 / 下移歌单”按位置显隐并交换本地歌单在 `seed` 中的顺序。
+- 结果：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary` 通过；`:expressive-ui:testDebugUnitTest` **107 项**全通过（批次 5 后 102 → +5：Robolectric 2、`AppControllerTest` 2、`FakeMusicPortsLocalPlaylistTest` 1）；`:androidApp:testDebugUnitTest` **221 项**全通过。
+
+### 24.5 自查评审
+- 共享界面仍无来源 / 类型硬分支：移动项由注册表根据 `orderIndex / orderCount` 与 `TrackActionContext.orderedTrackKeys` 生成，`TrackRow` 与 `DetailScreens` 不判断动作 id 或歌单来源。
+- 任务 1 验收的“新建、改名、加歌、移出、重排、删除”均已具备界面、控制器与端口；重排采用可访问的“上移 / 下移”菜单项而非拖拽（拖拽可作为后续增强）。歌单顺序在本地歌单详情的管理菜单中调整，与重命名、删除共用同一菜单。
+- 加歌去重（按 `TrackUi.key` 跳过已有歌曲）、未列出项后置排序与 repository 写盘逻辑一致；旧 JSON 迁移、原子写入失败不改内存已由批次 3 单测覆盖。
+- 本批只做单元测试与 Robolectric 验证，未重新构建 / 安装 Release APK。

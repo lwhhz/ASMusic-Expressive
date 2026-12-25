@@ -259,4 +259,39 @@ class AppControllerTest {
         assertEquals(listOf(track.key), created.tracks.map { it.key })
         assertEquals("已创建并添加到歌单《夜跑》", controller.state.value.message)
     }
+
+    @Test
+    fun moveLocalPlaylistTrackReordersAndReports() {
+        val ordered = listOf("demo:1", "demo:2", "demo:3")
+        val tokenBefore = controller.state.value.refreshToken
+
+        controller.moveLocalPlaylistTrack("9001", ordered, trackKey = "demo:3", offset = -1)
+
+        val local = seed.localPlaylists.single()
+        val movedKeys = local.tracks.map { it.key }
+        assertEquals(listOf("demo:1", "demo:3", "demo:2"), movedKeys)
+        assertEquals(tokenBefore + 1, controller.state.value.refreshToken)
+        assertEquals("已调整歌曲顺序", controller.state.value.message)
+
+        // 越界（已在最前仍上移）直接忽略：列表与提示保持不变。
+        controller.moveLocalPlaylistTrack("9001", movedKeys, trackKey = "demo:1", offset = -1)
+        val unchangedLocal = seed.localPlaylists.single()
+        val unchanged = unchangedLocal.tracks.map { it.key }
+        assertEquals(listOf("demo:1", "demo:3", "demo:2"), unchanged)
+        assertEquals("已调整歌曲顺序", controller.state.value.message)
+    }
+
+    @Test
+    fun moveLocalPlaylistReordersOnlyLocalPlaylistsAndReports() {
+        seed.addLocalPlaylist("周末歌单")
+        assertEquals(listOf("本地收藏", "周末歌单"), seed.localPlaylists.map { it.name })
+
+        controller.moveLocalPlaylist("9002", offset = -1)
+
+        assertEquals(listOf("周末歌单", "本地收藏"), seed.localPlaylists.map { it.name })
+        assertEquals("已调整歌单顺序", controller.state.value.message)
+
+        controller.moveLocalPlaylist("9002", offset = -1)
+        assertEquals(listOf("周末歌单", "本地收藏"), seed.localPlaylists.map { it.name })
+    }
 }

@@ -4,6 +4,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.registry.BadgeSpec
@@ -79,7 +81,7 @@ private fun ExpressiveRegistries.registerDefaultPlaylistOpenRules(controller: Ap
     )
 }
 
-/** 默认歌曲动作：任意歌曲可「添加到歌单」，位于本地歌单详情时可「从当前歌单移除」。 */
+/** 默认歌曲动作：任意歌曲可「添加到歌单」；位于本地歌单详情时可按当前位置「上移 / 下移」或「从当前歌单移除」。 */
 private fun ExpressiveRegistries.registerDefaultTrackActions(controller: AppController) {
     trackActions.register { context ->
         buildList {
@@ -92,6 +94,27 @@ private fun ExpressiveRegistries.registerDefaultTrackActions(controller: AppCont
                 ),
             )
             if (context.localPlaylistId != null) {
+                val index = context.orderedTrackKeys.indexOf(context.track.key)
+                if (index > 0) {
+                    add(
+                        TrackActionSpec(
+                            id = "move-up",
+                            label = "上移",
+                            icon = Icons.Rounded.KeyboardArrowUp,
+                            priority = 8,
+                        ),
+                    )
+                }
+                if (index >= 0 && index < context.orderedTrackKeys.lastIndex) {
+                    add(
+                        TrackActionSpec(
+                            id = "move-down",
+                            label = "下移",
+                            icon = Icons.Rounded.KeyboardArrowDown,
+                            priority = 7,
+                        ),
+                    )
+                }
                 add(
                     TrackActionSpec(
                         id = "remove-from-playlist",
@@ -104,6 +127,14 @@ private fun ExpressiveRegistries.registerDefaultTrackActions(controller: AppCont
         }
     }
     trackActions.registerHandler("add-to-playlist") { context -> controller.openAddToPlaylist(context.track) }
+    trackActions.registerHandler("move-up") { context ->
+        val playlistId = context.localPlaylistId ?: return@registerHandler
+        controller.moveLocalPlaylistTrack(playlistId, context.orderedTrackKeys, context.track.key, offset = -1)
+    }
+    trackActions.registerHandler("move-down") { context ->
+        val playlistId = context.localPlaylistId ?: return@registerHandler
+        controller.moveLocalPlaylistTrack(playlistId, context.orderedTrackKeys, context.track.key, offset = 1)
+    }
     trackActions.registerHandler("remove-from-playlist") { context ->
         val playlistId = context.localPlaylistId ?: return@registerHandler
         controller.removeTrackFromLocalPlaylist(playlistId, context.track)
@@ -178,29 +209,53 @@ private fun ExpressiveRegistries.registerDefaultPlaylistCreation(controller: App
     }
 }
 
-/** 默认歌单管理动作：本地歌单支持重命名与删除；在线歌单由能力决定，不在此返回。 */
+/** 默认歌单管理动作：本地歌单支持重命名、在本地歌单中上移 / 下移与删除；在线歌单由能力决定，不在此返回。 */
 private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppController) {
     playlistActions.register { target ->
         if (!target.isLocal) {
             emptyList()
         } else {
-            listOf(
-                PlaylistActionSpec(
-                    id = "rename",
-                    label = "重命名",
-                    icon = Icons.Rounded.Edit,
-                    priority = 10,
-                ),
-                PlaylistActionSpec(
-                    id = "delete",
-                    label = "删除歌单",
-                    icon = Icons.Rounded.DeleteOutline,
-                    destructive = true,
-                    priority = 0,
-                    confirmationMessage = "删除后不可恢复；歌单里的歌曲、下载与本地文件不会被删除。",
-                    confirmationConfirmLabel = "删除",
-                ),
-            )
+            buildList {
+                add(
+                    PlaylistActionSpec(
+                        id = "rename",
+                        label = "重命名",
+                        icon = Icons.Rounded.Edit,
+                        priority = 10,
+                    ),
+                )
+                if (target.orderIndex > 0) {
+                    add(
+                        PlaylistActionSpec(
+                            id = "move-up",
+                            label = "上移歌单",
+                            icon = Icons.Rounded.KeyboardArrowUp,
+                            priority = 8,
+                        ),
+                    )
+                }
+                if (target.orderIndex >= 0 && target.orderIndex < target.orderCount - 1) {
+                    add(
+                        PlaylistActionSpec(
+                            id = "move-down",
+                            label = "下移歌单",
+                            icon = Icons.Rounded.KeyboardArrowDown,
+                            priority = 7,
+                        ),
+                    )
+                }
+                add(
+                    PlaylistActionSpec(
+                        id = "delete",
+                        label = "删除歌单",
+                        icon = Icons.Rounded.DeleteOutline,
+                        destructive = true,
+                        priority = 0,
+                        confirmationMessage = "删除后不可恢复；歌单里的歌曲、下载与本地文件不会被删除。",
+                        confirmationConfirmLabel = "删除",
+                    ),
+                )
+            }
         }
     }
     playlistActions.registerHandler("rename") { target ->
@@ -214,6 +269,8 @@ private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppC
             ),
         )
     }
+    playlistActions.registerHandler("move-up") { target -> controller.moveLocalPlaylist(target.playlistId, offset = -1) }
+    playlistActions.registerHandler("move-down") { target -> controller.moveLocalPlaylist(target.playlistId, offset = 1) }
     playlistActions.registerHandler("delete") { target ->
         controller.deleteLocalPlaylist(target.playlistId, target.title)
     }

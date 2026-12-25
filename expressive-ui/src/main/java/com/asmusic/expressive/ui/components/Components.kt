@@ -506,6 +506,7 @@ fun TrackRow(
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     localPlaylistId: String? = null,
+    localTrackOrder: List<String> = emptyList(),
 ) {
     val clickModifier =
         if (onClick != null) {
@@ -601,7 +602,8 @@ fun TrackRow(
         }
         // 「更多」按钮完全由 TrackActionRegistry 的贡献决定：没有动作或没有弹层入口时不占位。
         val actionLauncher = LocalTrackActionLauncher.current
-        val actionContext = TrackActionContext(track = track, localPlaylistId = localPlaylistId)
+        val actionContext =
+            TrackActionContext(track = track, localPlaylistId = localPlaylistId, orderedTrackKeys = localTrackOrder)
         val rowActions =
             if (actionLauncher != null) {
                 LocalExpressiveRegistries.current.trackActions.actionsFor(actionContext)

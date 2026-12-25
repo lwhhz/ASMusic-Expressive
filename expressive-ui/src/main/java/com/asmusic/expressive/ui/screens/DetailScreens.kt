@@ -106,13 +106,28 @@ fun LocalPlaylistDetailScreen(
             controller.ports.library.localPlaylistTracks(route.playlist)
         }
     val badges = remember(route.playlist) { registries.badges.badgesFor(route.playlist.toBadgeSubject()) }
+    // 本地歌单顺序用于管理菜单判断「上移歌单 / 下移歌单」是否可用；其他来源歌单不参与排序。
+    val orderLoad = rememberLoad("local-playlist-order", state.refreshToken) { controller.ports.library.localPlaylists() }
+    val localPlaylists =
+        when (orderLoad) {
+            is LoadState.Success -> orderLoad.value
+            else -> emptyList()
+        }
     // 重命名后路由上仍带着旧标题，管理动作优先使用详情加载到的最新标题。
     val targetTitle =
         when (load) {
             is LoadState.Success -> load.value.title
             else -> route.playlist.title
         }
-    val target = remember(route.playlist, targetTitle) { route.playlist.toPlaylistActionTarget().copy(title = targetTitle) }
+    val orderIndex = localPlaylists.indexOfFirst { it.sourceId == route.playlist.sourceId }
+    val target =
+        remember(route.playlist, targetTitle, orderIndex, localPlaylists.size) {
+            route.playlist.toPlaylistActionTarget().copy(
+                title = targetTitle,
+                orderIndex = orderIndex,
+                orderCount = localPlaylists.size,
+            )
+        }
     val actions = registries.playlistActions.actionsFor(target)
     val topActions: (@Composable RowScope.() -> Unit)? =
         if (actions.isEmpty()) {
@@ -480,6 +495,7 @@ private fun LazyListScope.detailSupplementalItems(
                 onAction = { controller.playAll(detail.tracks) },
             )
         }
+        val localTrackOrder = if (localPlaylistId != null) detail.tracks.map { it.key } else emptyList()
         itemsIndexed(detail.tracks, key = { _, track -> "detail-${track.key}" }) { index, track ->
             val current = state.player.current?.key == track.key
             TrackRow(
@@ -489,6 +505,7 @@ private fun LazyListScope.detailSupplementalItems(
                 isPlaying = current && state.player.isPlaying,
                 onClick = { controller.playFrom(detail.tracks, track) },
                 localPlaylistId = localPlaylistId,
+                localTrackOrder = localTrackOrder,
             )
         }
     }

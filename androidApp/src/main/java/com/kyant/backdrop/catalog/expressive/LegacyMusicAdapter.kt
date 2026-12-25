@@ -655,6 +655,19 @@ class LegacyMusicAdapter(
                 return safe(false) { bridge.removeSongsFromLocalPlaylist(playlistId, trackKeys) }
             }
 
+            override suspend fun reorderLocalPlaylistTracks(
+                playlistId: String,
+                orderedTrackKeys: List<String>,
+            ): Boolean {
+                if (orderedTrackKeys.isEmpty()) return false
+                return safe(false) { bridge.reorderLocalPlaylist(playlistId, orderedTrackKeys) }
+            }
+
+            override suspend fun reorderLocalPlaylists(orderedIds: List<String>): Boolean {
+                if (orderedIds.isEmpty()) return false
+                return safe(false) { bridge.reorderLocalPlaylists(orderedIds) }
+            }
+
             override suspend fun localTracks(): List<TrackUi> = safe(emptyList()) { bridge.scanLocalMusic() }.map { it.toUi() }
 
             override suspend fun downloadedTracks(): List<TrackUi> =

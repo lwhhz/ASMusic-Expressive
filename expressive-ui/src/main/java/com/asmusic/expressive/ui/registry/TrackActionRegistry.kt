@@ -4,11 +4,15 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.asmusic.expressive.ui.port.TrackUi
 
-/** 歌曲「更多」动作的上下文：歌曲本身，以及当前所在的本地歌单（不在本地歌单详情时为 null）。 */
+/**
+ * 歌曲「更多」动作的上下文：歌曲本身、当前所在本地歌单（不在本地歌单详情时为 null），
+ * 以及本地歌单内的完整歌曲顺序（用于判断上移 / 下移是否可用）。
+ */
 @Immutable
 data class TrackActionContext(
     val track: TrackUi,
     val localPlaylistId: String? = null,
+    val orderedTrackKeys: List<String> = emptyList(),
 )
 
 /** 歌曲动作的不可变描述；[id] 同时是语义动作 id，用于绑定处理器。 */

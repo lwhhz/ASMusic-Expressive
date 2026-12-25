@@ -16,6 +16,10 @@ data class PlaylistActionTarget(
     val originId: String = "",
     val capabilities: Set<String> = emptySet(),
     val isLocal: Boolean = false,
+    /** 在同类可排序歌单中的位置；-1 表示未知或不可排序。 */
+    val orderIndex: Int = -1,
+    /** 同类可排序歌单总数；0 表示未知。 */
+    val orderCount: Int = 0,
 )
 
 /** 歌单管理动作的不可变描述；需要二次确认时由 [confirmationMessage] 提供确认文案。 */

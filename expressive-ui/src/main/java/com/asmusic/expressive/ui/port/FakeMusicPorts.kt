@@ -460,6 +460,30 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
                 return true
             }
 
+            override suspend fun reorderLocalPlaylistTracks(
+                playlistId: String,
+                orderedTrackKeys: List<String>,
+            ): Boolean {
+                val local = seed.localPlaylists.firstOrNull { it.id == playlistId } ?: return false
+                val current = local.tracks.toList()
+                val byKey = current.associateBy { it.key }
+                val wanted = orderedTrackKeys.toSet()
+                val ordered = orderedTrackKeys.mapNotNull { byKey[it] } + current.filterNot { it.key in wanted }
+                local.tracks.clear()
+                local.tracks += ordered
+                return true
+            }
+
+            override suspend fun reorderLocalPlaylists(orderedIds: List<String>): Boolean {
+                val current = seed.localPlaylists.toList()
+                val byId = current.associateBy { it.id }
+                val wanted = orderedIds.toSet()
+                val ordered = orderedIds.mapNotNull { byId[it] } + current.filterNot { it.id in wanted }
+                seed.localPlaylists.clear()
+                seed.localPlaylists += ordered
+                return true
+            }
+
             override fun hasLocalPermission() = false
 
             override suspend fun requestLocalPermission() = false

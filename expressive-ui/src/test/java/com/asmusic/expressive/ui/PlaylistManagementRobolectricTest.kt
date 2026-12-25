@@ -313,4 +313,65 @@ class PlaylistManagementRobolectricTest {
             fakeActionClicks == 1
         }
     }
+
+    @Test
+    fun localPlaylistDetailMovesTrackDownAndUpFromActionSheet() {
+        val seed = FakeMusicState()
+        mount(fakePorts(seed))
+        openLibrary()
+        scrollAndClick("本地收藏")
+        waitForText("3 首歌曲")
+        waitForDescription("更多操作：夜航信号")
+        rule.onNodeWithContentDescription("更多操作：夜航信号").performSemanticsAction(SemanticsActions.OnClick)
+
+        waitForText("歌曲操作")
+        waitForText("下移")
+        assertTrue(rule.onAllNodesWithText("上移").fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithText("下移").performSemanticsAction(SemanticsActions.OnClick)
+
+        waitForText("已调整歌曲顺序")
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            val local = seed.localPlaylists.single()
+            local.tracks.map { it.key } == listOf("demo:2", "demo:1", "demo:3")
+        }
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            val movedUp = rule.onAllNodesWithText("慢速环线").fetchSemanticsNodes().firstOrNull()
+            val movedDown = rule.onAllNodesWithText("夜航信号").fetchSemanticsNodes().firstOrNull()
+            movedUp != null && movedDown != null && movedUp.boundsInRoot.top < movedDown.boundsInRoot.top
+        }
+
+        scrollToDescription("更多操作：雨停之前")
+        waitForDescription("更多操作：雨停之前")
+        rule.onNodeWithContentDescription("更多操作：雨停之前").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("上移")
+        rule.onNodeWithText("上移").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            val local = seed.localPlaylists.single()
+            local.tracks.map { it.key } == listOf("demo:2", "demo:3", "demo:1")
+        }
+    }
+
+    @Test
+    fun localPlaylistMenuMovesPlaylistUpAmongLocalPlaylists() {
+        val seed = FakeMusicState()
+        seed.addLocalPlaylist("周末歌单")
+        mount(fakePorts(seed))
+        openLibrary()
+        waitForText("周末歌单")
+        scrollAndClick("周末歌单")
+        waitForText("0 首歌曲")
+        rule.onNodeWithContentDescription("歌单管理").performClick()
+        waitForText("上移歌单")
+        assertTrue(rule.onAllNodesWithText("下移歌单").fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithText("上移歌单").performClick()
+
+        waitForText("已调整歌单顺序")
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            seed.localPlaylists.map { it.name } == listOf("周末歌单", "本地收藏")
+        }
+    }
 }

@@ -50,4 +50,31 @@ class FakeMusicPortsLocalPlaylistTest {
             assertEquals(0, library.localPlaylists().count { it.sourceId == created.sourceId })
             assertTrue(library.localPlaylistTracks(created).warning != null)
         }
+
+    @Test
+    fun fakeLibraryPortReordersLocalPlaylistTracksAndPlaylists() =
+        runBlocking {
+            val seed = FakeMusicState()
+            val library = fakePorts(seed).library
+            val created = library.createLocalPlaylist("周末歌单")
+            assertNotNull(created)
+            val playlistId = created!!.sourceId
+            val added = seed.tracks.take(3)
+            assertTrue(library.addTracksToLocalPlaylist(playlistId, added))
+            val keys = added.map { it.key }
+
+            assertTrue(library.reorderLocalPlaylistTracks(playlistId, listOf(keys[2], keys[0])))
+            val detail = library.localPlaylistTracks(created)
+            assertEquals(listOf(keys[2], keys[0], keys[1]), detail.tracks.map { it.key })
+            assertFalse(library.reorderLocalPlaylistTracks("missing", keys))
+
+            val firstId = seed.localPlaylists.first().id
+            assertTrue(library.reorderLocalPlaylists(listOf(playlistId, firstId)))
+            val reorderedPlaylists = library.localPlaylists()
+            assertEquals(listOf(playlistId, firstId), reorderedPlaylists.map { it.sourceId })
+            // 未列出的歌单保持原相对顺序排在最后
+            assertTrue(library.reorderLocalPlaylists(listOf(firstId)))
+            val tailPlaylists = library.localPlaylists()
+            assertEquals(listOf(firstId, playlistId), tailPlaylists.map { it.sourceId })
+        }
 }

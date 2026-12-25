@@ -550,6 +550,15 @@ interface LibraryPort {
         playlistId: String,
         trackKeys: Set<String>,
     ): Boolean = false
+
+    /** 重排本地歌单内歌曲；[orderedTrackKeys] 未列出的歌曲保持原相对顺序排在最后。 */
+    suspend fun reorderLocalPlaylistTracks(
+        playlistId: String,
+        orderedTrackKeys: List<String>,
+    ): Boolean = false
+
+    /** 重排本地歌单顺序；[orderedIds] 未列出的歌单保持原相对顺序排在最后，不受支持或写盘失败返回 false。 */
+    suspend fun reorderLocalPlaylists(orderedIds: List<String>): Boolean = false
     // endregion
 }
 

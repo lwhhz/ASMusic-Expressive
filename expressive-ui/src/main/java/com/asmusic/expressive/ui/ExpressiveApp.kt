@@ -50,6 +50,8 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +63,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -130,24 +133,15 @@ import com.asmusic.expressive.ui.port.CoverColorModeUi
 import com.asmusic.expressive.ui.port.LyricsUi
 import com.asmusic.expressive.ui.port.MotionModeUi
 import com.asmusic.expressive.ui.port.MusicPorts
-import com.asmusic.expressive.ui.screens.AccountsScreen
-import com.asmusic.expressive.ui.screens.AlbumDetailScreen
-import com.asmusic.expressive.ui.screens.ArtistDetailScreen
+import com.asmusic.expressive.ui.registry.ExpressiveRegistries
+import com.asmusic.expressive.ui.registry.LocalExpressiveRegistries
 import com.asmusic.expressive.ui.screens.DiscoverScreen
 import com.asmusic.expressive.ui.screens.DownloadQualitySheet
 import com.asmusic.expressive.ui.screens.HomeScreen
 import com.asmusic.expressive.ui.screens.LibraryScreen
-import com.asmusic.expressive.ui.screens.LikedDetailScreen
 import com.asmusic.expressive.ui.screens.LoadState
-import com.asmusic.expressive.ui.screens.LocalPlaylistDetailScreen
 import com.asmusic.expressive.ui.screens.PlayerScreen
-import com.asmusic.expressive.ui.screens.PlaylistDetailScreen
 import com.asmusic.expressive.ui.screens.ProfileScreen
-import com.asmusic.expressive.ui.screens.ScriptsScreen
-import com.asmusic.expressive.ui.screens.SearchScreen
-import com.asmusic.expressive.ui.screens.SelfCheckScreen
-import com.asmusic.expressive.ui.screens.SettingsScreen
-import com.asmusic.expressive.ui.screens.StatsScreen
 import com.asmusic.expressive.ui.screens.rememberLoad
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -165,9 +159,11 @@ fun ExpressiveApp(
     initialTab: AppTab = AppTab.Home,
     onDarkThemeChange: (Boolean) -> Unit = {},
     safeDrawingInsets: ExpressiveSafeDrawingInsets? = null,
+    registries: ExpressiveRegistries? = null,
 ) {
     val scope = rememberCoroutineScope()
     val controller = remember(ports) { AppController(ports, scope) }
+    val resolvedRegistries = remember(registries) { registries ?: buildExpressiveRegistries() }
     val state by controller.state.collectAsState()
     val reduceMotion =
         systemMotionReduced ||
@@ -210,6 +206,7 @@ fun ExpressiveApp(
             LocalArtwork provides ports.artwork,
             LocalReduceMotion provides reduceMotion,
             LocalExpressiveSafeDrawingInsets provides safeDrawingInsets,
+            LocalExpressiveRegistries provides resolvedRegistries,
         ) {
             AppShell(controller = controller, state = state, reduceMotion = reduceMotion)
         }
@@ -419,6 +416,33 @@ private fun AppShell(
                     onDismiss = controller::dismissDownloadDialog,
                 )
             }
+            val confirmDialog = state.confirmDialog
+            if (confirmDialog != null) {
+                AlertDialog(
+                    onDismissRequest = controller::dismissConfirmDialog,
+                    title = { Text(confirmDialog.title) },
+                    text = { Text(confirmDialog.message) },
+                    confirmButton = {
+                        TextButton(
+                            onClick = controller::confirmConfirmDialog,
+                            colors =
+                                ButtonDefaults.textButtonColors(
+                                    contentColor =
+                                        if (confirmDialog.destructive) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        },
+                                ),
+                        ) {
+                            Text(confirmDialog.confirmLabel)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = controller::dismissConfirmDialog) { Text(confirmDialog.dismissLabel) }
+                    },
+                )
+            }
         }
     }
 }
@@ -440,22 +464,31 @@ private fun AppContent(
             modifier = modifier,
         ) { target ->
             when (target) {
-                AppTab.Home -> HomeScreen(controller, state)
-                AppTab.Discover -> DiscoverScreen(controller, state)
-                AppTab.Library -> LibraryScreen(controller, state)
-                AppTab.Profile -> ProfileScreen(controller, state)
-                AppRoute.Search -> SearchScreen(controller)
-                is AppRoute.PlaylistDetail -> PlaylistDetailScreen(target, controller, state)
-                is AppRoute.AlbumDetail -> AlbumDetailScreen(target, controller, state)
-                is AppRoute.ArtistDetail -> ArtistDetailScreen(target, controller, state)
-                is AppRoute.LocalPlaylistDetail -> LocalPlaylistDetailScreen(target, controller, state)
-                AppRoute.LikedDetail -> LikedDetailScreen(controller, state)
-                AppRoute.Settings -> SettingsScreen(controller, state)
-                AppRoute.Accounts -> AccountsScreen(controller, state)
-                AppRoute.Stats -> StatsScreen(controller, state)
-                AppRoute.SelfCheck -> SelfCheckScreen(controller, state)
-                AppRoute.Scripts -> ScriptsScreen(controller)
-                else -> HomeScreen(controller, state)
+                AppTab.Home -> {
+                    HomeScreen(controller, state)
+                }
+
+                AppTab.Discover -> {
+                    DiscoverScreen(controller, state)
+                }
+
+                AppTab.Library -> {
+                    LibraryScreen(controller, state)
+                }
+
+                AppTab.Profile -> {
+                    ProfileScreen(controller, state)
+                }
+
+                is AppRoute -> {
+                    // 所有二级路由由 DestinationRegistry 注册的页面构建器渲染，这里不再维护中央 when 分支。
+                    val handled = LocalExpressiveRegistries.current.destinations.Render(target, controller, state)
+                    if (!handled) HomeScreen(controller, state)
+                }
+
+                else -> {
+                    HomeScreen(controller, state)
+                }
             }
         }
     }

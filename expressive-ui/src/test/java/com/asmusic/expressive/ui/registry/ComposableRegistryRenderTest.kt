@@ -1,5 +1,6 @@
 package com.asmusic.expressive.ui.registry
 
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -57,27 +58,36 @@ class ComposableRegistryRenderTest {
     }
 
     @Test
-    fun librarySectionRegistryRendersRegisteredSectionContent() {
+    fun librarySectionRegistryRendersRegisteredSectionContentInsideSharedList() {
         val registry = LibrarySectionRegistry()
-        registry.register(LibrarySectionSpec(id = "downloads", label = "下载", order = 3)) { _, _ -> Text("下载分区内容") }
-        registry.register(LibrarySectionSpec(id = "playlists", label = "歌单", order = 0)) { _, _ ->
-            Text("歌单分区内容")
+        registry.register(LibrarySectionSpec(id = "downloads", label = "下载", order = 3)) {
+            item(key = "downloads-item") { Text("下载分区内容") }
+        }
+        registry.register(LibrarySectionSpec(id = "playlists", label = "歌单", order = 0)) {
+            item(key = "playlists-item") { Text("歌单分区内容") }
         }
         assertEquals(listOf("playlists", "downloads"), registry.specs().map { it.id })
 
-        rule.setContent { registry.SectionContent("downloads", controller, state) }
+        val sectionScope = LibrarySectionScope(controller = controller, state = state, data = LibrarySectionData(), columns = 2)
+        rule.setContent {
+            LazyColumn {
+                val content = registry.contentFor("downloads")
+                if (content != null) content(sectionScope) else item(key = "missing") { Text("缺少分区") }
+            }
+        }
         rule.onNodeWithText("下载分区内容").assertIsDisplayed()
     }
 
     @Test
-    fun librarySectionRegistryReportsUnhandledSection() {
+    fun librarySectionRegistryReportsMissingSection() {
         val registry = LibrarySectionRegistry()
-        var handled = true
+        val sectionScope = LibrarySectionScope(controller = controller, state = state, data = LibrarySectionData(), columns = 2)
         rule.setContent {
-            handled = registry.SectionContent("missing", controller, state)
-            Text(if (handled) "已处理" else "缺少分区")
+            LazyColumn {
+                val content = registry.contentFor("missing")
+                if (content != null) content(sectionScope) else item(key = "missing") { Text("缺少分区") }
+            }
         }
         rule.onNodeWithText("缺少分区").assertIsDisplayed()
-        assertFalse(handled)
     }
 }

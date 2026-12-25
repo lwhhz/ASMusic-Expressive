@@ -66,6 +66,17 @@ data class DownloadDialogState(
     val loading: Boolean = true,
 )
 
+/** 通用二次确认弹窗状态：破坏性或不可撤销操作先确认，确认后执行 [onConfirm]。 */
+@Immutable
+data class ConfirmDialogState(
+    val title: String,
+    val message: String,
+    val confirmLabel: String,
+    val dismissLabel: String = "取消",
+    val destructive: Boolean = false,
+    val onConfirm: () -> Unit,
+)
+
 @Immutable
 data class AppUiState(
     val tab: AppTab = AppTab.Home,
@@ -78,6 +89,7 @@ data class AppUiState(
     val refreshToken: Int = 0,
     val message: String? = null,
     val downloadDialog: DownloadDialogState? = null,
+    val confirmDialog: ConfirmDialogState? = null,
 )
 
 /**
@@ -314,6 +326,38 @@ class AppController(
                 showMessage("删除失败，请稍后重试")
             }
         }
+    }
+    // endregion
+
+    // region Library
+
+    /** 请求系统媒体权限；授权成功刷新音乐库，失败给出可恢复的提示。 */
+    fun requestLocalPermission() {
+        scope.launch {
+            val granted = runCatching { ports.library.requestLocalPermission() }.getOrDefault(false)
+            if (granted) {
+                refresh()
+            } else {
+                showMessage("没有获得本地音乐权限，可稍后在系统设置中开启")
+            }
+        }
+    }
+    // endregion
+
+    // region Confirm dialog
+
+    fun confirmAction(dialog: ConfirmDialogState) {
+        _state.update { it.copy(confirmDialog = dialog) }
+    }
+
+    fun dismissConfirmDialog() {
+        _state.update { it.copy(confirmDialog = null) }
+    }
+
+    fun confirmConfirmDialog() {
+        val dialog = current.confirmDialog ?: return
+        _state.update { it.copy(confirmDialog = null) }
+        dialog.onConfirm()
     }
     // endregion
 

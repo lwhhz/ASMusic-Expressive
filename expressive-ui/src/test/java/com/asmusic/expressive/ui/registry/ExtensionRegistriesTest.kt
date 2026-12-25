@@ -133,10 +133,10 @@ class ExtensionRegistriesTest {
     @Test
     fun librarySectionRegistrySortsSpecsByOrderThenId() {
         val registry = LibrarySectionRegistry()
-        registry.register(LibrarySectionSpec(id = "downloads", label = "下载", order = 3)) { _, _ -> }
-        registry.register(LibrarySectionSpec(id = "playlists", label = "歌单", order = 0)) { _, _ -> }
-        registry.register(LibrarySectionSpec(id = "local", label = "本地", order = 2)) { _, _ -> }
-        registry.register(LibrarySectionSpec(id = "recent", label = "最近", order = 2)) { _, _ -> }
+        registry.register(LibrarySectionSpec(id = "downloads", label = "下载", order = 3)) { }
+        registry.register(LibrarySectionSpec(id = "playlists", label = "歌单", order = 0)) { }
+        registry.register(LibrarySectionSpec(id = "local", label = "本地", order = 2)) { }
+        registry.register(LibrarySectionSpec(id = "recent", label = "最近", order = 2)) { }
 
         assertEquals(listOf("playlists", "local", "recent", "downloads"), registry.specs().map { it.id })
         assertFalse(registry.specs().any { it.id == "missing" })

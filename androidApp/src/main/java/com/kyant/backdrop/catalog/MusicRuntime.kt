@@ -28,7 +28,10 @@ internal object MusicRuntime {
             player ?: MusicPlayer(
                 app,
                 MusicServices.state,
-                { message -> MusicServices.bridge.showToast(message) },
+                { message ->
+                    (MusicServices.bridge as? MusicBridgeImpl)?.onPlayerError(message)
+                        ?: MusicServices.bridge.showToast(message)
+                },
                 onEnded = { (MusicServices.bridge as? MusicBridgeImpl)?.onTrackEnded() },
                 cacheLimitBytes = config.audioCacheLimitMb.toLong() * 1024L * 1024L,
             ).also { player = it }

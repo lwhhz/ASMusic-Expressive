@@ -351,21 +351,40 @@ internal class SharedMusic(
 
     private fun withoutDownloadSuffix(name: String): String = downloadSuffix.replace(name, "").trim().ifBlank { "未知曲目" }
 
-    /** File URIs are used by downloads recorded before scoped storage. */
-    fun canPlayLocal(value: String): Boolean {
-        val uri = Uri.parse(value)
-        return when (uri.scheme) {
-            ContentResolver.SCHEME_CONTENT -> uri.authority == MediaStore.AUTHORITY
-            ContentResolver.SCHEME_FILE -> index.all.containsValue(value)
-            else -> false
-        }
-    }
+    /** 当前应用持有的只读持久授权树 URI；每次实时读取系统状态，不做缓存。 */
+    private fun persistedReadTreeUris(): List<String> =
+        runCatching {
+            resolver.persistedUriPermissions
+                .filter { it.isReadPermission }
+                .map { it.uri.toString() }
+        }.getOrDefault(emptyList())
 
-    /** Checks stored audio before returning it. Call on a background dispatcher. */
+    /**
+     * 本地可播放 URI 判定：`content://` 只接受 MediaStore 与当前持久授权文档树下的 SAF 文档，
+     * 任意其它 `content://` 一律拒绝；旧版下载记录的 `file://` 仍按索引放行。
+     */
+    fun canPlayLocal(value: String): Boolean =
+        LocalPlaybackPolicy.canPlay(
+            value = value,
+            mediaStoreAuthority = MediaStore.AUTHORITY,
+            persistedReadTrees = persistedReadTreeUris(),
+            isIndexedDownload = { index.all.containsValue(it) },
+        )
+
+    /**
+     * Checks stored audio before returning it. Call on a background dispatcher.
+     *
+     * 本地歌曲除 URI 归属校验外，还会确认当前仍可打开读取（授权撤销、SD 卡拔出或文件被移除时返回 null）。
+     */
     fun uriFor(song: Song): String? =
         when {
-            song.platform == MusicPlatform.Local -> song.sourceId.takeIf { it.isNotBlank() && isReadable(Uri.parse(it)) }
-            else -> indexedUri(song.platformKey)
+            song.platform == MusicPlatform.Local -> {
+                song.sourceId.takeIf { it.isNotBlank() && canPlayLocal(it) && isReadable(Uri.parse(it)) }
+            }
+
+            else -> {
+                indexedUri(song.platformKey)
+            }
         }
 
     /** Checks stored audio before marking it as downloaded. Call on a background dispatcher. */
@@ -429,6 +448,8 @@ internal class SharedMusic(
         } catch (_: SecurityException) {
             false
         } catch (_: IllegalArgumentException) {
+            false
+        } catch (_: UnsupportedOperationException) {
             false
         }
 

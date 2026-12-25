@@ -837,3 +837,27 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 扩展性：元数据来源通过 `MetadataSource` 注册表接入，后续增加 QQ / 酷狗只需实现来源接口；歌单动作仍由能力集合驱动；手动与自动适配共用同一 `FolderPlaylistAdapter` 与持久缓存。
 - 局限：当前仅接入网易云来源；重启后不会自动重试「未匹配」（保留负缓存 10 分钟，可由用户手动「联网适配」重试）；授权被撤销或空目录时无需适配；SAF 播放链路（`SharedMusic` / `LocalLibraryRepository`）仍未接入，真机 `e91fb0f` 上的持久授权、重扫、后台适配与播放验证留到任务 2 收尾批次。
 - 下一批：接入 SAF 播放链路——`SharedMusic.canPlayLocal` / `uriFor` 与 `LocalLibraryRepository.playbackUri` 使用持久授权校验文档 URI，ExoPlayer 遇到不可用文件给出提示并自动跳过到下一首，随后进行任务 2 真机验收与 APK 重构建。
+
+## 31. 任务 2 批次 7：SAF 播放链路与不可用文件自动跳过（2026-12-25）
+
+### 31.1 SAF 文档授权校验与「文件不可用」行内状态（expressive-ui）
+- `SafTreeUris`：新增 `isDocumentUnderAnyTree(documentUri, treeUris)`——文档 URI 必须属于当前持久授权集合中的某一棵标准 tree URI，集合内的普通文档 URI、`file://` 或非法串都会被忽略；同时收紧 `isTreeUri`，只有 `content://authority/tree/<treeId>`（恰两段路径）才算树 URI，带 `/document/...` 的文档 URI 不再被误判为树（`treeDocumentId` 保持可同时解析两类 URI，兼容既有调用）。
+- `TrackUi` 新增 `unavailable: Boolean = false`（数据驱动，不按来源分支）；`TrackRow` 副标题在 `unavailable` 时把「文件不可用」放在最前（`文件不可用 · 歌手 · 专辑`），避免超长歌手 / 专辑被单行省略挤掉，纯文本线索不依赖颜色。
+- 新增 `TrackRowUnavailableRobolectricTest`（2 项）：不可用行显示「文件不可用」前缀；正常行不出现该提示。`SafTreeUrisTest` 扩展至 3 项（多树归属、普通文档 / 非法条目不当授权树、`isTreeUri(document)` 为 false）。
+
+### 31.2 宿主 SAF 播放链路与自动跳过（androidApp）
+- 新增纯逻辑 `LocalPlaybackPolicy`：`canPlay(value, mediaStoreAuthority, persistedReadTrees, isIndexedDownload)`——`content://` 只接受 MediaStore authority 或持久授权树下属于任一 tree 的 SAF 文档，其它任意 `content://`（含非树文档 URI、其它 authority）拒绝；`file://` 只接受旧下载索引；`unreadableLocalDocuments(songs, isReadable)` 只挑出 `Local` 且 `SafTreeUris.isDocumentUri` 的 sourceId 去重后探测，返回不可读集合。
+- `SharedMusic.canPlayLocal` 改用 `LocalPlaybackPolicy` 并实时读取 `resolver.persistedUriPermissions` 的只读树 URI（不缓存）；`SharedMusic.uriFor` 的本地分支同时要求 `canPlayLocal(sourceId)` 与 `isReadable`（`openAssetFileDescriptor(..., "r")` 可读且非空），`LocalLibraryRepository.playbackUri` 继续复用两者，MediaStore / 旧下载 `file://` / 已下载流媒体分支行为不变。`isReadable` 额外捕获 `UnsupportedOperationException`。
+- `SafFolderPermissionStore.isDocumentReadable(documentUri)`：文档属于当前持久授权树且可打开读取才为 true，供歌单详情逐行探测（IO 线程执行）。`LegacyMusicAdapter.localPlaylistTracks` 用 `LocalPlaybackPolicy.unreadableLocalDocuments` + `isDocumentReadable` 在 `Dispatchers.IO` 计算不可读集合，给对应本地曲目 `copy(unavailable = true)`；在线 / MediaStore / 已下载歌曲不探测。
+- 自动跳过：新增 `LocalPlaybackMessages` 与 `LocalUnavailableSkipTracker`（纯逻辑，按歌曲 id 记录同一轮跳过里已失败的歌曲；仍有未失败队列歌曲才继续，重复命中或全部失败即停）。`PlaybackStarter` 本地取 URI 失败时提示文案改为 `文件不可用，请重新扫描或重新授权`。
+- `MusicBridgeImpl`：新增 `localUnavailableSkips`；本地歌曲取 URI 失败（`PlaybackStarter.onPlaybackUnavailable` 且当前歌曲 `platform == Local`）或 ExoPlayer 起播 / 播放中出错（`MusicRuntime` 的 `onError` 改走新增的 `MusicBridgeImpl.onPlayerError`，本地歌曲按文件不可用处理、其它平台保持原「播放失败」提示）时：未跳过前提示「《歌名》文件不可用，已自动跳过」并内部调用 `queueNavigator.next()`（不重置防循环记录）；再次失败 / 队列无未尝试歌曲 / 跳转未生效（如顺序播放最后一首）则停下并提示「文件不可用，请重新扫描或重新授权」。用户在 `play` / `playFrom` / `next` / `previous` / `playQueueIndex` 手动选歌切歌、成功起播（`onPlayerPlayingChanged(true)`）时重置记录；`resumeRetry` 对本地歌曲改为重走 `start(song)`（重新校验 + 自动跳过），不再误走在线取流。通知栏 / 队列 / 切歌 / 媒体会话恢复共用 `MusicPlayer` 中同一 ExoPlayer MediaItem（本地 URI 由 `SharedMusic.uriFor` 统一给出）。
+
+### 31.3 测试与验证
+- expressive-ui：`SafTreeUrisTest` +1（3 项）、新增 `TrackRowUnavailableRobolectricTest`（2 项）。
+- androidApp：新增 `LocalPlaybackPolicyTest`（3 项：content URI 只放行 MediaStore 与授权 SAF 文档、file scheme 需旧索引且其他 scheme 拒绝、不可读探测只覆盖本地 SAF 歌曲并去重）、`LocalPlaybackRecoveryTest`（6 项：有未尝试歌曲才跳过、单曲 / 空队列立即停止、同一轮重复命中停止、重复队列 id 不误判、reset 重开一轮、提示文案）。
+- 验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest` **137 项**（批次 6 后 134 → +3）；`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest` **267 项**（批次 6 后 258 → +9）全通过。仅单测；本机 `adb devices` 当前无连接设备，未构建 APK / 真机验证。
+
+### 31.4 自查评审与下一批
+- 扩展性：不可用是 `TrackUi` 的数据状态，`TrackRow` 无来源分支；本地 URI 规则集中在 `LocalPlaybackPolicy`，`SharedMusic` 与歌单行探测复用同一规则；自动跳过防循环为纯逻辑可单测。
+- 局限：行级不可读探测对 SAF 文档逐个 `openAssetFileDescriptor`（仅在打开歌单详情时于 IO 线程执行，超大歌单会有相应耗时）；自动跳过的「是否前进」依赖 `st.currentSong` / `queueIndex` 的同步变化，顺序播放到最后一首或队列仅一首时只提示不循环；`isTreeUri` 收紧后仅影响把带 `/document/...` 的 URI 当树 URI 的旧（错误）用法，既有合法 tree URI 调用不受影响。
+- 下一批：任务 2 真机验收（`e91fb0f` 连接后）与 APK 重构建——覆盖多级子目录递归、取消 / 无权限 / 空目录 / 损坏文件结果、强杀重启后直接播放、撤销授权后「文件不可用」行显示与播放全部自动跳过、重新授权入口、适配后显示信息与重启保留；通过后按发布流程重构建并更新留痕。

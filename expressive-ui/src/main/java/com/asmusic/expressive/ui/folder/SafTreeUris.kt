@@ -20,7 +20,12 @@ object SafTreeUris {
         return segments[1].takeIf { it.isNotBlank() }
     }
 
-    fun isTreeUri(uri: String): Boolean = treeDocumentId(uri) != null
+    /** 是否是标准树 URI `content://authority/tree/<treeId>`；带 `/document/...` 的文档 URI 不算树 URI。 */
+    fun isTreeUri(uri: String): Boolean {
+        val parsed = parse(uri) ?: return false
+        val segments = parsed.segments
+        return segments.size == 2 && segments[0] == "tree" && segments[1].isNotBlank()
+    }
 
     fun isDocumentUri(uri: String): Boolean {
         val parsed = parse(uri) ?: return false
@@ -49,6 +54,19 @@ object SafTreeUris {
             documentSegments[2] == "document" &&
             documentSegments[3].isNotBlank()
     }
+
+    /**
+     * [documentUri] 是否属于 [treeUris] 中任意一棵当前持久授权的文档树。
+     *
+     * [treeUris] 里的条目必须是 tree URI（普通文档 URI、`file://` 或空串都会被忽略），
+     * 用来把“可播放的 SAF 文档”限定在当前仍然持有读授权的树内。
+     */
+    fun isDocumentUnderAnyTree(
+        documentUri: String,
+        treeUris: Collection<String>,
+    ): Boolean =
+        isDocumentUri(documentUri) &&
+            treeUris.any { treeUri -> isTreeUri(treeUri) && isDocumentUnderTree(treeUri, documentUri) }
 
     private fun parse(uri: String): Parsed? {
         val trimmed = uri.trim()

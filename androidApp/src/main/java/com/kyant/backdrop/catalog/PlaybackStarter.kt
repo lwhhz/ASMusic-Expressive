@@ -110,7 +110,7 @@ internal class PlaybackStarter(
                     return@launch
                 }
                 if (song.platform == MusicPlatform.Local) {
-                    onPlaybackUnavailable("无法读取本地歌曲，请重新扫描音乐库")
+                    onPlaybackUnavailable(LocalPlaybackMessages.UNAVAILABLE)
                     return@launch
                 }
                 beforeResolve(song)

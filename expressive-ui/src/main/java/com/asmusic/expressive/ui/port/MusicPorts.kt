@@ -18,6 +18,8 @@ data class TrackUi(
     val artistId: Long = 0L,
     val isLocal: Boolean = false,
     val downloaded: Boolean = false,
+    /** 本地歌曲的文件当前不可读取（授权撤销、存储移除或文件不存在）；界面显示“文件不可用”。 */
+    val unavailable: Boolean = false,
 ) {
     val durationText: String
         get() {

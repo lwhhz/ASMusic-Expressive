@@ -220,6 +220,7 @@ class MusicBridgeImpl(
     private var playToken = 0
     private var playJob: Job? = null
     private var plannedShuffleIndex: Int? = null
+    private val localUnavailableSkips = LocalUnavailableSkipTracker()
 
     /** Seek requested before the new stream finished resolving. */
     private var pendingSeekMs: Long? = null
@@ -227,6 +228,7 @@ class MusicBridgeImpl(
 
     /** Called on the main thread when ExoPlayer actually starts/stops producing audio. */
     fun onPlayerPlayingChanged(playing: Boolean) {
+        if (playing) localUnavailableSkips.reset()
         persistPlayProgress(playSession.setPlaying(playing))
         // Pause / stop / error: save immediately so a later cold start resumes here.
         if (!playing) writeCurrentPlayback()
@@ -359,21 +361,27 @@ class MusicBridgeImpl(
         player.resumeRetry = {
             val song = st.currentSong
             if (song != null) {
-                val quality = targetQualityLevel()
-                scriptUrlCache.remove("${song.id}:$quality")
-                val position = st.positionMs
-                scope.launch {
-                    val tResolve = System.currentTimeMillis()
-                    val url = withContext(Dispatchers.IO) { resolveUrl(song) }
-                    timingLog(
-                        "resolve song=${song.id} ${System.currentTimeMillis() - tResolve}ms url=${if (url.isNullOrBlank()) "null" else "ok"}",
-                    )
-                    if (url.isNullOrBlank()) {
-                        showToast("重试失败：请检查网络或音源")
-                    } else {
-                        player.playUrl(song, url, quality)
-                        player.seek(position)
-                        st.positionMs = position
+                if (song.platform == MusicPlatform.Local) {
+                    // 本地文件恢复后重试：重新走本地校验与“文件不可用”自动跳过链路。
+                    localUnavailableSkips.reset()
+                    start(song)
+                } else {
+                    val quality = targetQualityLevel()
+                    scriptUrlCache.remove("${song.id}:$quality")
+                    val position = st.positionMs
+                    scope.launch {
+                        val tResolve = System.currentTimeMillis()
+                        val url = withContext(Dispatchers.IO) { resolveUrl(song) }
+                        timingLog(
+                            "resolve song=${song.id} ${System.currentTimeMillis() - tResolve}ms url=${if (url.isNullOrBlank()) "null" else "ok"}",
+                        )
+                        if (url.isNullOrBlank()) {
+                            showToast("重试失败：请检查网络或音源")
+                        } else {
+                            player.playUrl(song, url, quality)
+                            player.seek(position)
+                            st.positionMs = position
+                        }
                     }
                 }
             }
@@ -1025,6 +1033,7 @@ class MusicBridgeImpl(
 
     override fun play(song: Song) {
         cancelQualitySwitch()
+        localUnavailableSkips.reset()
         val entry = QueueEntryPolicy.single(song)
         queue = entry.queue
         queueIndex = entry.index
@@ -1037,6 +1046,7 @@ class MusicBridgeImpl(
         song: Song,
     ) {
         cancelQualitySwitch()
+        localUnavailableSkips.reset()
         leaveHeartModeForNewQueue()
         // Picking a song from a list always replaces the up-next queue, even when
         // that very song is already the loaded one.
@@ -1122,7 +1132,12 @@ class MusicBridgeImpl(
             failureMessage = { song -> OfficialStreamPolicy.failureMessage(song.platform) },
             onPlaybackUnavailable = { message ->
                 st.playing = false
-                showToast(message)
+                val failedSong = st.currentSong
+                if (failedSong != null && failedSong.platform == MusicPlatform.Local) {
+                    handleLocalPlaybackUnavailable(failedSong)
+                } else {
+                    showToast(message)
+                }
             },
             onStreamPlayed = { song -> schedulePrefetchNext(song) },
             timingLog = { line -> timingLog(line) },
@@ -1154,7 +1169,46 @@ class MusicBridgeImpl(
     }
 
     override fun next() {
+        localUnavailableSkips.reset()
         queueNavigator.next()
+    }
+
+    /** 本地文件不可用时由播放链路内部自动跳到下一首；不重置防循环记录。 */
+    private fun skipAfterLocalUnavailable() {
+        queueNavigator.next()
+    }
+
+    /**
+     * 本地歌曲无法读取（授权撤销、SD 卡拔出、文件被移除或损坏）：提示并自动跳到下一首；
+     * 队列里没有其他可尝试歌曲或跳转未生效时停下，提示重新扫描或重新授权。
+     */
+    private fun handleLocalPlaybackUnavailable(song: Song) {
+        val shouldSkip = localUnavailableSkips.recordAndShouldSkip(song.id, queue.map { it.id })
+        if (!shouldSkip) {
+            st.playing = false
+            showToast(LocalPlaybackMessages.UNAVAILABLE)
+            return
+        }
+        showToast(LocalPlaybackMessages.skipped(song.name))
+        val previousSongId = st.currentSong?.id
+        val previousIndex = queueIndex
+        skipAfterLocalUnavailable()
+        val advanced = st.currentSong?.id != previousSongId || queueIndex != previousIndex
+        if (!advanced) {
+            st.playing = false
+            showToast(LocalPlaybackMessages.UNAVAILABLE)
+        }
+    }
+
+    /** ExoPlayer 起播或播放中出错：本地歌曲按“文件不可用”提示并自动跳过，其余沿用原错误提示。 */
+    fun onPlayerError(message: String) {
+        val song = st.currentSong
+        if (song != null && song.platform == MusicPlatform.Local) {
+            st.playing = false
+            handleLocalPlaybackUnavailable(song)
+        } else {
+            showToast(message)
+        }
     }
 
     private fun rememberPlayed(id: Long) {
@@ -1297,10 +1351,12 @@ class MusicBridgeImpl(
     }
 
     override fun previous() {
+        localUnavailableSkips.reset()
         queueNavigator.previous()
     }
 
     override fun playQueueIndex(index: Int) {
+        localUnavailableSkips.reset()
         queueNavigator.playAt(index)
     }
 

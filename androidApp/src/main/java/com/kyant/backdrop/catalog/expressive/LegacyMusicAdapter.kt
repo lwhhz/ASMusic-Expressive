@@ -54,6 +54,7 @@ import com.asmusic.expressive.ui.port.TodayUi
 import com.asmusic.expressive.ui.port.TrackUi
 import com.asmusic.expressive.ui.port.UiPreferences
 import com.asmusic.expressive.ui.port.defaultDownloadQualities
+import com.kyant.backdrop.catalog.LocalPlaybackPolicy
 import com.kyant.backdrop.catalog.MusicRuntime
 import com.kyant.backdrop.catalog.appstore.music.AlbumBrief
 import com.kyant.backdrop.catalog.appstore.music.ArtistBrief
@@ -946,6 +947,12 @@ class LegacyMusicAdapter(
                         } else {
                             null
                         }
+                    val unreadableDocuments =
+                        withContext(Dispatchers.IO) {
+                            LocalPlaybackPolicy.unreadableLocalDocuments(reconciled.songs) { documentUri ->
+                                safFolderPermissions.isDocumentReadable(documentUri)
+                            }
+                        }
                     DetailUi(
                         title = reconciled.name,
                         subtitle =
@@ -953,11 +960,19 @@ class LegacyMusicAdapter(
                                 "${reconciled.songs.size} 首歌曲",
                                 reconciled.metadata,
                             ),
+                        warning = warning,
                         coverUrl =
                             reconciled.coverUrl?.takeIf { it.isNotBlank() }
                                 ?: reconciled.songs.firstOrNull()?.let(::coverHintFor),
-                        tracks = reconciled.songs.map { it.toUi() },
-                        warning = warning,
+                        tracks =
+                            reconciled.songs.map { song ->
+                                val track = song.toUi()
+                                if (song.platform == MusicPlatform.Local && song.sourceId in unreadableDocuments) {
+                                    track.copy(unavailable = true)
+                                } else {
+                                    track
+                                }
+                            },
                     )
                 }
             }

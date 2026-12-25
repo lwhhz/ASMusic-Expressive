@@ -43,6 +43,25 @@ internal class SafFolderPermissionStore(
         }.getOrDefault(false)
     }
 
+    /** 当前应用持有的只读持久授权树 URI；每次实时读取系统状态，不做缓存。 */
+    private fun persistedReadTrees(): List<String> =
+        runCatching {
+            resolver.persistedUriPermissions
+                .filter { it.isReadPermission }
+                .map { it.uri.toString() }
+        }.getOrDefault(emptyList())
+
+    /**
+     * [documentUri] 是否属于当前持久授权的文档树且此刻可打开读取。
+     * 授权被撤销、SD 卡拔出或文件不存在时返回 false；调用方应在 IO 线程执行。
+     */
+    fun isDocumentReadable(documentUri: String): Boolean {
+        if (!SafTreeUris.isDocumentUnderAnyTree(documentUri, persistedReadTrees())) return false
+        return runCatching {
+            resolver.openAssetFileDescriptor(Uri.parse(documentUri), "r")?.use { it.length != 0L } == true
+        }.getOrDefault(false)
+    }
+
     /** 释放指定文档树的持久授权；用于歌单删除或重新选择文件夹后的清理。 */
     fun release(treeUri: String) {
         if (!SafTreeUris.isTreeUri(treeUri)) return

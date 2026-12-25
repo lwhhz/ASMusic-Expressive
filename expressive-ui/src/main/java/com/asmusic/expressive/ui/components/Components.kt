@@ -583,7 +583,12 @@ fun TrackRow(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = listOf(track.artist, track.album).filter { it.isNotBlank() }.distinct().joinToString(" · "),
+                text =
+                    buildList {
+                        // 不可用提示放在最前，避免超长歌手/专辑把它挤出单行省略范围。
+                        if (track.unavailable) add("文件不可用")
+                        addAll(listOf(track.artist, track.album).filter { it.isNotBlank() }.distinct())
+                    }.joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

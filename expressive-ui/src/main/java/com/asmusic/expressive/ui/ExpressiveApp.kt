@@ -171,6 +171,9 @@ fun ExpressiveApp(
     val controller = remember(ports) { AppController(ports, scope) }
     val resolvedRegistries = remember(registries, controller) { registries ?: buildExpressiveRegistries(controller) }
     val state by controller.state.collectAsState()
+    LaunchedEffect(ports) {
+        ports.messages.collect { controller.showMessage(it) }
+    }
     val reduceMotion =
         systemMotionReduced ||
             state.player.motionReduced ||

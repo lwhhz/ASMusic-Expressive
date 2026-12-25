@@ -2,7 +2,9 @@ package com.asmusic.expressive.ui.port
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 @Immutable
 data class TrackUi(
@@ -748,4 +750,6 @@ data class MusicPorts(
     val artwork: ArtworkPort,
     val audio: AudioReactivePort = AudioReactivePort.Silent,
     val imports: ImportFlowPort = ImportFlowPort.Unsupported,
+    /** 宿主上报的瞬时提示（如本地文件不可用与自动跳过）；界面统一用 Snackbar 呈现。 */
+    val messages: Flow<String> = emptyFlow(),
 )

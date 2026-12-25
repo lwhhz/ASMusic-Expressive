@@ -91,12 +91,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -118,6 +120,9 @@ class LegacyMusicAdapter(
 ) {
     private val appContext = context.applicationContext
     private val state: MusicState = bridge.state
+
+    /** 把旧的 `state.toast` 瞬时提示转给 Expressive 界面的 Snackbar。 */
+    private val bridgeMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     private val trackCache = ConcurrentHashMap<String, Song>()
     private val safFolderPermissions: SafFolderPermissionStore by lazy {
         SafFolderPermissionStore(appContext.contentResolver)
@@ -350,6 +355,7 @@ class LegacyMusicAdapter(
             artwork = artworkPort,
             audio = audioPort,
             imports = importsPort,
+            messages = bridgeMessages,
         )
     }
 
@@ -1579,6 +1585,14 @@ class LegacyMusicAdapter(
             }.distinctUntilChanged().collect { snapshot ->
                 publishSession(snapshot)
             }
+        }
+        scope.launch(Dispatchers.Main.immediate) {
+            snapshotFlow { state.toast }
+                .filterNotNull()
+                .collect { text ->
+                    if (state.toast == text) state.toast = null
+                    bridgeMessages.emit(text)
+                }
         }
         scope.launch(Dispatchers.Main.immediate) {
             snapshotFlow { state.positionMs to state.durationMs }

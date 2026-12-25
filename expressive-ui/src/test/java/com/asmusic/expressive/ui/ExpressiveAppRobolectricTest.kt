@@ -35,6 +35,7 @@ import com.asmusic.expressive.ui.port.ThemeModeUi
 import com.asmusic.expressive.ui.port.TodayUi
 import com.asmusic.expressive.ui.port.UiPreferences
 import com.asmusic.expressive.ui.port.fakePorts
+import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -1100,6 +1101,17 @@ class ExpressiveAppRobolectricTest {
         waitForText("总长 3:34")
         assertBubbleKeepsFullSize("wide mini player")
         bar.performTouchInput { up() }
+    }
+
+    @Test
+    fun hostMessageFromPortsShowsSnackbar() {
+        val base = fakePorts()
+        val messages = MutableSharedFlow<String>(extraBufferCapacity = 2)
+        mount(base.copy(messages = messages))
+        waitForText("每日精选")
+
+        rule.runOnIdle { messages.tryEmit("《坏文件》文件不可用，已自动跳过") }
+        waitForText("《坏文件》文件不可用，已自动跳过")
     }
 
     @Test

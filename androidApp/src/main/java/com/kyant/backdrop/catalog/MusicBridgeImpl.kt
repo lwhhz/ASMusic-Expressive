@@ -1060,7 +1060,8 @@ class MusicBridgeImpl(
         refreshPlannedShuffleIndex()
         if (QueueEntryPolicy.shouldResumeInsteadOfRestart(st.currentSong?.id, song.id)) {
             // Never restart a track that is already loaded: only resume when paused.
-            if (!st.playing) player.toggle()
+            // 冷启动恢复出的歌曲还没有媒体项，必须走 toggle() 的重新起播链路。
+            if (!st.playing) toggle()
             return
         }
         start(song)

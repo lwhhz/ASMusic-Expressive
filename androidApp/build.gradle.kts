@@ -16,8 +16,8 @@ android {
         applicationId = "com.asmusic.app.expressive"
         minSdk = 24
         targetSdk = 37
-        versionCode = 87
-        versionName = "1.4.0-pre.6-expressive"
+        versionCode = 88
+        versionName = "1.4.0-pre.7-expressive"
         androidResources.localeFilters += arrayOf("en")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Node 运行时 libnode/libnode_exec 仅提供 arm64-v8a（jniLibs 下只有这一个 ABI），

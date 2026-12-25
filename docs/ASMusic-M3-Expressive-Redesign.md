@@ -895,3 +895,41 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 扩展性：真机验收未改变既有扩展结构；修复 A 让宿主消息经 `MusicPorts.messages` 通用流进入 UI Snackbar，不依赖具体来源；修复 B 复用既有 `toggle()` 重起播链路，无新增分支。
 - 局限：`TrackFileNameParser` 仍约定 `歌手 - 歌名`，下载文件名 `歌名 - 歌手` 会被反解析（既有取舍，后续如需可单独评估）；SAF 逐行可读探测与自动跳过仍受限于系统授权状态；系统 `PermissionDenied` 选择器结果与真实撤销授权只有单测覆盖，真机用元数据模拟替代。
 - 下一批：按总计划推进 **任务 3：导入歌单分享链接，转换为本地歌单并自动匹配平台可播歌曲**（`PlaylistLinkResolverRegistry` + 扩展 `TrackMetadataMatcher` + 通用导入流程与结果页，先探测并固化网易云 / QQ / 酷狗公开歌单 fixture）。
+
+## 33. 任务 3 歌单链接导入、真机验收与 1.4.0-pre.7-expressive Release（2026-12-25）
+
+### 33.1 分批实现摘要
+- **批次 1 链接解析层（`91f1b1f`）**：新增 `PlaylistLinkParsing.kt`（从分享文案提取首个 http(s) URL、HTTPS/域名白名单/跳转每跳校验、拒绝私网与环回、响应体上限、超时、单曲链接与空歌单识别）、`PlaylistLinkResolverRegistry` / `PlaylistLinkResolverDefaults` 与网易云（`wy`）、QQ（`tx`）、酷狗（`kg`）、Spotify、Apple Music、YouTube Music、Deezer 解析器；酷我、汽水、咪咕、Tidal、Amazon Music、SoundCloud 明确返回「暂不支持该平台链接（平台名）」；固化各平台 fixture 与 `PlaylistLinkResolversTest`（13 项）。
+- **批次 2 宿主 HTTP 与解析器接线（`a3a61cf`）**：新增 `OkHttpPlaylistHttpTransport`（独立 OkHttp、手动跟随重定向、安全校验、响应体限流、超时）、`PlaylistLinkImportHost`（识别 + 解析缓存）与 `LegacyMusicAdapter.playlistLinkImportHost`；补充 `Song.toSourcePlaylistEntry()` 与 `PlaylistLinkImportHostTest`（5 项）。
+- **批次 3 共享匹配引擎与批量匹配（`9babdff`）**：`TrackMetadataMatcher` 扩展 ISRC / 源 ID 精确命中、置信度与原因、版本 / 主歌手 / 时长拒配、候选优先级与缓存，`MetadataSourceRegistry` 支持 lookup；新增 `PlaylistTrackBatchMatcher`（并发 3–4、单曲超时、整单取消、按源顺序返回、重复匹配转为未匹配并标注「与第 N 首匹配到同一歌曲，已去重」）；新增 `PlaylistTrackBatchMatcherTest`（16 项）。
+- **批次 4 通用 ImportScreen 与创建入口（`306c933`）**：expressive-ui 新增 `ImportFlowSpec` / `ImportFlowPort` / `InteractiveImportFlowPort` 及数据驱动 `ImportScreen`（输入实时识别与错误定位、进度可取消、结果「已匹配 / 低信度跳过 / 未匹配」三组、0 匹配禁止创建、保存 loading 与失败保留、200% 字号）；`AppController` 增加交互导入状态机；`PlaylistCreationRegistry` 注册「导入歌单链接」（id `link-import`），移除导入歌单「导入」徽标只保留「本地」标签。
+- **批次 5 宿主链接导入流程与保存（`6af891c`）**：新增 `PlaylistLinkImportFlow`（同时实现 `ImportFlowPort` 与 `InteractiveImportFlowPort`）：实时识别平台与歌单标题、解析缓存 2 分钟、三步进度（解析链接 → 匹配歌曲 i/N → 完成）、结果分组与匹配原因、默认标题回退与 0 匹配返回 `Empty`；`saveImportResult` 按 `platformKey` 去重并以 `LocalPlaylistOrigin.IMPORTED` 创建歌单，写入 `ImportedPlaylistMeta` 的来源 URL、平台、歌单 id、原歌单名、导入时间、三项计数、未匹配摘要与截断标记；`NeteaseMetadataSource` 增加可注入 `detailProvider`，源 ID 直连歌曲详情不再触发搜索；`MusicBridge` / `LocalPlaylistRepository` 的带来源创建支持显式封面并回退首曲封面；新增 `PlaylistLinkImportFlowTest`（12 项）与封面相关仓库测试，修复 `MusicBridgeImpl.kt` 混合行尾下只做局部修改。
+- **批次 6 重新匹配未匹配项与能力刷新（`e9b5713`、`eb4f5d8`）**：新增 `ImportedPlaylistCapabilities` 与 `PlaylistCapabilityIds.REMATCH_UNMATCHED`，导入歌单保存完整待匹配源曲目 JSON（`ImportedPlaylistMeta.KEY_PENDING_ENTRIES`，`ImportedPlaylistPendingEntries` 编解码）与 `KEY_SOURCE_PLATFORM_NAME` / `KEY_LAST_REMATCH_AT`；仅存在待匹配记录时详情页经 `PlaylistActionRegistry` 提供「重新匹配未匹配项」（`link-rematch`，priority 7），触发 `ImportFlowIds.PLAYLIST_LINK_REMATCH`（无输入阶段，直接进度）。宿主 `PlaylistLinkImportFlow.runRematchImport` 读取原歌单元数据、批量重新匹配待匹配曲目、按 `platformKey` 去重追加到原歌单末尾、保留原顺序与来源元数据、更新计数 / 摘要 / 最后重匹配时间，全部解决后移除待匹配键使能力自动消失。`LocalPlaylistDetailScreen` 的动作目标改用刷新后的本地歌单描述，确保重新匹配后菜单能力即时更新；`LegacyMusicAdapter` 路由 `PLAYLIST_LINK_REMATCH` 并避免误触发文件夹后台适配；`PlaylistManagementRobolectricTest` 新增菜单出现 / 触发 / 能力消失用例。
+
+### 33.2 自动化验证
+- 最终门禁：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（24 套件 / **158 项**，0 失败；任务 3 前 138 项）、`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest`（57 套件 / **318 项**，0 失败；任务 3 前 267 项）全部通过。
+- 覆盖范围：URL 提取/域名/HTTPS/重定向、各平台 fixture、不支持平台与私密/失效提示、ISRC 与源 ID 精确命中、版本/主歌手/时长拒配、跨平台匹配、并发/取消/去重、进度/结果/保存 Robolectric、导入元数据与待匹配序列化、重新匹配追加/全匹配清除能力/去重/失败重试与路由；导入页无平台枚举分支，新增假解析器或假曲库源仅需注册即可参与。
+
+### 33.3 真机验收（PLK110，序列号 `3B15AV00WL600000`）
+- 设备：`3B15AV00WL600000`（PLK110，Android 17 / API 37，1080×2354，density 480），Debug 包验收后覆盖安装最终 Release 包。
+- **国内直连**：粘贴 `https://music.163.com/playlist?id=5479209385`，输入阶段实时识别「已识别：网易云音乐 · 《七里香-周杰伦》」；解析匹配结果「已匹配 14 首，低信度跳过 0 首，未匹配 0 首」，14 首均为「原平台曲目 ID 一致 · 歌名完全一致」；保存为本地歌单《七里香-周杰伦》14 首，出现在「我的歌单」并显示「本地歌单，仅保存在本机」标识与封面，详情顺序与源一致。
+- **国外平台**：设备网络直连 Deezer 超时；验收时临时通过桌面 `adb reverse tcp:7897 tcp:7897` 与设备全局 HTTP 代理访问，验收后已恢复设备代理与默认输入法。`https://www.deezer.com/playlist/14828181383` 实时识别「Deezer · 《Taylor Swift》」；8 首中 6 首跨平台高可信匹配（如 The Fate of Ophelia、Shake It Off、Blank Space 等，原因「跨平台高可信 · 歌名完全一致 · 歌手匹配」），2 首未匹配；保存为本地歌单《Taylor Swift》6 首并带本地标识，详情显示 6 首且重启保留。
+- **不支持链接**：`https://www.kuwo.cn/playlist_detail/1` 在输入阶段即时提示「暂不支持该平台链接（酷我音乐）」，不进入解析。
+- **重新匹配未匹配项**：打开《Taylor Swift》详情 → 歌单管理可见「重新匹配未匹配项」；首次点击因宿主适配器未路由新 flowId 返回「当前版本不支持此操作」，修复后 Debug 与最终 Release 均走通：进度页标题「重新匹配未匹配项」，步骤「读取歌单（待重新匹配 2 首）→ 匹配歌曲（已匹配 0 / 2 首）→ 写入歌单（无新增歌曲）」，终态提示「未匹配到新的歌曲，仍有 2 首未匹配」，可点「完成」返回详情；全部匹配后能力消失由单测 / Robolectric 覆盖。
+- **已知限制**：另一 Deezer 歌单 `16110387603` 可识别解析（8 首），但曲名为英文译名（如 Nocturne 对应《夜曲》）且网易云源未返回可利用的 ISRC，结果页 8 首均未匹配并明确显示原因，0 匹配时禁止创建空歌单；跨语言译名匹配需后续版本补充别名 / 多语言检索（不在任务 3 范围内）。
+- **Release 覆盖安装**：`adb install -r` 保留数据成功；`dumpsys package` 确认 `versionCode=88`、`versionName=1.4.0-pre.7-expressive`；冷启动首页正常、无 `FATAL EXCEPTION`，两个导入歌单与本地标识保留，Release 包内重新匹配流程复测通过。
+
+### 33.4 真机验收发现并修复的缺陷
+- 修复 A（重新匹配入口报「当前版本不支持此操作」）：`LegacyMusicAdapter.importsPort.runImportFlow` 仅对 `PLAYLIST_LINK_IMPORT` 直通 `PlaylistLinkImportFlow`，新 flowId `PLAYLIST_LINK_REMATCH` 落入不支持分支。改为同时路由 `PLAYLIST_LINK_REMATCH`，并在完成回调中排除该 flowId 的文件夹后台适配触发。
+- 修复 B（重新匹配终态「匹配歌曲」步骤计数错误）：终态进度曾使用合并后的歌单总数显示「已匹配 6 首」（且首次修正只改了写入前更新、被写入后更新覆盖）。改为按本次待匹配曲目的实际匹配数显示「已匹配 X / N 首」；`PlaylistLinkImportFlowTest` 增加终态三步 detail 断言，Release 重构建后真机复测显示「已匹配 0 / 2 首」。
+
+### 33.5 版本、验证与 Release 产物
+- 版本号：`androidApp/build.gradle.kts` `versionCode` 87 → 88，`versionName` `1.4.0-pre.6-expressive` → `1.4.0-pre.7-expressive`；`README.md` 同步。
+- 最终门禁（修复 B 后）：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest` **158 项**、`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest` **318 项** 全通过（0 失败）。
+- Release 构建：`:androidApp:assembleRelease` 成功（R8 压缩优化、`lintVitalRelease` 通过）；unsigned 24,038,785 B 经 `zipalign -p 4` 对齐后用 Android 调试证书（别名 `androiddebugkey`，SHA-256 `7c81667e8bdc2adc769112a4a5728ed3ce2c6830820d417bee8d056881f4e3fa`）签名，产物 `dist/ASMusic-1.4.0-pre.7-expressive-arm64.apk` 24,054,448 B、SHA-256 `fb6265060911b85fa41129aea739dd9b1750e304a34f4ec4c738330deb6ab9f3`，包名 `com.asmusic.app.expressive`、仅 `arm64-v8a`。
+- 附件与留痕：`dist/` 新增 `ASMusic-1.4.0-pre.7-expressive-arm64.apk`、`.apk.idsig`、`ASMusic-1.4.0-pre.7-expressive-source.zip`、更新 `RELEASE_NOTES.md` 与 `SHA256SUMS.txt`（pre.6 产物保留）；`docs/ASMusic-版本留痕.md` 第 17 节；提交并带本地代理推送 `origin main` 与 tag `v1.4.0-pre.7-expressive`；创建 GitHub pre-release 并上传 APK、源码快照与 `SHA256SUMS.txt`。
+
+### 33.6 自查评审与下一批
+- 扩展性：平台识别与解析全部经 `PlaylistLinkResolverRegistry`，匹配源经 `MetadataSourceRegistry`，导入界面由 `ImportFlowSpec` 与能力 / 注册表驱动，无平台枚举分支；重新匹配以 `ImportedPlaylistMeta` 待匹配记录 + 能力贡献者挂到详情菜单，不改页面中央路由。
+- 局限：跨语言译名歌单依赖歌名/歌手文本，英文译名且无可用 ISRC 时可能全部未匹配（结果页明确展示且不创建空歌单）；国外平台解析与直连可用性受设备网络影响，本次 Deezer 验收通过宿主代理访问；默认匹配源仍只有网易云，QQ / 酷狗待任务 4 修复登录态与搜索后自动纳入。
+- 下一批：按总计划进入 **任务 4：多平台功能补全与修复（QQ 音乐 / 酷狗音乐）**，先做 4.4.0 真机接口探测再接入登录态、搜索、详情与播放；任务 3 的跨平台匹配能力将随 `MetadataSourceRegistry` 自动增强。

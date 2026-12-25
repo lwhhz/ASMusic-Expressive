@@ -473,7 +473,7 @@ internal class PlaylistLinkImportFlow(
                 loadState = ImportStepStateUi.Done,
                 loadDetail = "待重新匹配 $total 首",
                 matchState = ImportStepStateUi.Done,
-                matchDetail = "已匹配 ${mergedSongs.size} 首",
+                matchDetail = "已匹配 $pendingMatchedCount / $total 首",
                 saveState = ImportStepStateUi.Done,
                 saveDetail = saveDetail,
                 done = total,

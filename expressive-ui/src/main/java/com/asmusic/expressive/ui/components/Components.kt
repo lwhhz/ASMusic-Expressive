@@ -766,9 +766,9 @@ fun PageTitle(
             Row(
                 modifier = Modifier.padding(top = 4.dp),
                 // FilledTonalIconButton reserves a 48dp touch slot around its 40dp visual. The
-                // -6dp row spacing overlaps the invisible padding so the visible shapes keep the
-                // same 2dp gap as the player's two 48dp top-right controls.
-                horizontalArrangement = Arrangement.spacedBy((-6).dp),
+                // -8dp row spacing overlaps the invisible padding so the visible shapes sit a
+                // hair closer while the right control stays anchored at the same trailing edge.
+                horizontalArrangement = Arrangement.spacedBy((-8).dp),
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions,
             )

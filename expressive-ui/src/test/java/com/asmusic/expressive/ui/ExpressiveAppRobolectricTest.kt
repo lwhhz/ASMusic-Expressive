@@ -536,6 +536,31 @@ class ExpressiveAppRobolectricTest {
     }
 
     @Test
+    fun pendantPullOpensHeartModePageAndCloseDismissesIt() {
+        mount(fakePorts())
+        waitForText("每日精选")
+        val pendant = rule.onNodeWithContentDescription("心动模式挂件")
+        pendant.assertIsDisplayed()
+
+        pendant.performTouchInput {
+            down(center)
+            repeat(12) {
+                advanceEventTime(24)
+                moveBy(Offset(0f, 50f))
+            }
+            up()
+        }
+        waitForText("开启心动")
+
+        rule.onNodeWithContentDescription("收起心动模式").performClick()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.mainClock.advanceTimeBy(64)
+            rule.onAllNodesWithText("开启心动").fetchSemanticsNodes().isEmpty()
+        }
+        rule.onNodeWithContentDescription("心动模式挂件").assertIsDisplayed()
+    }
+
+    @Test
     fun discoverShowsCategorySquareAndSwitchesCategory() {
         mount(fakePorts())
         waitForText("每日精选")

@@ -126,9 +126,9 @@ class PageHeaderAndDetailBarRobolectricTest {
             assertEquals("搜索 action keeps the 40dp container", expected, search.width)
             assertEquals("搜索 action keeps the 40dp container", expected, search.height)
             assertTrue("search should sit left of refresh", search.left < refresh.left)
-            val expectedGap = with(density) { 2.dp.toPx() }
+            val expectedGap = with(density) { 0.dp.toPx() }
             assertEquals(
-                "header actions should use the same 2dp gap as the player's top-right controls",
+                "left header action should sit flush against the fixed right action",
                 expectedGap,
                 refresh.left - search.right,
                 0.5f,

@@ -142,6 +142,8 @@ import com.asmusic.expressive.ui.registry.LocalTrackActionLauncher
 import com.asmusic.expressive.ui.registry.TrackActionContext
 import com.asmusic.expressive.ui.screens.DiscoverScreen
 import com.asmusic.expressive.ui.screens.DownloadQualitySheet
+import com.asmusic.expressive.ui.screens.HeartModePageOverlay
+import com.asmusic.expressive.ui.screens.HeartPendantOverlay
 import com.asmusic.expressive.ui.screens.HomeScreen
 import com.asmusic.expressive.ui.screens.LibraryScreen
 import com.asmusic.expressive.ui.screens.LoadState
@@ -249,6 +251,11 @@ private fun AppShell(
     val sheetScope = rememberCoroutineScope()
     val sheet = remember(sheetScope) { PlayerSheetState(sheetScope) }
     var miniBarBounds by remember { mutableStateOf<Rect?>(null) }
+    var heartPageVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(state.tab, activeRoute) {
+        if (heartPageVisible) heartPageVisible = false
+    }
+    val topLevelOverlayVisible = activeRoute == null && !state.playerExpanded && !sheet.overlayActive
 
     // One progress drives open and close for every entry point (dock swipe, page swipe, arrow, back).
     LaunchedEffect(state.playerExpanded) {
@@ -270,8 +277,10 @@ private fun AppShell(
                 backProgress = event.progress.coerceIn(0f, 1f)
             }
             // An interrupted drag can leave the shared overlay active while the player is not
-            // expanded; back must first clear that transient sheet instead of leaving/popping.
-            if (sheet.overlayActive && !state.playerExpanded) {
+            // expanded; back must first clear the transient sheet instead of leaving/popping.
+            if (heartPageVisible && !state.playerExpanded) {
+                heartPageVisible = false
+            } else if (sheet.overlayActive && !state.playerExpanded) {
                 sheet.settle(0f, reduceMotion)
             } else if (state.backStack.isNotEmpty()) {
                 controller.back()
@@ -323,13 +332,28 @@ private fun AppShell(
                             onSelect = controller::selectTab,
                         )
                         Column(Modifier.weight(1f).fillMaxHeight()) {
-                            AppContent(
-                                controller = controller,
-                                state = state,
-                                activeRoute = activeRoute,
-                                reduceMotion = reduceMotion,
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                            )
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                AppContent(
+                                    controller = controller,
+                                    state = state,
+                                    activeRoute = activeRoute,
+                                    reduceMotion = reduceMotion,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                if (heartPageVisible) {
+                                    HeartModePageOverlay(
+                                        controller = controller,
+                                        state = state,
+                                        onClose = { heartPageVisible = false },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else if (topLevelOverlayVisible) {
+                                    HeartPendantOverlay(
+                                        onPullOpen = { heartPageVisible = true },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
                             if (state.player.current != null && !state.playerExpanded) {
                                 MiniPlayerBar(
                                     controller = controller,
@@ -401,6 +425,20 @@ private fun AppShell(
                         if (activeRoute == null) {
                             AppNavigationBar(selectedTab = state.tab, onSelect = controller::selectTab)
                         }
+                    }
+                    if (heartPageVisible) {
+                        HeartModePageOverlay(
+                            controller = controller,
+                            state = state,
+                            bottomInset = bottomOverlayInset,
+                            onClose = { heartPageVisible = false },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else if (topLevelOverlayVisible) {
+                        HeartPendantOverlay(
+                            onPullOpen = { heartPageVisible = true },
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
                 }
                 if (sheet.overlayActive && state.player.current != null) {

@@ -151,3 +151,7 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 24. 顶栏控件 MaterialShape 随机变换、播放页右上控件切歌形变、首页暂隐心动模式卡片（未升版）
 
 - 2026-12-25：顶层页右上 `PageHeaderAction` 换成 MaterialShape chip 池随机形状，`ExpressiveActivity.onStart()` 自增 `appEntryEpoch` 触发冷启动 / 后台返回时重随机并走官方 `Morph` + `defaultSpatialSpec` 形变；同页两个控件以负间距抵消 48dp 触控内边距，匹配播放页右上两控件 2dp 视觉间距。播放页右上形状选择 / 喜欢控件提升到 `PlayerScreen`，按 `track.key` 用 `rememberMorphingRandomChipPair` 切歌随机换新并形变；封面 shape 实际逻辑不变。首页暂隐心动模式卡片、每日精选改全宽，心动模式后端与功能保留。`:expressive-ui:ktlintCheck`、`:androidApp:ktlintCheck`、`:expressive-ui:testDebugUnitTest`、`:expressive-ui:verifyExpressiveBoundary`、`:androidApp:assembleDebug` 全部通过；按要求未做真机实测、未升版、未发 Release。详见 Redesign 文档第 44 节。
+
+## 25. 顶栏控件再靠近、弹性绳心动挂件与心动模式下拉页面（未升版）
+
+- 2026-12-25：顶层页右上两控件间距由 `-6dp` 调至 `-8dp`（右控件保持原位、左控件右移约 2dp，可见间距 0dp，并更新间距测试）。新增 `HeartPendantOverlay` 物理模拟弹性绳挂件（锚点在页面中线与右控件左侧之间，`SoftBurst + Favorite` 徽章、自由拖动/甩动/弹性积分/132dp 拉伸阈值触发）与 `HeartModePageOverlay` 重做心动模式页（520ms 二次加速自由落体 + 弹簧回弹，停靠在底部播放器上方；含心动 Hero 卡、开启/退出心动、候选歌单与播放入口）。`ExpressiveApp` 接入顶层页挂件显隐、返回优先收起、手机端 bottomInset 避让与宽屏内容列停靠。新增挂件拖动开页/关闭回归测试；`:expressive-ui:ktlintCheck`、`:androidApp:ktlintCheck`、`:expressive-ui:testDebugUnitTest`、`:expressive-ui:verifyExpressiveBoundary`、`:androidApp:assembleDebug` 全部通过，按用户要求直接覆盖安装到 PLK110 由用户自验。未升版本号、未发 Release。详见 Redesign 文档第 45 节。

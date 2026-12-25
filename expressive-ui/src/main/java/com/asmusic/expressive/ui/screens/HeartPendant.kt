@@ -2,6 +2,14 @@
 
 package com.asmusic.expressive.ui.screens
 
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Handler
+import android.os.Looper
+import android.view.Surface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
@@ -17,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -36,8 +45,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -46,14 +58,22 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.asmusic.expressive.ui.design.LocalReduceMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private const val PENDANT_REST_LENGTH_DP = 44f
 private const val PENDANT_GRAVITY_DP = 1450f
@@ -66,6 +86,105 @@ private const val PENDANT_TOUCH_SIZE_DP = 56f
 private const val PENDANT_PREVIEW_HOLD_MS = 220L
 private const val PENDANT_RETRACT_BASE_MS = 120f
 private const val PENDANT_RETRACT_SCALE_MS = 240f
+private const val PENDANT_EARTH_GRAVITY = 9.80665f
+private const val PENDANT_MIN_GRAVITY_SCALE = 0.42f
+private const val PENDANT_MAX_TILT_DEGREES = 78f
+private const val PENDANT_FLAT_DIRECTION_MIN_MPS2 = 0.8f
+private const val PENDANT_FLAT_DIRECTION_RANGE_MPS2 = 1.2f
+private const val PENDANT_GRAVITY_ANGLE_EPSILON_DEGREES = 1.5f
+private const val PENDANT_GRAVITY_STRENGTH_EPSILON = 0.03f
+
+private data class PendantGravity(
+    val dirX: Float,
+    val dirY: Float,
+    val strength: Float,
+) {
+    fun differsSignificantlyFrom(other: PendantGravity): Boolean {
+        val dot = (dirX * other.dirX + dirY * other.dirY).coerceIn(-1f, 1f)
+        val angleDegrees = Math.toDegrees(acos(dot.toDouble())).toFloat()
+        return angleDegrees > PENDANT_GRAVITY_ANGLE_EPSILON_DEGREES ||
+            abs(strength - other.strength) > PENDANT_GRAVITY_STRENGTH_EPSILON
+    }
+
+    companion object {
+        val Default = PendantGravity(dirX = 0f, dirY = 1f, strength = 1f)
+    }
+}
+
+/**
+ * Converts a sensor gravity/accelerometer sample (device-natural coordinates: X right, Y up) into
+ * a screen-space "down" direction and relative strength. [displayRotation] remaps the axes when
+ * the UI is rotated (same mapping as Android's canonical accelerometer -> screen transform).
+ */
+private fun pendantScreenGravity(
+    sensorX: Float,
+    sensorY: Float,
+    displayRotation: Int,
+): PendantGravity {
+    val worldDownX =
+        when (displayRotation) {
+            Surface.ROTATION_90 -> sensorY
+            Surface.ROTATION_180 -> sensorX
+            Surface.ROTATION_270 -> -sensorY
+            else -> -sensorX
+        }
+    val worldDownY =
+        when (displayRotation) {
+            Surface.ROTATION_90 -> sensorX
+            Surface.ROTATION_180 -> -sensorY
+            Surface.ROTATION_270 -> -sensorX
+            else -> sensorY
+        }
+    val projected = hypot(worldDownX, worldDownY)
+    val rawTilt = atan2(worldDownX, worldDownY)
+    val maxTiltRad = (PENDANT_MAX_TILT_DEGREES * PI / 180.0).toFloat()
+    val flatBlend =
+        ((projected - PENDANT_FLAT_DIRECTION_MIN_MPS2) / PENDANT_FLAT_DIRECTION_RANGE_MPS2)
+            .coerceIn(0f, 1f)
+    val tilt = rawTilt.coerceIn(-maxTiltRad, maxTiltRad) * flatBlend
+    val strength =
+        PENDANT_MIN_GRAVITY_SCALE +
+            (1f - PENDANT_MIN_GRAVITY_SCALE) * (projected / PENDANT_EARTH_GRAVITY).coerceIn(0f, 1f)
+    return PendantGravity(dirX = sin(tilt), dirY = cos(tilt), strength = strength)
+}
+
+private class PendantGravityTracker(
+    private val displayRotation: Int,
+) : SensorEventListener {
+    @Volatile var gravity: PendantGravity = PendantGravity.Default
+    var onGravityChanged: ((PendantGravity) -> Unit)? = null
+    private var filteredX = 0f
+    private var filteredY = 0f
+    private var hasSample = false
+    private var lastTimestampNs = 0L
+
+    override fun onSensorChanged(event: SensorEvent) {
+        if (event.values.size < 2) return
+        val x = event.values[0]
+        val y = event.values[1]
+        val nowNs = if (event.timestamp > 0L) event.timestamp else System.nanoTime()
+        if (!hasSample) {
+            filteredX = x
+            filteredY = y
+            hasSample = true
+        } else {
+            val dt = ((nowNs - lastTimestampNs) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
+            val timeConstant = if (event.sensor.type == Sensor.TYPE_GRAVITY) 0.045f else 0.12f
+            val alpha = 1f - exp(-dt / timeConstant)
+            filteredX += (x - filteredX) * alpha
+            filteredY += (y - filteredY) * alpha
+        }
+        lastTimestampNs = nowNs
+        val resolved = pendantScreenGravity(filteredX, filteredY, displayRotation)
+        gravity = resolved
+        onGravityChanged?.invoke(resolved)
+    }
+
+    override fun onAccuracyChanged(
+        sensor: Sensor?,
+        accuracy: Int,
+    ) = Unit
+}
 
 /**
  * A small physical 2D pendant hanging from the top edge of a top-level page, between the page
@@ -86,10 +205,22 @@ internal fun HeartPendantOverlay(
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
         val widthDp = maxWidth.value
         val heightDp = maxHeight.value
+        val context = LocalContext.current
+        val view = LocalView.current
+        val configuration = LocalConfiguration.current
+        val lifecycleOwner = LocalLifecycleOwner.current
+        val displayRotation =
+            remember(view, configuration) {
+                @Suppress("DEPRECATION")
+                runCatching { view.display?.rotation ?: Surface.ROTATION_0 }
+                    .getOrDefault(Surface.ROTATION_0)
+            }
+        val gravityTracker = remember(displayRotation) { PendantGravityTracker(displayRotation) }
         val triggerDistanceDp = (heightDp * 0.5f).coerceAtLeast(PENDANT_REST_LENGTH_DP + 24f)
         val anchorXDp = (widthDp * 0.75f - 50f).coerceIn(widthDp * 0.5f + 24f, (widthDp - 24f).coerceAtLeast(24f))
         val anchorYDp = 0f
-        val equilibriumYDp = anchorYDp + PENDANT_REST_LENGTH_DP + PENDANT_GRAVITY_DP / PENDANT_STIFFNESS
+        val restLengthDp = PENDANT_REST_LENGTH_DP + PENDANT_GRAVITY_DP / PENDANT_STIFFNESS
+        val equilibriumYDp = anchorYDp + restLengthDp
 
         var posX by remember(anchorXDp) { mutableFloatStateOf(anchorXDp) }
         var posY by remember(anchorXDp) { mutableFloatStateOf(equilibriumYDp) }
@@ -103,6 +234,7 @@ internal fun HeartPendantOverlay(
         var retracting by remember(anchorXDp) { mutableStateOf(false) }
         var retractStartFraction by remember(anchorXDp) { mutableFloatStateOf(0f) }
         var retractFraction by remember(anchorXDp) { mutableFloatStateOf(0f) }
+        var settledGravity by remember(anchorXDp) { mutableStateOf(PendantGravity.Default) }
         val previewPageHeight = heartModePageHeight(heightDp.dp, previewBottomInset)
         val maxPreviewPeekDp = heartModeMaxPeekDp(previewPageHeight)
         val dragPeekFraction = if (dragging && previewUnlocked) heartPagePeekFraction(pullProgress) else 0f
@@ -132,11 +264,69 @@ internal fun HeartPendantOverlay(
 
         fun progressFor(dist: Float): Float = ((dist - equilibriumDistanceDp) / triggerSpanDp).coerceIn(0f, 1f)
 
-        fun resetToRest() {
-            posX = anchorXDp
-            posY = equilibriumYDp
+        fun resetToRest(gravity: PendantGravity = gravityTracker.gravity) {
+            val lengthDp = PENDANT_REST_LENGTH_DP + PENDANT_GRAVITY_DP * gravity.strength / PENDANT_STIFFNESS
+            posX = anchorXDp + gravity.dirX * lengthDp
+            posY = anchorYDp + gravity.dirY * lengthDp
             velX = 0f
             velY = 0f
+            settledGravity = gravity
+        }
+
+        DisposableEffect(lifecycleOwner, context, gravityTracker) {
+            val sensorManager =
+                runCatching { context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager }
+                    .getOrNull()
+            val sensor =
+                sensorManager?.let { manager ->
+                    manager.getDefaultSensor(Sensor.TYPE_GRAVITY)
+                        ?: manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+                }
+            var registered = false
+
+            fun registerListener() {
+                if (!registered && sensor != null) {
+                    registered =
+                        runCatching {
+                            sensorManager.registerListener(
+                                gravityTracker,
+                                sensor,
+                                SensorManager.SENSOR_DELAY_GAME,
+                                Handler(Looper.getMainLooper()),
+                            )
+                        }.getOrDefault(false)
+                }
+            }
+
+            fun unregisterListener() {
+                if (registered) {
+                    runCatching { sensorManager?.unregisterListener(gravityTracker) }
+                    registered = false
+                }
+            }
+
+            gravityTracker.onGravityChanged = { newGravity ->
+                if (!dragging && !simulationActive && newGravity.differsSignificantlyFrom(settledGravity)) {
+                    simulationActive = true
+                }
+            }
+            val observer =
+                LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_RESUME -> registerListener()
+                        Lifecycle.Event.ON_PAUSE -> unregisterListener()
+                        else -> Unit
+                    }
+                }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                registerListener()
+            }
+            onDispose {
+                gravityTracker.onGravityChanged = null
+                unregisterListener()
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
         }
 
         fun startRetract() {
@@ -167,7 +357,7 @@ internal fun HeartPendantOverlay(
             simulationActive = true
         }
 
-        LaunchedEffect(dragging, simulationActive, anchorXDp, equilibriumYDp, damping) {
+        LaunchedEffect(dragging, simulationActive, anchorXDp, damping) {
             if (dragging || !simulationActive) return@LaunchedEffect
             var lastNanos = 0L
             while (isActive) {
@@ -181,12 +371,16 @@ internal fun HeartPendantOverlay(
                 if (dt > 0f) {
                     val steps = ceil(dt / 0.008f).toInt().coerceAtLeast(1)
                     val stepDt = dt / steps
+                    val gravity = gravityTracker.gravity
+                    val gravityAccel = PENDANT_GRAVITY_DP * gravity.strength
+                    val gravityX = gravity.dirX * gravityAccel
+                    val gravityY = gravity.dirY * gravityAccel
                     repeat(steps) {
                         val dx = anchorXDp - posX
                         val dy = anchorYDp - posY
                         val dist = hypot(dx, dy)
-                        var ax = 0f
-                        var ay = PENDANT_GRAVITY_DP
+                        var ax = gravityX
+                        var ay = gravityY
                         if (dist > PENDANT_REST_LENGTH_DP && dist > 0.0001f) {
                             val pull = (dist - PENDANT_REST_LENGTH_DP) * PENDANT_STIFFNESS
                             ax += dx / dist * pull
@@ -199,13 +393,19 @@ internal fun HeartPendantOverlay(
                         posX += velX * stepDt
                         posY += velY * stepDt
                     }
+                    val currentGravity = gravityTracker.gravity
+                    val currentLengthDp =
+                        PENDANT_REST_LENGTH_DP +
+                            PENDANT_GRAVITY_DP * currentGravity.strength / PENDANT_STIFFNESS
+                    val targetX = anchorXDp + currentGravity.dirX * currentLengthDp
+                    val targetY = anchorYDp + currentGravity.dirY * currentLengthDp
                     val atEquilibrium =
-                        abs(posX - anchorXDp) < 0.12f &&
-                            abs(posY - equilibriumYDp) < 0.12f &&
+                        abs(posX - targetX) < 0.12f &&
+                            abs(posY - targetY) < 0.12f &&
                             abs(velX) < 0.8f &&
                             abs(velY) < 0.8f
                     if (atEquilibrium) {
-                        resetToRest()
+                        resetToRest(currentGravity)
                         simulationActive = false
                     }
                 }
@@ -353,7 +553,7 @@ internal fun HeartPendantOverlay(
                         val dx = posX - anchorXDp
                         val dy = (posY - previewBottomYDp).coerceAtLeast(1f)
                         val swingDegrees = Math.toDegrees(atan2(dx, dy).toDouble()).toFloat()
-                        rotationZ = (swingDegrees * 0.28f).coerceIn(-24f, 24f)
+                        rotationZ = (swingDegrees * 0.45f).coerceIn(-32f, 32f)
                         val ropeLength = hypot(dx, dy)
                         val stretch = progressFor(ropeLength)
                         val badgeScale = 1f + 0.07f * stretch

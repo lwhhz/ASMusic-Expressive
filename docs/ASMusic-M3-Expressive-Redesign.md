@@ -1195,3 +1195,10 @@ classic 已废弃，不再作为性能或体验对照基线。
   - 布局参数：卡片 88×114dp（圆角 14dp），槽位角度 -22/-11/0/11/22°，水平偏移 -82/-41/0/41/82dp，纵向偏移 18/9/5/9/18dp；以 290dp 基准宽度自适应缩放（0.82–1 倍），右侧卡片压在左侧之上；每张卡带 4dp 阴影、主题色细描边和占位底色。
   - 轮播数据：`DailyFeatureCard` 用 `LinkedHashSet` 收集歌单封面 + 歌单内所有歌曲封面去重；`FannedCoverDeck` 每 3200ms 将 `cycle` 前进一位，五个槽位按 `(cycle + slot) % covers.size` 轮换展示全部封面；每张卡用 `AnimatedContent` 做 340ms 淡入+缩放、240ms 淡出+缩放；`LocalReduceMotion` 开启或仅 1 张封面时停止自动轮播。
 - 验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:compileDebugKotlin`、`:expressive-ui:compileDebugUnitTestKotlin`、`:androidApp:assembleDebug` 通过；按用户要求未做真机自测，直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。
+
+## 51. 心动挂件跟随现实重力倾斜（未升版，2026-12-25）
+
+- 传感器接入（`HeartPendant.kt`）：通过 `SensorManager` 优先使用 `TYPE_GRAVITY`，无重力传感器时回退 `TYPE_ACCELEROMETER`（`SENSOR_DELAY_GAME`，主线程 `Handler` 回调）；低通滤波（重力传感器时间常数 45ms、加速度计 120ms）后按屏幕 `display.rotation` 将设备自然坐标的传感器值重映射为屏幕坐标下的“现实重力向下”方向（`ROTATION_0/90/180/270` 与 Android 标准 accelerometer→screen 变换一致）。
+- 方向与强度：将屏幕重力方向限制在相对屏幕向下 ±78° 内（避免倒置/极端角度把挂件甩出顶部），并随屏幕平面投影强度在 42%–100% 之间调节有效重力；机身接近水平时方向平滑回正到屏幕向下、有效重力降到最低，避免方向抖动。
+- 物理与动画：重力加速度改为动态向量 `g * strength * (dirX, dirY)`；平衡位置与绳长随重力实时计算（`rest + g*strength/stiffness`），静置时挂件和绳子按重力方向倾斜，平放时绳子略收短。传感器回调仅在方向和强度变化超过阈值（1.5° / 0.03）且未拖动、未在模拟时唤醒帧循环；模拟接近动态平衡点后停止并吸附到当前重力的平衡位置，省电。徽章旋转跟随绳摆角系数 0.28→0.45、限幅 24°→32°，倾斜更明显。注册/反注册绑定 `Lifecycle` 的 `ON_RESUME` / `ON_PAUSE`，挂件离开组合时自动解绑。
+- 验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:testDebugUnitTest --tests "...pendantPullOpensHeartModePageAndCloseDismissesIt"`、`:androidApp:assembleDebug` 通过；按用户习惯直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。

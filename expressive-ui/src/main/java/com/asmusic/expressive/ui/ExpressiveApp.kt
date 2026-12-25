@@ -119,6 +119,7 @@ import com.asmusic.expressive.ui.components.TextInputDialog
 import com.asmusic.expressive.ui.design.ExpressiveSafeDrawingInsets
 import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.ExpressiveTheme
+import com.asmusic.expressive.ui.design.LocalAppEntryEpoch
 import com.asmusic.expressive.ui.design.LocalArtwork
 import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
 import com.asmusic.expressive.ui.design.LocalExpressiveSafeDrawingInsets
@@ -166,6 +167,7 @@ fun ExpressiveApp(
     onDarkThemeChange: (Boolean) -> Unit = {},
     safeDrawingInsets: ExpressiveSafeDrawingInsets? = null,
     registries: ExpressiveRegistries? = null,
+    appEntryEpoch: Int = 0,
 ) {
     val scope = rememberCoroutineScope()
     val controller = remember(ports) { AppController(ports, scope) }
@@ -217,6 +219,7 @@ fun ExpressiveApp(
         CompositionLocalProvider(
             LocalArtwork provides ports.artwork,
             LocalReduceMotion provides reduceMotion,
+            LocalAppEntryEpoch provides appEntryEpoch,
             LocalExpressiveSafeDrawingInsets provides safeDrawingInsets,
             LocalExpressiveRegistries provides resolvedRegistries,
             LocalTrackActionLauncher provides trackActionLauncher,

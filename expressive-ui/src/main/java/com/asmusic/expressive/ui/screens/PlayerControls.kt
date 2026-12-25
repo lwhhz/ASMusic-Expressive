@@ -92,7 +92,6 @@ import com.asmusic.expressive.ui.components.expressivePressScale
 import com.asmusic.expressive.ui.components.playModeIcon
 import com.asmusic.expressive.ui.design.LocalReduceMotion
 import com.asmusic.expressive.ui.design.MusicPulseState
-import com.asmusic.expressive.ui.design.PlayerCoverShapeOption
 import com.asmusic.expressive.ui.design.rememberMorphingSkipPair
 import com.asmusic.expressive.ui.port.LyricsUi
 import com.asmusic.expressive.ui.port.TrackUi
@@ -107,7 +106,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 @Composable
 internal fun PlayerTopBar(
     isLiked: Boolean,
-    shapeOption: PlayerCoverShapeOption,
+    shapePickerShape: Shape,
+    likeShape: Shape,
     onOpenShapePicker: () -> Unit,
     onToggleLike: () -> Unit,
     onCollapse: () -> Unit,
@@ -141,7 +141,7 @@ internal fun PlayerTopBar(
                 contentDescription = "选择封面形状",
                 onClick = onOpenShapePicker,
                 modifier = Modifier.size(48.dp),
-                shape = (shapeOption.polygon ?: MaterialShapes.Cookie6Sided).toShape(),
+                shape = shapePickerShape,
                 containerColor = scheme.tertiaryContainer,
                 contentColor = scheme.onTertiaryContainer,
                 iconSize = 23.dp,
@@ -163,7 +163,7 @@ internal fun PlayerTopBar(
                 contentDescription = if (isLiked) "取消喜欢" else "喜欢",
                 onClick = onToggleLike,
                 modifier = Modifier.size(48.dp),
-                shape = MaterialShapes.Cookie4Sided.toShape(),
+                shape = likeShape,
                 containerColor = heartContainer,
                 contentColor = heartContent,
                 iconSize = 24.dp,

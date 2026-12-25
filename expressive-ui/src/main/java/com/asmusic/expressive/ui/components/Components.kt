@@ -698,14 +698,16 @@ private fun Color.desaturated(amount: Float): Color {
 }
 
 /**
- * Circular tonal action used at the trailing edge of [PageTitle] across the top-level tabs.
- * Shared here so Home, Discover, Library and Profile keep the same shape, size and state layer.
+ * Tonal MaterialShape action used at the trailing edge of [PageTitle] across the top-level tabs.
+ * Shared here so Home, Discover, Library and Profile keep the same size, spacing and state layer;
+ * callers pass a morphing MaterialShape silhouette (rerolled on app entry / track changes).
  */
 @Composable
 fun PageHeaderAction(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
+    shape: Shape = ExpressiveShapes.chip(contentDescription).toExpressiveShape(),
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
@@ -713,7 +715,7 @@ fun PageHeaderAction(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        shape = CircleShape,
+        shape = shape,
         colors =
             IconButtonDefaults.filledTonalIconButtonColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -763,7 +765,10 @@ fun PageTitle(
             Spacer(Modifier.width(AppSpacing.xs))
             Row(
                 modifier = Modifier.padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+                // FilledTonalIconButton reserves a 48dp touch slot around its 40dp visual. The
+                // -6dp row spacing overlaps the invisible padding so the visible shapes keep the
+                // same 2dp gap as the player's two 48dp top-right controls.
+                horizontalArrangement = Arrangement.spacedBy((-6).dp),
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions,
             )

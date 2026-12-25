@@ -47,7 +47,10 @@ import com.asmusic.expressive.ui.components.PageTitle
 import com.asmusic.expressive.ui.components.ShapedPanel
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
+import com.asmusic.expressive.ui.design.LocalAppEntryEpoch
 import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
+import com.asmusic.expressive.ui.design.LocalReduceMotion
+import com.asmusic.expressive.ui.design.rememberMorphingRandomChipShape
 import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.port.AccountsPort
 import com.asmusic.expressive.ui.port.ProfileUi
@@ -85,6 +88,9 @@ fun ProfileScreen(
     val load = rememberLoad("profile", state.refreshToken) { loadProfilePage(controller.ports.accounts) }
     val player = state.player
     val loggedAccounts = player.accounts.filter { it.loggedIn }
+    val reduceMotion = LocalReduceMotion.current
+    val entryEpoch = LocalAppEntryEpoch.current
+    val refreshShape = rememberMorphingRandomChipShape(entryEpoch, reduceMotion)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -100,6 +106,7 @@ fun ProfileScreen(
                         icon = Icons.Rounded.Refresh,
                         contentDescription = "刷新",
                         onClick = controller::refresh,
+                        shape = refreshShape,
                     )
                 },
             )

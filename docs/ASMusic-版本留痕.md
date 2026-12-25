@@ -147,3 +147,7 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 23. 首页头部与双卡片改版、二级页顶部空白修复（未升版）
 
 - 2026-12-25：按设计参考重做首页头部与“每日精选 / 心动模式”双卡片——超大粗体标题 + 降饱和副标题、右上共享 `PageHeaderAction` 圆形搜索/刷新/箭头按钮（同步发现 / 音乐库 / 我的）、32dp 大圆角双卡片、22dp 圆角封面 + 偏移阴影 + MaterialShapes 徽章、胶囊标签、主胶囊按钮 + 圆形次按钮（360dp 级手机保持横排，极窄/大字体才堆叠）；`DetailTopBar` 清除重复状态栏 inset，修复所有二级页状态栏下方多出的空白。新增 `PageHeaderAndDetailBarRobolectricTest` 并更新首页/歌单测试语义；`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`、`:androidApp:ktlintCheck`、`:androidApp:assembleDebug` 全部通过，debug 包已覆盖安装到 PLK110 并截图核对首页与“我的 / 收听统计”二级页。未升版本号、未发 Release。详见 Redesign 文档第 43 节。
+
+## 24. 顶栏控件 MaterialShape 随机变换、播放页右上控件切歌形变、首页暂隐心动模式卡片（未升版）
+
+- 2026-12-25：顶层页右上 `PageHeaderAction` 换成 MaterialShape chip 池随机形状，`ExpressiveActivity.onStart()` 自增 `appEntryEpoch` 触发冷启动 / 后台返回时重随机并走官方 `Morph` + `defaultSpatialSpec` 形变；同页两个控件以负间距抵消 48dp 触控内边距，匹配播放页右上两控件 2dp 视觉间距。播放页右上形状选择 / 喜欢控件提升到 `PlayerScreen`，按 `track.key` 用 `rememberMorphingRandomChipPair` 切歌随机换新并形变；封面 shape 实际逻辑不变。首页暂隐心动模式卡片、每日精选改全宽，心动模式后端与功能保留。`:expressive-ui:ktlintCheck`、`:androidApp:ktlintCheck`、`:expressive-ui:testDebugUnitTest`、`:expressive-ui:verifyExpressiveBoundary`、`:androidApp:assembleDebug` 全部通过；按要求未做真机实测、未升版、未发 Release。详见 Redesign 文档第 44 节。

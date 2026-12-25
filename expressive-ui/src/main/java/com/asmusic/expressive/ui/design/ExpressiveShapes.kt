@@ -237,20 +237,41 @@ object ExpressiveShapes {
     fun randomBubbleShape(
         exclude: RoundedPolygon? = null,
         random: kotlin.random.Random = kotlin.random.Random.Default,
-    ): RoundedPolygon {
-        val pool = bubblePool
-        val candidates = pool.filter { it != exclude }.ifEmpty { pool }
-        return candidates[random.nextInt(candidates.size)]
-    }
+    ): RoundedPolygon = randomFrom(bubblePool, exclude, random)
+
+    fun randomChipShape(
+        exclude: RoundedPolygon? = null,
+        random: kotlin.random.Random = kotlin.random.Random.Default,
+    ): RoundedPolygon = randomFrom(chipPool, exclude, random)
+
+    fun chipPair(
+        exclude: Pair<RoundedPolygon, RoundedPolygon>? = null,
+        random: kotlin.random.Random = kotlin.random.Random.Default,
+    ): Pair<RoundedPolygon, RoundedPolygon> = randomPairFrom(chipPool, exclude, random)
 
     fun skipPair(
         exclude: Pair<RoundedPolygon, RoundedPolygon>? = null,
         random: kotlin.random.Random = kotlin.random.Random.Default,
+    ): Pair<RoundedPolygon, RoundedPolygon> = randomPairFrom(skipShapePool, exclude, random)
+
+    private fun randomFrom(
+        pool: List<RoundedPolygon>,
+        exclude: RoundedPolygon?,
+        random: kotlin.random.Random,
+    ): RoundedPolygon {
+        val candidates = pool.filter { it != exclude }.ifEmpty { pool }
+        return candidates[random.nextInt(candidates.size)]
+    }
+
+    private fun randomPairFrom(
+        pool: List<RoundedPolygon>,
+        exclude: Pair<RoundedPolygon, RoundedPolygon>?,
+        random: kotlin.random.Random,
     ): Pair<RoundedPolygon, RoundedPolygon> {
-        val pool = skipShapePool
         val firstCandidates = pool.filter { it != exclude?.first }.ifEmpty { pool }
         val first = firstCandidates[random.nextInt(firstCandidates.size)]
-        val secondCandidates = pool.filter { it != first && it != exclude?.second }.ifEmpty { pool.filter { it != first } }
+        val secondCandidates =
+            pool.filter { it != first && it != exclude?.second }.ifEmpty { pool.filter { it != first } }
         val second = secondCandidates[random.nextInt(secondCandidates.size)]
         return first to second
     }
@@ -380,29 +401,80 @@ fun rememberMorphingShape(
     return remember(morph, progress.value) { MorphShape(morph, progress.value) }
 }
 
-/**
- * Random previous/next MaterialShapes pair that rerolls whenever [trackKey] changes, while
- * morphing from the previous pair through [rememberMorphingShape]. Skips the outgoing pair so a
- * skip never lands on the exact same silhouette twice in a row.
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun rememberMorphingSkipPair(
-    trackKey: String,
+private fun rememberMorphingRandomPair(
+    trigger: Any?,
     reduceMotion: Boolean,
+    initial: () -> Pair<RoundedPolygon, RoundedPolygon>,
+    reroll: (Pair<RoundedPolygon, RoundedPolygon>) -> Pair<RoundedPolygon, RoundedPolygon>,
 ): Pair<Shape, Shape> {
-    var shapes by remember { mutableStateOf(ExpressiveShapes.skipPair()) }
-    var lastTrackKey by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(trackKey) {
-        val previousKey = lastTrackKey
-        lastTrackKey = trackKey
-        if (previousKey != null && previousKey != trackKey) {
-            shapes = ExpressiveShapes.skipPair(exclude = shapes)
+    var shapes by remember { mutableStateOf(initial()) }
+    var lastTrigger by remember { mutableStateOf(trigger) }
+    LaunchedEffect(trigger) {
+        if (trigger != lastTrigger) {
+            lastTrigger = trigger
+            shapes = reroll(shapes)
         }
     }
     return rememberMorphingShape(shapes.first, reduceMotion) to
         rememberMorphingShape(shapes.second, reduceMotion)
 }
+
+/**
+ * A single compact MaterialShape that picks a new random silhouette whenever [trigger] changes
+ * (for example the app foreground-entry epoch) and morphs between them via the framework
+ * [Morph] + Material motion scheme spring. Reduce-motion jumps straight to the new silhouette.
+ */
+@Composable
+fun rememberMorphingRandomChipShape(
+    trigger: Any?,
+    reduceMotion: Boolean,
+): Shape {
+    var shape by remember { mutableStateOf(ExpressiveShapes.randomChipShape()) }
+    var lastTrigger by remember { mutableStateOf(trigger) }
+    LaunchedEffect(trigger) {
+        if (trigger != lastTrigger) {
+            lastTrigger = trigger
+            shape = ExpressiveShapes.randomChipShape(exclude = shape)
+        }
+    }
+    return rememberMorphingShape(shape, reduceMotion)
+}
+
+/**
+ * A pair of distinct compact MaterialShapes that rerolls to another distinct pair whenever
+ * [trigger] changes (app foreground entry or track changes), morphing through the official
+ * [Morph] path and Material spatial spring. Each slot avoids repeating its own previous shape.
+ */
+@Composable
+fun rememberMorphingRandomChipPair(
+    trigger: Any?,
+    reduceMotion: Boolean,
+): Pair<Shape, Shape> =
+    rememberMorphingRandomPair(
+        trigger = trigger,
+        reduceMotion = reduceMotion,
+        initial = { ExpressiveShapes.chipPair() },
+        reroll = { ExpressiveShapes.chipPair(exclude = it) },
+    )
+
+/**
+ * Random previous/next MaterialShapes pair that rerolls whenever [trackKey] changes, while
+ * morphing from the previous pair through [rememberMorphingShape]. Skips the outgoing pair so a
+ * skip never lands on the exact same silhouette twice in a row.
+ */
+@Composable
+fun rememberMorphingSkipPair(
+    trackKey: String,
+    reduceMotion: Boolean,
+): Pair<Shape, Shape> =
+    rememberMorphingRandomPair(
+        trigger = trackKey,
+        reduceMotion = reduceMotion,
+        initial = { ExpressiveShapes.skipPair() },
+        reroll = { ExpressiveShapes.skipPair(exclude = it) },
+    )
 
 /**
  * Animated "now playing" glyph: a small MaterialShape that morphs between a circle and a cookie

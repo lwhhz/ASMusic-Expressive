@@ -38,7 +38,7 @@ class PageHeaderAndDetailBarRobolectricTest {
     val rule = createComposeRule()
 
     @Test
-    fun pageHeaderActionKeepsCircularFortyDpContainer() {
+    fun pageHeaderActionKeepsMaterialShapeFortyDpContainer() {
         var clicked = false
         rule.setContent {
             ExpressiveTheme(preferences = UiPreferences(), systemMotionReduced = true) {
@@ -52,7 +52,7 @@ class PageHeaderAndDetailBarRobolectricTest {
         val bounds = rule.onNodeWithContentDescription("搜索").fetchSemanticsNode().boundsInRoot
         val expected = with(rule.density) { 40.dp.toPx() }
         assertEquals("header action should stay square", expected, bounds.width)
-        assertEquals("header action should keep its circular 40dp container", expected, bounds.height)
+        assertEquals("header action should keep its 40dp container", expected, bounds.height)
         rule.onNodeWithContentDescription("搜索").performClick()
         rule.runOnIdle { assertTrue(clicked) }
     }
@@ -114,8 +114,8 @@ class PageHeaderAndDetailBarRobolectricTest {
                 .assertIsDisplayed()
                 .fetchSemanticsNode()
                 .boundsInRoot
-        assertEquals("刷新 action keeps the circular container", expected, refresh.width)
-        assertEquals("刷新 action keeps the circular container", expected, refresh.height)
+        assertEquals("刷新 action keeps the 40dp container", expected, refresh.width)
+        assertEquals("刷新 action keeps the 40dp container", expected, refresh.height)
         if (hasSearch) {
             val search =
                 rule
@@ -123,9 +123,16 @@ class PageHeaderAndDetailBarRobolectricTest {
                     .assertIsDisplayed()
                     .fetchSemanticsNode()
                     .boundsInRoot
-            assertEquals("搜索 action keeps the circular container", expected, search.width)
-            assertEquals("搜索 action keeps the circular container", expected, search.height)
+            assertEquals("搜索 action keeps the 40dp container", expected, search.width)
+            assertEquals("搜索 action keeps the 40dp container", expected, search.height)
             assertTrue("search should sit left of refresh", search.left < refresh.left)
+            val expectedGap = with(density) { 2.dp.toPx() }
+            assertEquals(
+                "header actions should use the same 2dp gap as the player's top-right controls",
+                expectedGap,
+                refresh.left - search.right,
+                0.5f,
+            )
         }
     }
 

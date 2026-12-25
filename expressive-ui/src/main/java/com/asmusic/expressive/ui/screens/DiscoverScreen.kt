@@ -41,7 +41,10 @@ import com.asmusic.expressive.ui.components.PageHeaderAction
 import com.asmusic.expressive.ui.components.PageTitle
 import com.asmusic.expressive.ui.components.PlaylistCard
 import com.asmusic.expressive.ui.design.AppSpacing
+import com.asmusic.expressive.ui.design.LocalAppEntryEpoch
 import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
+import com.asmusic.expressive.ui.design.LocalReduceMotion
+import com.asmusic.expressive.ui.design.rememberMorphingRandomChipPair
 import com.asmusic.expressive.ui.design.responsiveGridColumns
 import com.asmusic.expressive.ui.port.PlaylistUi
 import kotlinx.coroutines.CancellationException
@@ -88,6 +91,9 @@ fun DiscoverScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
+    val reduceMotion = LocalReduceMotion.current
+    val entryEpoch = LocalAppEntryEpoch.current
+    val (searchShape, refreshShape) = rememberMorphingRandomChipPair(entryEpoch, reduceMotion)
 
     LaunchedEffect(category, state.refreshToken, reloadKey) {
         loading = true
@@ -147,6 +153,7 @@ fun DiscoverScreen(
                             icon = Icons.Rounded.Search,
                             contentDescription = "搜索",
                             onClick = { controller.push(AppRoute.Search) },
+                            shape = searchShape,
                         )
                         PageHeaderAction(
                             icon = Icons.Rounded.Refresh,
@@ -155,6 +162,7 @@ fun DiscoverScreen(
                                 controller.refresh()
                                 reloadKey++
                             },
+                            shape = refreshShape,
                         )
                     },
                 )

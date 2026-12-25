@@ -519,20 +519,20 @@ class ExpressiveAppRobolectricTest {
     }
 
     @Test
-    fun homeShowsDailyAndHeartModeCardsSideBySideAndStartsHeartMode() {
+    fun homeShowsDailyCardWithoutHeartModeCard() {
         val seed = FakeMusicState()
         mount(fakePorts(seed))
         waitForText("每日精选")
-        waitForText("心动模式")
-
-        val daily = rule.onNodeWithText("每日精选").fetchSemanticsNode().boundsInRoot
-        val heart = rule.onNodeWithText("心动模式").fetchSemanticsNode().boundsInRoot
-        assertTrue("expected side-by-side cards, daily=$daily heart=$heart", daily.left < heart.left)
-        assertTrue("expected cards on the same row, daily=$daily heart=$heart", kotlin.math.abs(daily.top - heart.top) < 60f)
-
-        rule.onNodeWithContentDescription("开启心动模式").performClick()
-        rule.runOnIdle { assertTrue(seed.session.value.heartMode) }
-        waitForText("心动模式进行中")
+        rule.onNodeWithText("每日精选").assertIsDisplayed()
+        rule.onNodeWithText("播放 6 首").assertIsDisplayed()
+        assertTrue(
+            "heart-mode card should be temporarily hidden from Home",
+            rule.onAllNodesWithText("心动模式").fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "heart-mode card action should be absent from Home",
+            rule.onAllNodesWithContentDescription("开启心动模式").fetchSemanticsNodes().isEmpty(),
+        )
     }
 
     @Test

@@ -14,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -38,6 +39,7 @@ class ExpressiveActivity :
     private lateinit var picker: ActivityResultLauncher<String>
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var systemMotionReduced by mutableStateOf(false)
+    private var appEntryEpoch by mutableIntStateOf(0)
     private var safeDrawingInsets by mutableStateOf<ExpressiveSafeDrawingInsets?>(null)
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -155,6 +157,7 @@ class ExpressiveActivity :
                 ports = adapter.ports,
                 systemMotionReduced = systemMotionReduced,
                 safeDrawingInsets = safeDrawingInsets,
+                appEntryEpoch = appEntryEpoch,
                 onDarkThemeChange = { dark ->
                     WindowCompat.getInsetsController(window, window.decorView).apply {
                         isAppearanceLightStatusBars = !dark
@@ -189,6 +192,13 @@ class ExpressiveActivity :
             insets
         }
         content.requestApplyInsets()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Cold launch and every return from background bump the entry epoch so the top-level
+        // header actions reroll their MaterialShape silhouettes with the official morph.
+        appEntryEpoch += 1
     }
 
     override fun onResume() {

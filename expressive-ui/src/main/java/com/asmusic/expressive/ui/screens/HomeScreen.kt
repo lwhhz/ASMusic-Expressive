@@ -29,8 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -57,8 +55,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.asmusic.expressive.ui.AppController
@@ -76,7 +72,10 @@ import com.asmusic.expressive.ui.components.SectionHeader
 import com.asmusic.expressive.ui.components.ShapedPanel
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
+import com.asmusic.expressive.ui.design.LocalAppEntryEpoch
 import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
+import com.asmusic.expressive.ui.design.LocalReduceMotion
+import com.asmusic.expressive.ui.design.rememberMorphingRandomChipPair
 import com.asmusic.expressive.ui.design.responsiveGridColumns
 import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.port.PlaylistUi
@@ -89,6 +88,9 @@ fun HomeScreen(
     state: AppUiState,
 ) {
     val load = rememberLoad("today", state.refreshToken) { controller.ports.catalog.today() }
+    val reduceMotion = LocalReduceMotion.current
+    val entryEpoch = LocalAppEntryEpoch.current
+    val (searchShape, refreshShape) = rememberMorphingRandomChipPair(entryEpoch, reduceMotion)
     val greeting =
         remember {
             when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
@@ -106,8 +108,6 @@ fun HomeScreen(
             } else {
                 baseColumns.coerceAtLeast(1)
             }
-        val heroStacked = LocalDensity.current.fontScale >= 1.5f
-        val heroCompact = maxWidth < 600.dp
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = AppSpacing.xs, bottom = 116.dp + LocalBottomOverlayInset.current),
@@ -122,11 +122,13 @@ fun HomeScreen(
                             icon = Icons.Rounded.Search,
                             contentDescription = "搜索",
                             onClick = { controller.push(AppRoute.Search) },
+                            shape = searchShape,
                         )
                         PageHeaderAction(
                             icon = Icons.Rounded.Refresh,
                             contentDescription = "刷新",
                             onClick = controller::refresh,
+                            shape = refreshShape,
                         )
                     },
                 )
@@ -177,7 +179,6 @@ fun HomeScreen(
                 is LoadState.Success -> {
                     val today = load.value
                     val dailyPlaylist = today.dailyPlaylist ?: today.daily.toCollectionForTracks()
-                    val heartPlaylist = today.heartPlaylist ?: today.heartPool.toHeartCollectionForTracks()
                     val hotPlaylists = today.hotPlaylists.distinctBy { it.stableKey }.take(10)
                     val albums =
                         today.newAlbums
@@ -189,7 +190,6 @@ fun HomeScreen(
                     val hasDaily = dailyPlaylist != null
                     val nothingToShow =
                         !hasDaily &&
-                            heartPlaylist == null &&
                             playlists.isEmpty() &&
                             hotPlaylists.isEmpty() &&
                             albums.isEmpty() &&
@@ -204,33 +204,18 @@ fun HomeScreen(
                             )
                         }
                     }
-                    val loggedIn = state.player.loggedIn
-                    item(key = "hero-pair") {
-                        HeroPair(
-                            dailyPlaylist = dailyPlaylist,
-                            dailyTracks = today.daily,
-                            dailyNote = today.note,
-                            heartPlaylist = heartPlaylist,
-                            heartTracks = today.heartPool,
-                            loggedIn = loggedIn,
-                            heartModeActive = state.player.heartMode,
-                            stacked = heroStacked,
-                            compact = heroCompact,
-                            onOpenDaily = { dailyPlaylist?.let { controller.push(AppRoute.PlaylistDetail(it)) } },
-                            onPlayDaily = { controller.playAll(today.daily) },
-                            onShuffleDaily = { controller.shuffleAll(today.daily) },
-                            onStartHeart = {
-                                if (!loggedIn) {
-                                    controller.showMessage("需要登录网易云才能使用心动模式")
-                                    controller.push(AppRoute.Accounts)
-                                } else {
-                                    controller.ports.player.enterHeartMode(true)
-                                    controller.showMessage("已开启心动模式：红心老歌与新歌交替推荐")
-                                }
-                            },
-                            onOpenHeart = { heartPlaylist?.let { controller.push(AppRoute.PlaylistDetail(it)) } },
-                            onPlayHeart = { controller.playAll(today.heartPool) },
-                            modifier = Modifier.padding(horizontal = AppSpacing.md),
+                    // Heart-mode card is temporarily hidden from Home; the mode itself stays
+                    // available through the existing player/controller APIs.
+                    item(key = "daily-hero") {
+                        DailyFeatureCard(
+                            playlist = dailyPlaylist,
+                            tracks = today.daily,
+                            note = today.note,
+                            compact = false,
+                            onOpen = { dailyPlaylist?.let { controller.push(AppRoute.PlaylistDetail(it)) } },
+                            onPlay = { controller.playAll(today.daily) },
+                            onShuffle = { controller.shuffleAll(today.daily) },
+                            modifier = Modifier.padding(horizontal = AppSpacing.md).fillMaxWidth(),
                         )
                     }
                     if (hotPlaylists.isNotEmpty()) {
@@ -343,21 +328,6 @@ private fun List<TrackUi>.toCollectionForTracks(): PlaylistUi? {
     )
 }
 
-private fun List<TrackUi>.toHeartCollectionForTracks(): PlaylistUi? {
-    val head = firstOrNull() ?: return null
-    return PlaylistUi(
-        id = -1002L,
-        title = "心动模式",
-        subtitle = "$size 首为你保留的心动推荐",
-        coverUrl = head.coverUrl,
-        songCount = size,
-        kind = PlaylistKindUi.Heart,
-        stableKey = "heart:fallback",
-        platformId = "wy",
-        sourceId = "heart",
-    )
-}
-
 private fun LazyListScope.playlistGridRows(
     keyPrefix: String,
     playlists: List<PlaylistUi>,
@@ -390,79 +360,6 @@ private fun LazyListScope.playlistGridRows(
 private val HeroCardShape = RoundedCornerShape(32.dp)
 private val HeroCoverShape = RoundedCornerShape(22.dp)
 private val HeroShadowOffset = 8.dp
-
-@Composable
-private fun HeroPair(
-    dailyPlaylist: PlaylistUi?,
-    dailyTracks: List<TrackUi>,
-    dailyNote: String,
-    heartPlaylist: PlaylistUi?,
-    heartTracks: List<TrackUi>,
-    loggedIn: Boolean,
-    heartModeActive: Boolean,
-    stacked: Boolean,
-    compact: Boolean,
-    onOpenDaily: () -> Unit,
-    onPlayDaily: () -> Unit,
-    onShuffleDaily: () -> Unit,
-    onStartHeart: () -> Unit,
-    onOpenHeart: () -> Unit,
-    onPlayHeart: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (stacked) {
-        Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
-            DailyFeatureCard(
-                playlist = dailyPlaylist,
-                tracks = dailyTracks,
-                note = dailyNote,
-                compact = true,
-                onOpen = onOpenDaily,
-                onPlay = onPlayDaily,
-                onShuffle = onShuffleDaily,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            HeartModeCard(
-                playlist = heartPlaylist,
-                tracks = heartTracks,
-                loggedIn = loggedIn,
-                active = heartModeActive,
-                compact = true,
-                onStart = onStartHeart,
-                onOpen = onOpenHeart,
-                onPlay = onPlayHeart,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    } else {
-        Row(
-            modifier = modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-        ) {
-            DailyFeatureCard(
-                playlist = dailyPlaylist,
-                tracks = dailyTracks,
-                note = dailyNote,
-                compact = compact,
-                onOpen = onOpenDaily,
-                onPlay = onPlayDaily,
-                onShuffle = onShuffleDaily,
-                modifier = Modifier.weight(1f),
-            )
-            HeartModeCard(
-                playlist = heartPlaylist,
-                tracks = heartTracks,
-                loggedIn = loggedIn,
-                active = heartModeActive,
-                compact = compact,
-                onStart = onStartHeart,
-                onOpen = onOpenHeart,
-                onPlay = onPlayHeart,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
 
 @Composable
 private fun DailyFeatureCard(
@@ -522,59 +419,6 @@ private fun DailyFeatureCard(
 }
 
 @Composable
-private fun HeartModeCard(
-    playlist: PlaylistUi?,
-    tracks: List<TrackUi>,
-    loggedIn: Boolean,
-    active: Boolean,
-    compact: Boolean,
-    onStart: () -> Unit,
-    onOpen: () -> Unit,
-    onPlay: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val supporting =
-        when {
-            playlist != null -> playlist.subtitle.ifBlank { "红心老歌 + 新歌推荐 · ${tracks.size} 首" }
-            !loggedIn -> "登录后根据红心歌单和当前播放歌曲生成推荐"
-            else -> "红心老歌 + 新歌推荐交替播放"
-        }
-    val actionLabel =
-        when {
-            !loggedIn -> "登录开启"
-            active -> "心动模式进行中"
-            else -> "开启心动"
-        }
-    HeroCard(
-        title = "心动模式",
-        label = "官方",
-        labelIcon = Icons.Rounded.Favorite,
-        supporting = supporting,
-        coverUrl = playlist?.coverUrl,
-        coverBadgeShape = MaterialShapes.SoftBurst.toShape(),
-        coverBadgeIcon = Icons.Rounded.Favorite,
-        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        primaryLabel = actionLabel,
-        // Keep the long "进行中" status readable in the narrow half-width card.
-        primaryIcon = if (actionLabel.length > 6) null else Icons.Rounded.PlayArrow,
-        primaryEnabled = true,
-        secondaryIcon = Icons.Rounded.Headphones,
-        secondaryDescription = "试听歌单",
-        secondaryEnabled = tracks.isNotEmpty(),
-        openDescription = "查看心动歌单",
-        openEnabled = playlist != null,
-        compact = compact,
-        onCardClick = onStart,
-        onOpen = onOpen,
-        onPrimaryAction = onStart,
-        onSecondaryAction = onPlay,
-        modifier = modifier,
-        cardDescription = "开启心动模式",
-    )
-}
-
-@Composable
 private fun HeroCard(
     title: String,
     label: String,
@@ -599,18 +443,11 @@ private fun HeroCard(
     onPrimaryAction: () -> Unit,
     onSecondaryAction: () -> Unit,
     modifier: Modifier = Modifier,
-    cardDescription: String? = null,
 ) {
-    val semanticsModifier =
-        if (cardDescription != null) {
-            modifier.semantics { contentDescription = cardDescription }
-        } else {
-            modifier
-        }
     val shadowColor = Color.Black.copy(alpha = if (containerColor.luminance() < 0.5f) 0.55f else 0.82f)
     ShapedPanel(
         onClick = onCardClick,
-        modifier = semanticsModifier,
+        modifier = modifier,
         shape = HeroCardShape,
         color = containerColor,
         contentColor = contentColor,

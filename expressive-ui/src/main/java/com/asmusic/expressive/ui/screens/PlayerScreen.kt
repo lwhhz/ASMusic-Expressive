@@ -77,6 +77,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -125,6 +126,7 @@ import com.asmusic.expressive.ui.design.PlayerCoverShapeOption
 import com.asmusic.expressive.ui.design.PlayerSheetState
 import com.asmusic.expressive.ui.design.coverDerivedColorScheme
 import com.asmusic.expressive.ui.design.expressiveSafeDrawingPadding
+import com.asmusic.expressive.ui.design.rememberMorphingRandomChipPair
 import com.asmusic.expressive.ui.design.rememberMorphingShape
 import com.asmusic.expressive.ui.design.rememberMusicPulse
 import com.asmusic.expressive.ui.port.ArtistUi
@@ -169,16 +171,38 @@ fun PlayerScreen(
                 null
             }
         }
+    // Hoisted above the cover-scheme branch so the shapes survive palette/theme switches and
+    // morph on every track change through the official MaterialShapes transition.
+    val (shapePickerButtonShape, likeButtonShape) =
+        rememberMorphingRandomChipPair(track.key, LocalReduceMotion.current)
     if (playerCoverScheme != null) {
         MaterialTheme(
             colorScheme = playerCoverScheme,
             shapes = MaterialTheme.shapes,
             typography = MaterialTheme.typography,
         ) {
-            PlayerScreenContent(controller, state, dockSidePanel, sheet, sheetTravelPx, onSurfaceColorChange)
+            PlayerScreenContent(
+                controller = controller,
+                state = state,
+                dockSidePanel = dockSidePanel,
+                sheet = sheet,
+                sheetTravelPx = sheetTravelPx,
+                onSurfaceColorChange = onSurfaceColorChange,
+                shapePickerButtonShape = shapePickerButtonShape,
+                likeButtonShape = likeButtonShape,
+            )
         }
     } else {
-        PlayerScreenContent(controller, state, dockSidePanel, sheet, sheetTravelPx, onSurfaceColorChange)
+        PlayerScreenContent(
+            controller = controller,
+            state = state,
+            dockSidePanel = dockSidePanel,
+            sheet = sheet,
+            sheetTravelPx = sheetTravelPx,
+            onSurfaceColorChange = onSurfaceColorChange,
+            shapePickerButtonShape = shapePickerButtonShape,
+            likeButtonShape = likeButtonShape,
+        )
     }
 }
 
@@ -190,6 +214,8 @@ private fun PlayerScreenContent(
     sheet: PlayerSheetState?,
     sheetTravelPx: Float,
     onSurfaceColorChange: ((Color) -> Unit)?,
+    shapePickerButtonShape: Shape,
+    likeButtonShape: Shape,
 ) {
     val player = state.player
     val track = player.current
@@ -532,7 +558,8 @@ private fun PlayerScreenContent(
                         ) {
                             PlayerTopBar(
                                 isLiked = player.isLiked,
-                                shapeOption = coverShapeOption,
+                                shapePickerShape = shapePickerButtonShape,
+                                likeShape = likeButtonShape,
                                 onOpenShapePicker = { shapePickerOpen = true },
                                 onToggleLike = controller::toggleLike,
                                 onCollapse = controller::closePlayer,
@@ -576,7 +603,8 @@ private fun PlayerScreenContent(
                     ) {
                         PlayerTopBar(
                             isLiked = player.isLiked,
-                            shapeOption = coverShapeOption,
+                            shapePickerShape = shapePickerButtonShape,
+                            likeShape = likeButtonShape,
                             onOpenShapePicker = { shapePickerOpen = true },
                             onToggleLike = controller::toggleLike,
                             onCollapse = controller::closePlayer,

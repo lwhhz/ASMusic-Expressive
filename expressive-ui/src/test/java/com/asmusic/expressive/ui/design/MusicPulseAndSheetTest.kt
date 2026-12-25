@@ -88,6 +88,36 @@ class MusicPulseAndSheetTest {
     }
 
     @Test
+    fun chipPairDrawsDistinctShapesAndAvoidsPreviousPair() {
+        val pool = ExpressiveShapes.chipPool
+        val random = Random(20261225)
+        var pair = ExpressiveShapes.chipPair(random = random)
+        assertTrue(pair.first in pool)
+        assertTrue(pair.second in pool)
+        assertNotEquals(pair.first, pair.second)
+
+        repeat(24) {
+            val previous = pair
+            pair = ExpressiveShapes.chipPair(exclude = previous, random = random)
+            assertNotEquals(previous.first, pair.first)
+            assertNotEquals(previous.second, pair.second)
+            assertNotEquals(pair.first, pair.second)
+        }
+    }
+
+    @Test
+    fun randomChipShapeAvoidsPreviousShape() {
+        val first = ExpressiveShapes.randomChipShape(random = Random(7))
+        assertTrue(first in ExpressiveShapes.chipPool)
+        assertSame(first, ExpressiveShapes.randomChipShape(random = Random(7)))
+        repeat(20) { index ->
+            val next = ExpressiveShapes.randomChipShape(exclude = first, random = Random(11 + index))
+            assertNotEquals(first, next)
+            assertTrue(next in ExpressiveShapes.chipPool)
+        }
+    }
+
+    @Test
     fun skipPairDrawsDistinctShapesAndAvoidsPreviousPair() {
         val pool = ExpressiveShapes.skipShapePool
         val random = Random(20261224)

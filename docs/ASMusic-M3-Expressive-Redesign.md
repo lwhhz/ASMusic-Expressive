@@ -1134,3 +1134,14 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 改动（`HomeScreen.kt`）：抽出共享私有 `HeroCard` / `HeroTagPill` / `HeroPrimaryButton` / `HeroSecondaryButton`；卡片 32dp 圆角、封面 22dp 圆角，按容器亮度选黑色偏移阴影（深色 0.55 / 浅色 0.82）；每日用 `primaryContainer`、心动用 `secondaryContainer`，主按钮与徽章用 `primary` / `onPrimary`；顶部胶囊标签“今日”（`StarRate`）/“官方”（`Favorite`）、右上 40dp 圆形箭头、封面右上保留 MaterialShapes 徽章、标题 `headlineSmallEmphasized`、说明固定两行；底部主胶囊按钮 + 右侧 40dp 圆形图标按钮（随机 / 试听歌单），在 360dp 级手机上仍横排，窄于 120dp 或大字体时才上下堆叠；主按钮“播放 N 首”紧凑内边距与 16dp 图标，长文案“心动模式进行中”使用 `labelMediumEmphasized` 避免截断；整卡点击语义与既有测试查询保持不变。
 - 测试：新增 `PageHeaderAndDetailBarRobolectricTest`（3 项：头部圆形 action 边界与可点、宿主 top inset 80px 时详情栏返回按钮 slack 约 12dp 未重复加状态栏、四个顶层页均使用共享圆形 action）；更新 `ExpressiveAppRobolectricTest` 与 `PlaylistManagementRobolectricTest` 对“查看歌单 / 随机”的查询改为 contentDescription。
 - 验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`、`:androidApp:ktlintCheck` 与 `:androidApp:assembleDebug` 全部通过；debug 包已通过 `adb -s 3B15AV00WL600000 install -r` 覆盖安装到 PLK110 并截图核对首页双卡片横排、头部与“我的 / 收听统计”二级页顶部边距，均符合预期。本次未升版本号、未构建 Release、未发 GitHub release。
+
+## 44. 顶栏控件 MaterialShape 随机变换、播放页右上控件切歌形变、首页暂隐心动模式卡片（未升版，2026-12-25）
+
+- 需求：顶层页（首页 / 发现 / 音乐库 / 我的）右上角控件由圆形改为 MaterialShape，每次进入应用（冷启动与后台返回）随机变换成另一个 shape，并使用官方 Morph 变换动画；同一页两个控件的间距与播放页右上角两个控件一致（2dp 视觉间距）；播放页右上角形状选择 / 喜欢两个控件在切歌时随机变换成另一对 shape 并使用官方动画；首页暂时移除心动模式卡片，但保留心动模式全部功能逻辑。
+- 顶层页控件：
+  - `PageHeaderAction` 的 `shape` 改为默认 `ExpressiveShapes.chip(...).toExpressiveShape()`，仍使用官方 `FilledTonalIconButton` 40dp 视觉容器（48dp 触控目标），共享尺寸与状态层。
+  - 新增 `LocalAppEntryEpoch`（`design/AppEntry.kt`）；`ExpressiveActivity.onStart()` 每次进入前台自增并经 `ExpressiveApp(appEntryEpoch = …)` 提供。首页 / 发现 / 音乐库通过 `rememberMorphingRandomChipPair(entryEpoch, reduceMotion)` 维护两个互不相同的 chip shape，我的通过 `rememberMorphingRandomChipShape` 维护单个 shape；触发变化时各自排除旧 shape 选取新 shape，并用 `rememberMorphingShape`（官方 `Morph` + `MaterialTheme.motionScheme.defaultSpatialSpec`）完成形变。冷启动直接取随机 shape，后台返回时可见形变。
+  - 间距：`FilledTonalIconButton` 在 40dp 视觉外保留 4dp 触控内边距，`PageTitle` actions 行用 `Arrangement.spacedBy((-6).dp)` 抵消两侧不可见内边距，使可见 shape 间距为 2dp，与播放页右上角两个 48dp 控件的 2dp 间距一致；测试锁定该 2dp 视觉间距。
+- 播放页右上控件：`rememberMorphingRandomChipPair(track.key, reduceMotion)` 提升到 `PlayerScreen`（位于封面配色 `MaterialTheme` 分支之上，避免配色加载/切换导致状态重置），向 `PlayerTopBar` 传入 `shapePickerShape` / `likeShape`；形状选择与喜欢两个 48dp 控件切歌时各自换新且互不相同、通过 `rememberMorphingShape` 官方形变；`PlayerTopBar` 不再接收 `shapeOption`，封面 shape 选择器的实际封面形状逻辑不变。
+- 首页：移除 `HeroPair` / `HeartModeCard` / `toHeartCollectionForTracks`，仅保留每日精选卡片并改为全宽（`compact = false`）；心动模式的数据、端口、controller、设置与播放逻辑均未删除，只是首页入口暂时隐藏。更新 `ExpressiveAppRobolectricTest` 为校验首页无心动卡片、`MusicPulseAndSheetTest` 新增 `chipPair` / `randomChipShape` 去重与避开前值测试。
+- 验证：`:expressive-ui:ktlintCheck`、`:androidApp:ktlintCheck`、`:expressive-ui:testDebugUnitTest`、`:expressive-ui:verifyExpressiveBoundary`、`:androidApp:assembleDebug` 全部通过；按用户要求未做真机实测、未升版本号、未发 GitHub release。

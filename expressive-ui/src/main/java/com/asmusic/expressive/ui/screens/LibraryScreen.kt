@@ -28,7 +28,10 @@ import com.asmusic.expressive.ui.components.LoadingBlock
 import com.asmusic.expressive.ui.components.PageHeaderAction
 import com.asmusic.expressive.ui.components.PageTitle
 import com.asmusic.expressive.ui.design.AppSpacing
+import com.asmusic.expressive.ui.design.LocalAppEntryEpoch
 import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
+import com.asmusic.expressive.ui.design.LocalReduceMotion
+import com.asmusic.expressive.ui.design.rememberMorphingRandomChipPair
 import com.asmusic.expressive.ui.design.responsiveGridColumns
 import com.asmusic.expressive.ui.port.LibraryPort
 import com.asmusic.expressive.ui.registry.LibrarySectionData
@@ -72,6 +75,9 @@ fun LibraryScreen(
     var selectedId by rememberSaveable { mutableStateOf(sections.firstOrNull()?.id.orEmpty()) }
     val activeId = selectedId.takeIf { id -> sections.any { it.id == id } } ?: sections.firstOrNull()?.id.orEmpty()
     val load = rememberLoad("library", state.refreshToken) { loadLibrary(controller.ports.library) }
+    val reduceMotion = LocalReduceMotion.current
+    val entryEpoch = LocalAppEntryEpoch.current
+    val (searchShape, refreshShape) = rememberMorphingRandomChipPair(entryEpoch, reduceMotion)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = responsiveGridColumns(maxWidth)
@@ -89,11 +95,13 @@ fun LibraryScreen(
                             icon = Icons.Rounded.Search,
                             contentDescription = "搜索",
                             onClick = { controller.push(AppRoute.Search) },
+                            shape = searchShape,
                         )
                         PageHeaderAction(
                             icon = Icons.Rounded.Refresh,
                             contentDescription = "刷新",
                             onClick = controller::refresh,
+                            shape = refreshShape,
                         )
                     },
                 )

@@ -1167,3 +1167,9 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 心动页掉落（`HeartModePage.kt`）：新增 `HeartModePreviewOverlay` 预览层；`HeartModePageOverlay` 接收 `startPreviewProgress` 与 `initialVelocityDp`，从预览位置起跳，按恒定重力 4800dp/s² 与挂件初速度解算自由落体时长及二次缓动，使快甩时页面明显更快落下；落地后将冲击速度按比例映射为较小的弹簧初速度（90–280dp/s），保留轻微回弹并停在底部播放器/导航上方。
 - 接入（`ExpressiveApp.kt`）：记录触发时的预览进度与初速度并传给 `HeartModePageOverlay`；宽屏/手机两套布局均在挂件层中嵌入对应 `bottomInset` 的 `HeartModePreviewOverlay`，返回键/切页仍通过 `closeHeartPage` 收起。
 - 验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:compileDebugKotlin`、`:expressive-ui:compileDebugUnitTestKotlin`、`:androidApp:assembleDebug` 通过；同步更新既有测试的顶栏间距与挂件拖动距离。按用户要求未在真机做功能自测，直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。
+
+## 47. 挂件短触不触发预览、按住拖动时绳子上端改接页面底边（未升版，2026-12-25）
+
+- 短触不滑出页面：`HeartPendant` 新增 220ms 按住解锁阈值（`PENDANT_PREVIEW_HOLD_MS`）与 `previewUnlocked` 状态；拖动时间不足 220ms 就松手时 `pullProgress` 直接清零，不渲染预览页；按住或持续拖动满 220ms 后才按当前拉距显示心动页预览。若短促快甩直接越过 50% 触发线，仍可按速度打开页面，但 `startPreviewProgress` 传 0，页面从顶部隐藏位置开始掉落，不会突然从预览位置出现。
+- 绳子上端跟随页面底边：提取共享 `heartModePageHeight` 与 `heartModePeekDp`，`HeartPendantOverlay` 接收 `previewBottomInset` 并计算与预览页一致的底部露出高度；Canvas 绘制绳子时锚点 y 使用页面底边位置（未显示预览时为 0），徽章摆动参考系同步使用页面底边，绳子随页面滑出自然接在页面底边。手机端由 `ExpressiveApp` 传入 `previewBottomInset = bottomOverlayInset`，与预览页高度保持一致；宽屏默认 0。
+- 验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:compileDebugKotlin`、`:expressive-ui:compileDebugUnitTestKotlin`、`:androidApp:assembleDebug` 通过；按用户要求未做真机自测，直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。

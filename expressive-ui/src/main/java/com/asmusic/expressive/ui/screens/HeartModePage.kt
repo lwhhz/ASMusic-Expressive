@@ -84,12 +84,19 @@ private const val HEART_PAGE_PEEK_FRACTION = 0.22f
 private const val HEART_PAGE_FALL_GRAVITY_DP = 4800f
 private const val HEART_PAGE_MAX_LAUNCH_VELOCITY_DP = 2400f
 
-private fun heartPagePeekProgress(progress: Float): Float {
-    val clamped = progress.coerceIn(0f, 1f)
-    return clamped * clamped * (3f - 2f * clamped)
-}
+internal fun heartModePageHeight(
+    maxHeight: Dp,
+    bottomInset: Dp,
+): Dp = (maxHeight - bottomInset - 14.dp).coerceAtLeast(220.dp)
 
-private fun heartPageMaxPeekDp(pageHeight: Dp): Dp = (pageHeight * HEART_PAGE_PEEK_FRACTION).coerceAtMost(HeartPagePeekCap)
+internal fun heartModePeekDp(
+    pageHeight: Dp,
+    progress: Float,
+): Dp {
+    val clamped = progress.coerceIn(0f, 1f)
+    val smoothed = clamped * clamped * (3f - 2f * clamped)
+    return (pageHeight * HEART_PAGE_PEEK_FRACTION).coerceAtMost(HeartPagePeekCap) * smoothed
+}
 
 /**
  * Top-edge drop page for Heart Mode. Starting at the bottom edge of the peek position (or fully
@@ -111,8 +118,8 @@ internal fun HeartModePageOverlay(
     val density = LocalDensity.current
     val reduceMotion = LocalReduceMotion.current
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
-        val pageHeight = (maxHeight - bottomInset - 14.dp).coerceAtLeast(220.dp)
-        val startPeek = heartPageMaxPeekDp(pageHeight) * heartPagePeekProgress(startPreviewProgress)
+        val pageHeight = heartModePageHeight(maxHeight, bottomInset)
+        val startPeek = heartModePeekDp(pageHeight, startPreviewProgress)
         val startOffsetPx = with(density) { (-pageHeight + startPeek).toPx() }
         val dropOffset = remember { Animatable(startOffsetPx) }
         LaunchedEffect(Unit) {
@@ -191,8 +198,8 @@ internal fun HeartModePreviewOverlay(
 ) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
-        val pageHeight = (maxHeight - bottomInset - 14.dp).coerceAtLeast(220.dp)
-        val peek = heartPageMaxPeekDp(pageHeight) * heartPagePeekProgress(previewProgress)
+        val pageHeight = heartModePageHeight(maxHeight, bottomInset)
+        val peek = heartModePeekDp(pageHeight, previewProgress)
         val offsetPx = with(density) { (-pageHeight + peek).toPx() }
         Surface(
             modifier =

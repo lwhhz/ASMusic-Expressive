@@ -467,6 +467,7 @@ private fun AppShell(
                         HeartPendantOverlay(
                             onPullOpen = ::openHeartPage,
                             modifier = Modifier.fillMaxSize(),
+                            previewBottomInset = bottomOverlayInset,
                             previewContent = { progress ->
                                 HeartModePreviewOverlay(
                                     previewProgress = progress,

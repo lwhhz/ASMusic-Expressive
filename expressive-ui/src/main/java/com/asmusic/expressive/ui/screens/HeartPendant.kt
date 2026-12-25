@@ -43,9 +43,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.asmusic.expressive.ui.design.LocalReduceMotion
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -61,19 +63,22 @@ private const val PENDANT_MAX_LAUNCH_VELOCITY_DP = 2400f
 private const val PENDANT_BADGE_SIZE_DP = 34f
 private const val PENDANT_BADGE_RADIUS_DP = PENDANT_BADGE_SIZE_DP / 2f
 private const val PENDANT_TOUCH_SIZE_DP = 48f
+private const val PENDANT_PREVIEW_HOLD_MS = 220L
 
 /**
  * A small physical 2D pendant hanging from the top edge of a top-level page, between the page
  * centerline and the left header action. The point mass is pulled by gravity and an elastic rope
  * constraint; dragging directly moves it and adds momentum on release. Pulling the rope beyond
  * half the available page height fires [onPullOpen] with haptic feedback and the pendant's
- * current downward velocity; [previewContent] receives the 0..1 pull progress so the page can
- * peek out from the top edge before the threshold is reached.
+ * current downward velocity. A short drag never peeks the page; holding the pendant for a moment
+ * unlocks [previewContent] with the 0..1 pull progress, and the rope's top endpoint rides on the
+ * bottom edge of that peeking page instead of staying pinned to the top edge.
  */
 @Composable
 internal fun HeartPendantOverlay(
     onPullOpen: (initialVelocityDp: Float, previewProgress: Float) -> Unit,
     modifier: Modifier = Modifier,
+    previewBottomInset: Dp = 0.dp,
     previewContent: (@Composable (Float) -> Unit)? = null,
 ) {
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
@@ -92,6 +97,10 @@ internal fun HeartPendantOverlay(
         var simulationActive by remember(anchorXDp) { mutableStateOf(false) }
         var dragTriggered by remember(anchorXDp) { mutableStateOf(false) }
         var pullProgress by remember(anchorXDp) { mutableFloatStateOf(0f) }
+        var previewUnlocked by remember(anchorXDp) { mutableStateOf(false) }
+        val previewPageHeight = heartModePageHeight(heightDp.dp, previewBottomInset)
+        val previewProgress = if (previewUnlocked) pullProgress else 0f
+        val previewBottomYDp = heartModePeekDp(previewPageHeight, previewProgress).value
 
         val density = LocalDensity.current
         val densityScale = density.density
@@ -163,12 +172,23 @@ internal fun HeartPendantOverlay(
             }
         }
 
+        LaunchedEffect(dragging) {
+            if (!dragging) {
+                previewUnlocked = false
+                return@LaunchedEffect
+            }
+            delay(PENDANT_PREVIEW_HOLD_MS)
+            previewUnlocked = true
+        }
+
         previewContent?.let { content ->
-            if (pullProgress > 0.001f) content(pullProgress)
+            if (previewProgress > 0.001f) content(previewProgress)
         }
 
         Canvas(Modifier.fillMaxSize()) {
-            val anchor = Offset(anchorXDp * densityScale, anchorYDp * densityScale)
+            // While the page peeks out from the top edge, the rope is tied to the page's bottom
+            // edge; otherwise the anchor sits at the top of the page.
+            val anchor = Offset(anchorXDp * densityScale, previewBottomYDp * densityScale)
             val bob = Offset(posX * densityScale, posY * densityScale)
             val dx = bob.x - anchor.x
             val dy = bob.y - anchor.y
@@ -223,6 +243,7 @@ internal fun HeartPendantOverlay(
                                 velX = 0f
                                 velY = 0f
                                 pullProgress = 0f
+                                previewUnlocked = false
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
@@ -247,24 +268,27 @@ internal fun HeartPendantOverlay(
                                 if (!dragTriggered && dist >= triggerDistanceDp) {
                                     dragTriggered = true
                                     val launchVelocity = velY.coerceIn(0f, PENDANT_MAX_LAUNCH_VELOCITY_DP)
+                                    val startPreview = if (previewUnlocked) progress else 0f
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    currentOnPullOpen(launchVelocity, progress)
+                                    currentOnPullOpen(launchVelocity, startPreview)
                                 }
                             },
                             onDragEnd = {
                                 dragging = false
+                                previewUnlocked = false
+                                pullProgress = 0f
                                 if (dragTriggered) {
                                     resetToRest()
                                     simulationActive = true
                                 } else {
-                                    pullProgress = 0f
                                     simulationActive = true
                                 }
                             },
                             onDragCancel = {
                                 dragging = false
+                                previewUnlocked = false
+                                pullProgress = 0f
                                 if (dragTriggered) resetToRest()
-                                if (!dragTriggered) pullProgress = 0f
                                 simulationActive = true
                             },
                         )
@@ -275,7 +299,7 @@ internal fun HeartPendantOverlay(
                 modifier =
                     Modifier.size(badgeSize).graphicsLayer {
                         val dx = posX - anchorXDp
-                        val dy = (posY - anchorYDp).coerceAtLeast(1f)
+                        val dy = (posY - previewBottomYDp).coerceAtLeast(1f)
                         val swingDegrees = Math.toDegrees(atan2(dx, dy).toDouble()).toFloat()
                         rotationZ = (swingDegrees * 0.28f).coerceIn(-24f, 24f)
                         val ropeLength = hypot(dx, dy)

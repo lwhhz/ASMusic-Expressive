@@ -1208,3 +1208,9 @@ classic 已废弃，不再作为性能或体验对照基线。
 - `HomeScreen.kt`：`HeroCard` 抽离 `HeroActionHeight = 48.dp`、`HeroActionSpacing = 12.dp`、`HeroRowMinWidth = 148.dp`。每日精选的随机按钮（`HeroSecondaryButton`）显式设为 48dp 圆形容器、图标 20→22dp，与播放主按钮高度一致；播放主按钮保持 `heightIn(min = 48.dp)` 并把横向内边距调至 12dp。
 - 防重叠/过近：操作行 `Row` 改为 `fillMaxWidth()`，播放键使用 `Modifier.weight(1f)` 自适应剩余长度、文本单行省略；随机按钮固定 48dp，按钮间距由 8dp 调至 12dp；窄宽堆叠阈值由 120dp 提高到 148dp，堆叠时播放键占满行宽、随机按钮居中，避免紧贴或挤压。
 - 验证：`:expressive-ui:ktlintCheck`、`:androidApp:assembleDebug` 通过；按用户要求直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。
+
+## 53. 心动模式页面关闭时加速缩回顶部动画（未升版，2026-12-25）
+
+- `HeartModePage.kt`：`HeartModePageOverlay` 新增 `closing: Boolean` 与 `onCloseFinished` 参数；关闭时在 `LaunchedEffect(closing)` 中用 `dropOffset.animateTo(-pageHeightPx)` 把页面向上移出顶部，缓动为 `fraction²`（从静止开始逐渐加速缩回），时长按当前可见比例在 180–340ms 之间；`graphicsLayer` 的阴影随可见高度同步渐隐；动画完成后才调用 `onCloseFinished` 卸载页面；减少动效模式直接归位后卸载；若在掉落过程中关闭，则从当前偏移量接管并取消未完成的掉落/回弹动画。
+- `ExpressiveApp.kt`：新增 `heartPageClosing` 状态，把原来直接移除页面的 `closeHeartPage()` 拆成 `requestCloseHeartPage()`（关闭按钮、返回键、切 Tab/路由变化统一触发）和 `finishCloseHeartPage()`（动画结束后清理 `heartPageVisible` 与启动参数）；两处 `HeartModePageOverlay` 传入 `closing` / `onClose` / `onCloseFinished`。关闭动画期间返回键仍优先消费，不会穿透到底层页面。
+- 验证：`:expressive-ui:ktlintCheck`、挂件开初心动页并关闭的回归单测（`pendantPullOpensHeartModePageAndCloseDismissesIt`）、`:androidApp:assembleDebug` 通过；按用户习惯直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。

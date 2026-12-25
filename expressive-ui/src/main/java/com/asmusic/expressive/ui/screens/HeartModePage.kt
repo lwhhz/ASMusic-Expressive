@@ -46,6 +46,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -123,16 +124,20 @@ internal fun HeartModePageOverlay(
     state: AppUiState,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    closing: Boolean = false,
+    onCloseFinished: () -> Unit = onClose,
     bottomInset: Dp = 0.dp,
     startPreviewProgress: Float = 0f,
     initialVelocityDp: Float = 0f,
 ) {
     val density = LocalDensity.current
     val reduceMotion = LocalReduceMotion.current
+    val currentOnCloseFinished = rememberUpdatedState(onCloseFinished)
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
         val pageHeight = heartModePageHeight(maxHeight, bottomInset)
         val startPeek = heartModePeekDp(pageHeight, startPreviewProgress)
         val startOffsetPx = with(density) { (-pageHeight + startPeek).toPx() }
+        val pageHeightPx = with(density) { pageHeight.toPx() }
         val maxShadowPx = with(density) { HeartPageShadowElevation.toPx() }
         val densityScale = density.density
         val dropOffset = remember { Animatable(startOffsetPx) }
@@ -181,6 +186,31 @@ internal fun HeartModePageOverlay(
                     initialVelocity = with(density) { bounceDp.dp.toPx() },
                 )
             }
+        }
+        LaunchedEffect(closing) {
+            if (!closing) return@LaunchedEffect
+            if (reduceMotion) {
+                dropOffset.snapTo(-pageHeightPx)
+                currentOnCloseFinished.value()
+                return@LaunchedEffect
+            }
+            val remainingPx = (pageHeightPx + dropOffset.value).coerceAtLeast(0f)
+            if (remainingPx <= 0.5f) {
+                currentOnCloseFinished.value()
+                return@LaunchedEffect
+            }
+            val visibleFraction = (remainingPx / pageHeightPx).coerceIn(0f, 1f)
+            val durationMs = (180f + 160f * visibleFraction).roundToInt()
+            dropOffset.animateTo(
+                targetValue = -pageHeightPx,
+                animationSpec =
+                    tween(
+                        durationMillis = durationMs,
+                        // Start from rest and accelerate upward into the top edge.
+                        easing = Easing { fraction -> fraction * fraction },
+                    ),
+            )
+            currentOnCloseFinished.value()
         }
         Surface(
             modifier =

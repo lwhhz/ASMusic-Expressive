@@ -183,3 +183,7 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 32. 每日精选随机按键对齐播放键高度与播放键自适应宽度（未升版）
 
 - 2026-12-25：每日精选卡片随机按钮改为 48dp 与播放键同高（图标 22dp）；播放键使用 `weight(1f)` 自适应行内剩余宽度，按钮间距 12dp，窄宽堆叠阈值提高到 148dp，避免大按钮过近或重叠。`:expressive-ui:ktlintCheck` 与 `:androidApp:assembleDebug` 通过，直接覆盖安装到 PLK110 自验，未升版。详见 Redesign 文档第 52 节。
+
+## 33. 心动模式页面关闭缩回动画（未升版）
+
+- 2026-12-25：心动页关闭不再瞬间移除，改为页面从静止向上加速缩回顶部（180–340ms，`fraction²`），阴影随可见高度渐隐，完成后才卸载；关闭按钮、返回键、Tab/路由切换统一走 `requestCloseHeartPage` → 动画 → `finishCloseHeartPage`，中途关闭可从当前偏移接管。`:expressive-ui:ktlintCheck`、相关回归单测与 `:androidApp:assembleDebug` 通过，直接覆盖安装到 PLK110 自验，未升版。详见 Redesign 文档第 53 节。

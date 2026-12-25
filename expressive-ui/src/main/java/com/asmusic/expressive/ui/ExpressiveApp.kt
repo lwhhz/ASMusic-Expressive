@@ -253,6 +253,7 @@ private fun AppShell(
     val sheet = remember(sheetScope) { PlayerSheetState(sheetScope) }
     var miniBarBounds by remember { mutableStateOf<Rect?>(null) }
     var heartPageVisible by remember { mutableStateOf(false) }
+    var heartPageClosing by remember { mutableStateOf(false) }
     var heartPageLaunchPreview by remember { mutableFloatStateOf(0f) }
     var heartPageLaunchVelocity by remember { mutableFloatStateOf(0f) }
 
@@ -260,19 +261,25 @@ private fun AppShell(
         velocityDp: Float,
         previewProgress: Float,
     ) {
+        heartPageClosing = false
         heartPageLaunchVelocity = velocityDp
         heartPageLaunchPreview = previewProgress
         heartPageVisible = true
     }
 
-    fun closeHeartPage() {
+    fun requestCloseHeartPage() {
+        if (heartPageVisible) heartPageClosing = true
+    }
+
+    fun finishCloseHeartPage() {
         heartPageVisible = false
+        heartPageClosing = false
         heartPageLaunchPreview = 0f
         heartPageLaunchVelocity = 0f
     }
 
     LaunchedEffect(state.tab, activeRoute) {
-        if (heartPageVisible) closeHeartPage()
+        if (heartPageVisible) requestCloseHeartPage()
     }
     val topLevelOverlayVisible = activeRoute == null && !state.playerExpanded && !sheet.overlayActive
 
@@ -298,7 +305,7 @@ private fun AppShell(
             // An interrupted drag can leave the shared overlay active while the player is not
             // expanded; back must first clear the transient sheet instead of leaving/popping.
             if (heartPageVisible && !state.playerExpanded) {
-                closeHeartPage()
+                requestCloseHeartPage()
             } else if (sheet.overlayActive && !state.playerExpanded) {
                 sheet.settle(0f, reduceMotion)
             } else if (state.backStack.isNotEmpty()) {
@@ -363,7 +370,9 @@ private fun AppShell(
                                     HeartModePageOverlay(
                                         controller = controller,
                                         state = state,
-                                        onClose = ::closeHeartPage,
+                                        onClose = ::requestCloseHeartPage,
+                                        onCloseFinished = ::finishCloseHeartPage,
+                                        closing = heartPageClosing,
                                         modifier = Modifier.fillMaxSize(),
                                         startPreviewProgress = heartPageLaunchPreview,
                                         initialVelocityDp = heartPageLaunchVelocity,
@@ -458,7 +467,9 @@ private fun AppShell(
                             controller = controller,
                             state = state,
                             bottomInset = bottomOverlayInset,
-                            onClose = ::closeHeartPage,
+                            onClose = ::requestCloseHeartPage,
+                            onCloseFinished = ::finishCloseHeartPage,
+                            closing = heartPageClosing,
                             modifier = Modifier.fillMaxSize(),
                             startPreviewProgress = heartPageLaunchPreview,
                             initialVelocityDp = heartPageLaunchVelocity,

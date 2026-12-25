@@ -631,28 +631,28 @@ class LegacyMusicAdapter(
                 safe(null) { bridge.createLocalPlaylist(name)?.toUi() }
 
             override suspend fun renameLocalPlaylist(
-                playlist: PlaylistUi,
+                playlistId: String,
                 name: String,
-            ): Boolean = safe(false) { bridge.renameLocalPlaylist(playlist.sourceId, name) }
+            ): Boolean = safe(false) { bridge.renameLocalPlaylist(playlistId, name) }
 
-            override suspend fun deleteLocalPlaylist(playlist: PlaylistUi): Boolean =
-                safe(false) { bridge.deleteLocalPlaylist(playlist.sourceId) }
+            override suspend fun deleteLocalPlaylist(playlistId: String): Boolean =
+                safe(false) { bridge.deleteLocalPlaylist(playlistId) }
 
             override suspend fun addTracksToLocalPlaylist(
-                playlist: PlaylistUi,
+                playlistId: String,
                 tracks: List<TrackUi>,
             ): Boolean {
                 val songs = tracks.mapNotNull(::songOf)
                 if (songs.isEmpty()) return false
-                return safe(false) { bridge.addSongsToLocalPlaylist(playlist.sourceId, songs) }
+                return safe(false) { bridge.addSongsToLocalPlaylist(playlistId, songs) }
             }
 
             override suspend fun removeTracksFromLocalPlaylist(
-                playlist: PlaylistUi,
+                playlistId: String,
                 trackKeys: Set<String>,
             ): Boolean {
                 if (trackKeys.isEmpty()) return false
-                return safe(false) { bridge.removeSongsFromLocalPlaylist(playlist.sourceId, trackKeys) }
+                return safe(false) { bridge.removeSongsFromLocalPlaylist(playlistId, trackKeys) }
             }
 
             override suspend fun localTracks(): List<TrackUi> = safe(emptyList()) { bridge.scanLocalMusic() }.map { it.toUi() }

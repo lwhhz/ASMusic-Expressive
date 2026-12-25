@@ -1,0 +1,203 @@
+package com.asmusic.expressive.ui
+
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import com.asmusic.expressive.ui.port.FakeMusicState
+import com.asmusic.expressive.ui.port.MusicPorts
+import com.asmusic.expressive.ui.port.fakePorts
+import com.asmusic.expressive.ui.registry.BadgeSpec
+import com.asmusic.expressive.ui.registry.BadgeTone
+import com.asmusic.expressive.ui.registry.ExpressiveRegistries
+import com.asmusic.expressive.ui.registry.PlaylistCreationEntry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-560dpi")
+class PlaylistManagementRobolectricTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private fun mount(
+        ports: MusicPorts,
+        registries: ExpressiveRegistries? = null,
+    ) {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            ExpressiveApp(
+                ports = ports,
+                systemMotionReduced = true,
+                registries = registries,
+            )
+        }
+    }
+
+    private fun waitForText(text: String) {
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun waitForDescription(description: String) {
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun waitUntilGone(text: String) {
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            rule.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    private fun scrollAndClick(text: String) {
+        rule.mainClock.autoAdvance = true
+        val node = rule.onNodeWithText(text)
+        node.performScrollTo()
+        node.performSemanticsAction(SemanticsActions.OnClick)
+        rule.mainClock.autoAdvance = false
+    }
+
+    private fun openLibrary() {
+        waitForText("每日精选")
+        rule.onNodeWithText("音乐库").performClick()
+        waitForText("我的歌单")
+    }
+
+    @Test
+    fun libraryMergesOnlineAndLocalPlaylistsWithLocalBadgeAndOpensLocalDetail() {
+        mount(fakePorts(FakeMusicState()))
+        openLibrary()
+        waitForText("通勤不降速")
+        waitForText("本地收藏")
+        waitForDescription("本地歌单，仅保存在本机")
+        assertTrue(
+            "本地歌单不应再单独成区",
+            rule.onAllNodesWithText("本地歌单").fetchSemanticsNodes().isEmpty(),
+        )
+
+        scrollAndClick("本地收藏")
+        waitForText("3 首歌曲")
+        waitForText("夜航信号")
+        rule.onNodeWithText("本地歌单").assertExists()
+    }
+
+    @Test
+    fun playlistCreationEntryShowsNameDialogAndAddsLocalPlaylistCard() {
+        val seed = FakeMusicState()
+        mount(fakePorts(seed))
+        openLibrary()
+        scrollAndClick("新建 / 添加")
+        waitForText("新建 / 添加歌单")
+        waitForText("新建歌单")
+        rule.onNodeWithText("新建歌单").performClick()
+
+        waitForText("歌单名称")
+        rule.onNode(hasSetTextAction()).performTextInput("周末歌单")
+        rule.onNodeWithText("创建").performClick()
+
+        waitForText("已创建歌单《周末歌单》")
+        waitForText("周末歌单")
+        assertTrue(seed.localPlaylists.any { it.name == "周末歌单" })
+    }
+
+    @Test
+    fun localPlaylistDetailMenuRenamesThenDeletesPlaylistWithConfirmation() {
+        val seed = FakeMusicState()
+        mount(fakePorts(seed))
+        openLibrary()
+        scrollAndClick("本地收藏")
+        waitForText("3 首歌曲")
+
+        rule.onNodeWithContentDescription("歌单管理").performClick()
+        waitForText("重命名")
+        waitForText("删除歌单")
+        rule.onNodeWithText("重命名").performClick()
+
+        waitForText("重命名歌单")
+        rule.onNode(hasSetTextAction()).performTextReplacement("通勤收藏")
+        rule.onNodeWithText("保存").performClick()
+        waitForText("已重命名为《通勤收藏》")
+        waitForText("通勤收藏")
+        assertEquals("通勤收藏", seed.localPlaylists.single().name)
+
+        rule.onNodeWithContentDescription("歌单管理").performClick()
+        waitForText("删除歌单")
+        rule.onNodeWithText("删除歌单").performClick()
+        waitForText("删除后不可恢复；歌单里的歌曲、下载与本地文件不会被删除。")
+        rule.onNodeWithText("删除").performClick()
+
+        waitForText("已删除歌单《通勤收藏》")
+        waitForText("我的歌单")
+        assertTrue(seed.localPlaylists.isEmpty())
+        waitUntilGone("通勤收藏")
+    }
+
+    @Test
+    fun fakeBadgeAndCreationEntryShowUpAndRespondWithoutChangingPublicPages() {
+        val seed = FakeMusicState()
+        var fakeCreationClicks = 0
+        val dummyController = AppController(fakePorts(), CoroutineScope(Dispatchers.Unconfined))
+        val registries =
+            buildExpressiveRegistries(dummyController).apply {
+                badges.register {
+                    listOf(
+                        BadgeSpec(
+                            id = "fake-recommend",
+                            text = "推荐",
+                            tone = BadgeTone.Status,
+                            contentDescription = "编辑推荐",
+                            priority = 99,
+                        ),
+                    )
+                }
+                playlistCreation.register {
+                    listOf(
+                        PlaylistCreationEntry(
+                            id = "fake-import",
+                            label = "假导入入口",
+                            description = "来自测试贡献者",
+                            priority = 99,
+                        ),
+                    )
+                }
+                playlistCreation.registerHandler("fake-import") { fakeCreationClicks++ }
+            }
+        mount(fakePorts(seed), registries)
+        openLibrary()
+        waitForDescription("编辑推荐")
+
+        scrollAndClick("新建 / 添加")
+        waitForText("新建 / 添加歌单")
+        waitForText("假导入入口")
+        waitForText("新建歌单")
+        rule.onNodeWithText("假导入入口").performClick()
+
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            fakeCreationClicks == 1 && rule.onAllNodesWithText("新建 / 添加歌单").fetchSemanticsNodes().isEmpty()
+        }
+    }
+}

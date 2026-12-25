@@ -106,6 +106,7 @@ import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.port.PlayModeUi
 import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.port.TrackUi
+import com.asmusic.expressive.ui.registry.BadgeSpec
 import kotlinx.coroutines.delay
 
 /**
@@ -603,6 +604,7 @@ fun PlaylistCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     subtitleOverride: String? = null,
+    badges: List<BadgeSpec> = emptyList(),
 ) {
     val coverShape = ExpressiveShapes.playlistCover(playlist.stableKey).toExpressiveShape()
     Column(
@@ -633,6 +635,10 @@ fun PlaylistCard(
                 overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        if (badges.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            ExpressiveBadgeRow(specs = badges)
         }
     }
 }

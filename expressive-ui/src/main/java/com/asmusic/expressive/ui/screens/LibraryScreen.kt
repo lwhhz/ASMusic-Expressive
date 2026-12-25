@@ -134,6 +134,7 @@ fun LibraryScreen(
                                 state = state,
                                 data = load.value,
                                 columns = columns,
+                                registries = registries,
                             )
                         content(scope)
                     }

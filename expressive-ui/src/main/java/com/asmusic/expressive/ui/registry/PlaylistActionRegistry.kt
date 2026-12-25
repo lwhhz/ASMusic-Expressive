@@ -28,6 +28,8 @@ data class PlaylistActionSpec(
     val destructive: Boolean = false,
     val priority: Int = 0,
     val confirmationMessage: String? = null,
+    /** 二次确认弹窗的主按钮文案；留空时使用 [label]。 */
+    val confirmationConfirmLabel: String = "",
     val contentDescription: String? = null,
 )
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
@@ -59,6 +61,7 @@ import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.port.ArtistUi
 import com.asmusic.expressive.ui.port.DetailUi
 import com.asmusic.expressive.ui.port.PlaylistUi
+import com.asmusic.expressive.ui.registry.LocalExpressiveRegistries
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -95,11 +98,39 @@ fun LocalPlaylistDetailScreen(
     controller: AppController,
     state: AppUiState,
 ) {
+    val registries = LocalExpressiveRegistries.current
     val load =
         rememberLoad("local-playlist", route.playlist.stableKey, state.refreshToken) {
             controller.ports.library.localPlaylistTracks(route.playlist)
         }
-    DetailBody(topTitle = "本地歌单", load = load, controller = controller, state = state)
+    // 重命名后路由上仍带着旧标题，管理动作优先使用详情加载到的最新标题。
+    val targetTitle =
+        when (load) {
+            is LoadState.Success -> load.value.title
+            else -> route.playlist.title
+        }
+    val target = remember(route.playlist, targetTitle) { route.playlist.toPlaylistActionTarget().copy(title = targetTitle) }
+    val actions = registries.playlistActions.actionsFor(target)
+    val topActions: (@Composable RowScope.() -> Unit)? =
+        if (actions.isEmpty()) {
+            null
+        } else {
+            {
+                PlaylistActionsMenu(
+                    actions = actions,
+                    target = target,
+                    registry = registries.playlistActions,
+                    controller = controller,
+                )
+            }
+        }
+    DetailBody(
+        topTitle = "本地歌单",
+        load = load,
+        controller = controller,
+        state = state,
+        actions = topActions,
+    )
 }
 
 @Composable
@@ -180,9 +211,10 @@ private fun DetailBody(
     state: AppUiState,
     circularArt: Boolean = false,
     albums: List<PlaylistUi> = emptyList(),
+    actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxSize()) {
-        DetailTopBar(title = topTitle, onBack = controller::back)
+        DetailTopBar(title = topTitle, onBack = controller::back, actions = actions)
         when (load) {
             LoadState.Loading -> {
                 LoadingBlock("正在加载$topTitle")

@@ -68,7 +68,14 @@ class ComposableRegistryRenderTest {
         }
         assertEquals(listOf("playlists", "downloads"), registry.specs().map { it.id })
 
-        val sectionScope = LibrarySectionScope(controller = controller, state = state, data = LibrarySectionData(), columns = 2)
+        val sectionScope =
+            LibrarySectionScope(
+                controller = controller,
+                state = state,
+                data = LibrarySectionData(),
+                columns = 2,
+                registries = ExpressiveRegistries(),
+            )
         rule.setContent {
             LazyColumn {
                 val content = registry.contentFor("downloads")
@@ -81,7 +88,14 @@ class ComposableRegistryRenderTest {
     @Test
     fun librarySectionRegistryReportsMissingSection() {
         val registry = LibrarySectionRegistry()
-        val sectionScope = LibrarySectionScope(controller = controller, state = state, data = LibrarySectionData(), columns = 2)
+        val sectionScope =
+            LibrarySectionScope(
+                controller = controller,
+                state = state,
+                data = LibrarySectionData(),
+                columns = 2,
+                registries = ExpressiveRegistries(),
+            )
         rule.setContent {
             LazyColumn {
                 val content = registry.contentFor("missing")

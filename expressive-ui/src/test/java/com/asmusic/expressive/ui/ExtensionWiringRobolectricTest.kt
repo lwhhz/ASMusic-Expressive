@@ -49,7 +49,7 @@ class ExtensionWiringRobolectricTest {
     @Test
     fun injectedDestinationBuilderReplacesCentralRouteBranch() {
         val registries =
-            buildExpressiveRegistries().apply {
+            ExpressiveRegistries().apply {
                 destinations.register<AppRoute.Settings> { _, _, _ -> Text("假设置页") }
             }
         mount(registries)
@@ -64,7 +64,7 @@ class ExtensionWiringRobolectricTest {
     @Test
     fun newlyRegisteredLibrarySectionShowsUpWithoutChangingLibraryScreen() {
         val registries =
-            buildExpressiveRegistries().apply {
+            ExpressiveRegistries().apply {
                 librarySections.register(
                     LibrarySectionSpec(id = "fake-section", label = "测试分区", order = 9),
                 ) { _ ->

@@ -427,24 +427,23 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
             }
 
             override suspend fun renameLocalPlaylist(
-                playlist: PlaylistUi,
+                playlistId: String,
                 name: String,
             ): Boolean {
                 val clean = name.trim()
                 if (clean.isEmpty()) return false
-                val local = seed.localPlaylists.firstOrNull { it.id == playlist.sourceId } ?: return false
+                val local = seed.localPlaylists.firstOrNull { it.id == playlistId } ?: return false
                 local.name = clean
                 return true
             }
 
-            override suspend fun deleteLocalPlaylist(playlist: PlaylistUi): Boolean =
-                seed.localPlaylists.removeAll { it.id == playlist.sourceId }
+            override suspend fun deleteLocalPlaylist(playlistId: String): Boolean = seed.localPlaylists.removeAll { it.id == playlistId }
 
             override suspend fun addTracksToLocalPlaylist(
-                playlist: PlaylistUi,
+                playlistId: String,
                 tracks: List<TrackUi>,
             ): Boolean {
-                val local = seed.localPlaylists.firstOrNull { it.id == playlist.sourceId } ?: return false
+                val local = seed.localPlaylists.firstOrNull { it.id == playlistId } ?: return false
                 if (tracks.isEmpty()) return false
                 val existing = local.tracks.map { it.key }.toMutableSet()
                 tracks.forEach { track -> if (existing.add(track.key)) local.tracks += track }
@@ -452,10 +451,10 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
             }
 
             override suspend fun removeTracksFromLocalPlaylist(
-                playlist: PlaylistUi,
+                playlistId: String,
                 trackKeys: Set<String>,
             ): Boolean {
-                val local = seed.localPlaylists.firstOrNull { it.id == playlist.sourceId } ?: return false
+                val local = seed.localPlaylists.firstOrNull { it.id == playlistId } ?: return false
                 if (trackKeys.isEmpty()) return false
                 local.tracks.removeAll { it.key in trackKeys }
                 return true

@@ -111,9 +111,11 @@ import androidx.compose.ui.unit.dp
 import com.asmusic.expressive.ui.components.CoverArt
 import com.asmusic.expressive.ui.components.ExpressivePlayButton
 import com.asmusic.expressive.ui.components.MiniLyricTicker
+import com.asmusic.expressive.ui.components.PlaylistCreationDialog
 import com.asmusic.expressive.ui.components.ScrubTimeBubble
 import com.asmusic.expressive.ui.components.ShapedIconButton
 import com.asmusic.expressive.ui.components.ShapedPanel
+import com.asmusic.expressive.ui.components.TextInputDialog
 import com.asmusic.expressive.ui.design.ExpressiveSafeDrawingInsets
 import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.ExpressiveTheme
@@ -163,7 +165,7 @@ fun ExpressiveApp(
 ) {
     val scope = rememberCoroutineScope()
     val controller = remember(ports) { AppController(ports, scope) }
-    val resolvedRegistries = remember(registries) { registries ?: buildExpressiveRegistries() }
+    val resolvedRegistries = remember(registries, controller) { registries ?: buildExpressiveRegistries(controller) }
     val state by controller.state.collectAsState()
     val reduceMotion =
         systemMotionReduced ||
@@ -228,11 +230,8 @@ private fun AppShell(
         }
     }
     val activeRoute = state.backStack.lastOrNull()
-    // A transient message belongs to the screen that raised it; dismiss it as soon as the user
-    // switches tabs or pushes/pops a route so it never blocks interaction on the next screen.
-    LaunchedEffect(state.tab, state.backStack.size) {
-        snackbarHostState.currentSnackbarData?.dismiss()
-    }
+    // 瞬时提示的清理在 AppController 的导航方法里完成（切换页面会清空上一屏的提示），
+    // 这里只负责把当前提示展示为 Snackbar。
     val sheetScope = rememberCoroutineScope()
     val sheet = remember(sheetScope) { PlayerSheetState(sheetScope) }
     var miniBarBounds by remember { mutableStateOf<Rect?>(null) }
@@ -250,7 +249,8 @@ private fun AppShell(
     }
 
     var backProgress by remember { mutableFloatStateOf(0f) }
-    PredictiveBackHandler(enabled = !state.playerExpanded) { progressFlow ->
+    // 文本输入弹窗绘制在应用窗口内，打开时先由弹窗自己拦截返回键关闭，避免误触发页面回退。
+    PredictiveBackHandler(enabled = !state.playerExpanded && state.textInputDialog == null) { progressFlow ->
         try {
             progressFlow.collect { event ->
                 backProgress = event.progress.coerceIn(0f, 1f)
@@ -441,6 +441,22 @@ private fun AppShell(
                     dismissButton = {
                         TextButton(onClick = controller::dismissConfirmDialog) { Text(confirmDialog.dismissLabel) }
                     },
+                )
+            }
+            val playlistCreation = state.playlistCreation
+            if (playlistCreation != null) {
+                PlaylistCreationDialog(
+                    dialog = playlistCreation,
+                    registry = LocalExpressiveRegistries.current.playlistCreation,
+                    onDismiss = controller::dismissPlaylistCreation,
+                )
+            }
+            val textInputDialog = state.textInputDialog
+            if (textInputDialog != null) {
+                TextInputDialog(
+                    dialog = textInputDialog,
+                    onDismiss = controller::dismissTextInput,
+                    onSubmit = controller::submitTextInput,
                 )
             }
         }

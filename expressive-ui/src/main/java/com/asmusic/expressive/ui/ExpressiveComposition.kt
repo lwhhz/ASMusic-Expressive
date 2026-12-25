@@ -1,6 +1,14 @@
 package com.asmusic.expressive.ui
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import com.asmusic.expressive.ui.registry.BadgeSpec
+import com.asmusic.expressive.ui.registry.BadgeTone
 import com.asmusic.expressive.ui.registry.ExpressiveRegistries
+import com.asmusic.expressive.ui.registry.PlaylistActionSpec
+import com.asmusic.expressive.ui.registry.PlaylistCreationEntry
+import com.asmusic.expressive.ui.registry.PlaylistOriginIds
 import com.asmusic.expressive.ui.screens.AccountsScreen
 import com.asmusic.expressive.ui.screens.AlbumDetailScreen
 import com.asmusic.expressive.ui.screens.ArtistDetailScreen
@@ -14,15 +22,21 @@ import com.asmusic.expressive.ui.screens.SettingsScreen
 import com.asmusic.expressive.ui.screens.StatsScreen
 import com.asmusic.expressive.ui.screens.registerDefaultLibrarySections
 
+/** 歌单标签查询属性：`BadgeSubject.attributes` 中记录歌单来源的键。 */
+internal const val BADGE_ATTR_ORIGIN_ID = "originId"
+
 /**
  * 组合根：在这里组装全部扩展注册项。
  * 新增页面、音乐库分区、歌曲动作、歌单动作或标签贡献时，只在本文件追加注册，
  * 不修改 `ExpressiveApp` 的中央路由分发，也不修改音乐库页面结构。
  */
-internal fun buildExpressiveRegistries(): ExpressiveRegistries =
+internal fun buildExpressiveRegistries(controller: AppController): ExpressiveRegistries =
     ExpressiveRegistries().apply {
         registerDefaultDestinations()
         registerDefaultLibrarySections(librarySections)
+        registerDefaultBadges()
+        registerDefaultPlaylistCreation(controller)
+        registerDefaultPlaylistActions(controller)
     }
 
 private fun ExpressiveRegistries.registerDefaultDestinations() {
@@ -45,4 +59,113 @@ private fun ExpressiveRegistries.registerDefaultDestinations() {
     destinations.register<AppRoute.Stats> { _, controller, state -> StatsScreen(controller, state) }
     destinations.register<AppRoute.SelfCheck> { _, controller, state -> SelfCheckScreen(controller, state) }
     destinations.register<AppRoute.Scripts> { _, controller, _ -> ScriptsScreen(controller) }
+}
+
+/** 默认来源 / 本地标签：歌单卡片与详情只读 [BadgeSubject]，新增来源只需追加贡献者。 */
+private fun ExpressiveRegistries.registerDefaultBadges() {
+    badges.register { subject ->
+        buildList {
+            if (subject.isLocal) {
+                add(
+                    BadgeSpec(
+                        id = "local",
+                        text = "本地",
+                        tone = BadgeTone.Accent,
+                        contentDescription = "本地歌单，仅保存在本机",
+                        priority = 10,
+                    ),
+                )
+            }
+            when (subject.attributes[BADGE_ATTR_ORIGIN_ID]) {
+                PlaylistOriginIds.FOLDER -> {
+                    add(
+                        BadgeSpec(
+                            id = "origin-folder",
+                            text = "文件夹",
+                            tone = BadgeTone.Neutral,
+                            contentDescription = "来源：设备文件夹",
+                            priority = 5,
+                        ),
+                    )
+                }
+
+                PlaylistOriginIds.IMPORTED -> {
+                    add(
+                        BadgeSpec(
+                            id = "origin-imported",
+                            text = "导入",
+                            tone = BadgeTone.Neutral,
+                            contentDescription = "来源：导入歌单",
+                            priority = 5,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 默认歌单创建入口：目前只有手动新建；文件夹、导入等入口后续以贡献者形式追加。 */
+private fun ExpressiveRegistries.registerDefaultPlaylistCreation(controller: AppController) {
+    playlistCreation.register {
+        listOf(
+            PlaylistCreationEntry(
+                id = "manual",
+                label = "新建歌单",
+                description = "创建一个空白歌单，之后可以把任意歌曲添加进来",
+                priority = 10,
+            ),
+        )
+    }
+    playlistCreation.registerHandler("manual") {
+        controller.requestTextInput(
+            TextInputDialogState(
+                title = "新建歌单",
+                label = "歌单名称",
+                confirmLabel = "创建",
+                onConfirm = controller::createLocalPlaylist,
+            ),
+        )
+    }
+}
+
+/** 默认歌单管理动作：本地歌单支持重命名与删除；在线歌单由能力决定，不在此返回。 */
+private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppController) {
+    playlistActions.register { target ->
+        if (!target.isLocal) {
+            emptyList()
+        } else {
+            listOf(
+                PlaylistActionSpec(
+                    id = "rename",
+                    label = "重命名",
+                    icon = Icons.Rounded.Edit,
+                    priority = 10,
+                ),
+                PlaylistActionSpec(
+                    id = "delete",
+                    label = "删除歌单",
+                    icon = Icons.Rounded.DeleteOutline,
+                    destructive = true,
+                    priority = 0,
+                    confirmationMessage = "删除后不可恢复；歌单里的歌曲、下载与本地文件不会被删除。",
+                    confirmationConfirmLabel = "删除",
+                ),
+            )
+        }
+    }
+    playlistActions.registerHandler("rename") { target ->
+        controller.requestTextInput(
+            TextInputDialogState(
+                title = "重命名歌单",
+                label = "歌单名称",
+                confirmLabel = "保存",
+                initialValue = target.title,
+                onConfirm = { name -> controller.renameLocalPlaylist(target.playlistId, name) },
+            ),
+        )
+    }
+    playlistActions.registerHandler("delete") { target ->
+        controller.deleteLocalPlaylist(target.playlistId, target.title)
+    }
 }

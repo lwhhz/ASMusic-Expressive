@@ -28,13 +28,14 @@ data class LibrarySectionData(
     val hasPermission: Boolean = false,
 )
 
-/** 分区渲染上下文：控制器、页面状态、已加载数据与当前网格列数。 */
+/** 分区渲染上下文：控制器、页面状态、已加载数据、当前网格列数与扩展注册表。 */
 @Stable
 class LibrarySectionScope(
     val controller: AppController,
     val state: AppUiState,
     val data: LibrarySectionData,
     val columns: Int,
+    val registries: ExpressiveRegistries,
 )
 
 /** 分区内容以 `LazyListScope` 扩展的形式追加条目，复用音乐库外层 `LazyColumn` 的滚动与懒加载。 */

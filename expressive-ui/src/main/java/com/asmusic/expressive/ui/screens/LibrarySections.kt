@@ -40,7 +40,9 @@ import com.asmusic.expressive.ui.components.TrackRow
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.toExpressiveShape
+import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.port.PlaylistUi
+import com.asmusic.expressive.ui.registry.BadgeSpec
 import com.asmusic.expressive.ui.registry.LibrarySectionRegistry
 import com.asmusic.expressive.ui.registry.LibrarySectionScope
 import com.asmusic.expressive.ui.registry.LibrarySectionSpec
@@ -72,20 +74,41 @@ internal fun registerDefaultLibrarySections(registry: LibrarySectionRegistry) {
 private fun LazyListScope.playlistsSection(scope: LibrarySectionScope) {
     val data = scope.data
     val controller = scope.controller
+    val badges = scope.registries.badges
+    // 在线歌单与用户本地歌单统一展示在「我的歌单」，用 Card 上的来源 badge 区分。
+    val merged = data.playlists + data.localPlaylists
     item(key = "liked-card") {
         LikedCard(
             count = data.liked.size,
             onClick = { controller.push(AppRoute.LikedDetail) },
         )
     }
-    if (data.playlists.isEmpty()) {
+    item(key = "playlists-title") {
+        SectionHeader(
+            title = "我的歌单",
+            actionLabel = "新建 / 添加",
+            onAction = { controller.openPlaylistCreation(data.localPlaylists) },
+        )
+    }
+    if (merged.isEmpty()) {
         item(key = "playlists-empty") {
-            EmptyBlock(title = "还没有歌单", body = "登录后同步个人歌单，或从发现页收藏喜欢的歌单。")
+            EmptyBlock(
+                title = "还没有歌单",
+                body = "点右上角「新建 / 添加」创建本地歌单，或登录后同步个人歌单。",
+            )
         }
     } else {
-        item(key = "playlists-title") { SectionHeader("我的歌单") }
-        playlistGrid(prefix = "pl", playlists = data.playlists, columns = scope.columns) { playlist ->
-            controller.push(AppRoute.PlaylistDetail(playlist))
+        playlistGrid(
+            prefix = "pl",
+            playlists = merged,
+            columns = scope.columns,
+            badgesFor = { playlist -> badges.badgesFor(playlist.toBadgeSubject()) },
+        ) { playlist ->
+            if (playlist.kind == PlaylistKindUi.Local) {
+                controller.push(AppRoute.LocalPlaylistDetail(playlist))
+            } else {
+                controller.push(AppRoute.PlaylistDetail(playlist))
+            }
         }
     }
 }
@@ -125,12 +148,6 @@ private fun LazyListScope.localSection(scope: LibrarySectionScope) {
     if (!data.hasPermission) {
         item(key = "local-permission") { LocalPermissionCard(onRequest = controller::requestLocalPermission) }
     }
-    if (data.localPlaylists.isNotEmpty()) {
-        item(key = "local-playlists-title") { SectionHeader("本地歌单") }
-        playlistGrid(prefix = "local-pl", playlists = data.localPlaylists, columns = scope.columns) { playlist ->
-            controller.push(AppRoute.LocalPlaylistDetail(playlist))
-        }
-    }
     if (data.localTracks.isNotEmpty()) {
         item(key = "local-tracks-title") {
             SectionHeader(
@@ -149,7 +166,7 @@ private fun LazyListScope.localSection(scope: LibrarySectionScope) {
             )
         }
     }
-    if (data.localPlaylists.isEmpty() && data.localTracks.isEmpty()) {
+    if (data.localTracks.isEmpty()) {
         item(key = "local-empty") {
             EmptyBlock(
                 title = "没有找到本地音乐",
@@ -229,6 +246,7 @@ private fun LazyListScope.playlistGrid(
     prefix: String,
     playlists: List<PlaylistUi>,
     columns: Int,
+    badgesFor: (PlaylistUi) -> List<BadgeSpec> = { emptyList() },
     onClick: (PlaylistUi) -> Unit,
 ) {
     items(
@@ -243,6 +261,7 @@ private fun LazyListScope.playlistGrid(
                 PlaylistCard(
                     playlist = playlist,
                     modifier = Modifier.weight(1f),
+                    badges = badgesFor(playlist),
                     onClick = { onClick(playlist) },
                 )
             }

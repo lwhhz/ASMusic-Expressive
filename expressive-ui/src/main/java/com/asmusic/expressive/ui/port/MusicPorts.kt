@@ -530,24 +530,24 @@ interface LibraryPort {
     /** 新建手动本地歌单；名称为空或不受支持时返回 null。 */
     suspend fun createLocalPlaylist(name: String): PlaylistUi? = null
 
-    /** 重命名本地歌单；歌单不存在、名称为空或写盘失败时返回 false。 */
+    /** 重命名本地歌单（[playlistId] 为本地歌单 id，即 `PlaylistUi.sourceId`）；同名、空名或写盘失败返回 false。 */
     suspend fun renameLocalPlaylist(
-        playlist: PlaylistUi,
+        playlistId: String,
         name: String,
     ): Boolean = false
 
     /** 删除本地歌单（只删歌单，不删歌曲文件）；失败或不存在时返回 false。 */
-    suspend fun deleteLocalPlaylist(playlist: PlaylistUi): Boolean = false
+    suspend fun deleteLocalPlaylist(playlistId: String): Boolean = false
 
     /** 把歌曲加入本地歌单；已在歌单里的歌曲自动跳过。 */
     suspend fun addTracksToLocalPlaylist(
-        playlist: PlaylistUi,
+        playlistId: String,
         tracks: List<TrackUi>,
     ): Boolean = false
 
     /** 从本地歌单移除歌曲（按 [TrackUi.key] 匹配）；只影响歌单，不删除下载或本地文件。 */
     suspend fun removeTracksFromLocalPlaylist(
-        playlist: PlaylistUi,
+        playlistId: String,
         trackKeys: Set<String>,
     ): Boolean = false
     // endregion

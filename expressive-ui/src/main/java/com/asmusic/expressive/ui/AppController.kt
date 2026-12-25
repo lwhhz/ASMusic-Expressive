@@ -77,6 +77,23 @@ data class ConfirmDialogState(
     val onConfirm: () -> Unit,
 )
 
+/** 「新建 / 添加歌单」弹窗状态：打开时记录当前本地歌单，供创建入口贡献者判断可用性。 */
+@Immutable
+data class PlaylistCreationDialogState(
+    val localPlaylists: List<PlaylistUi> = emptyList(),
+)
+
+/** 通用单行文本输入弹窗状态：用于新建歌单、重命名等名称输入。 */
+@Immutable
+data class TextInputDialogState(
+    val title: String,
+    val label: String,
+    val confirmLabel: String,
+    val initialValue: String = "",
+    val maxLength: Int = 40,
+    val onConfirm: (String) -> Unit,
+)
+
 @Immutable
 data class AppUiState(
     val tab: AppTab = AppTab.Home,
@@ -90,6 +107,8 @@ data class AppUiState(
     val message: String? = null,
     val downloadDialog: DownloadDialogState? = null,
     val confirmDialog: ConfirmDialogState? = null,
+    val playlistCreation: PlaylistCreationDialogState? = null,
+    val textInputDialog: TextInputDialogState? = null,
 )
 
 /**
@@ -123,21 +142,23 @@ class AppController(
     private val current: AppUiState get() = _state.value
 
     // region Navigation
+    // 页面切换同时清空瞬时提示：上一屏的提示不再出现在新页面；若切换本身产生新提示（如删除后返回），
+    // 随后的 showMessage 会写入新文案，由界面层重新展示。
     fun selectTab(tab: AppTab) {
         // Switching the page behind an open player must not dismiss the player; it closes only
         // through the explicit collapse control, system back, or the top swipe-down gesture.
         _state.update {
-            it.copy(tab = tab, backStack = emptyList())
+            it.copy(tab = tab, backStack = emptyList(), message = null)
         }
     }
 
     fun push(route: AppRoute) {
-        _state.update { it.copy(backStack = it.backStack + route) }
+        _state.update { it.copy(backStack = it.backStack + route, message = null) }
     }
 
     fun replaceTop(route: AppRoute) {
         _state.update { current ->
-            current.copy(backStack = current.backStack.dropLast(1) + route)
+            current.copy(backStack = current.backStack.dropLast(1) + route, message = null)
         }
     }
 
@@ -146,7 +167,7 @@ class AppController(
             when {
                 current.queueExpanded -> current.copy(queueExpanded = false)
                 current.playerExpanded -> current.copy(playerExpanded = false)
-                current.backStack.isNotEmpty() -> current.copy(backStack = current.backStack.dropLast(1))
+                current.backStack.isNotEmpty() -> current.copy(backStack = current.backStack.dropLast(1), message = null)
                 else -> current
             }
         }
@@ -358,6 +379,90 @@ class AppController(
         val dialog = current.confirmDialog ?: return
         _state.update { it.copy(confirmDialog = null) }
         dialog.onConfirm()
+    }
+    // endregion
+
+    // region 本地歌单管理
+
+    fun openPlaylistCreation(localPlaylists: List<PlaylistUi>) {
+        _state.update { it.copy(playlistCreation = PlaylistCreationDialogState(localPlaylists)) }
+    }
+
+    fun dismissPlaylistCreation() {
+        _state.update { it.copy(playlistCreation = null) }
+    }
+
+    fun requestTextInput(dialog: TextInputDialogState) {
+        _state.update { it.copy(textInputDialog = dialog) }
+    }
+
+    fun dismissTextInput() {
+        _state.update { it.copy(textInputDialog = null) }
+    }
+
+    /** 提交文本输入弹窗；空白名称不提交，弹窗保持打开并提示。 */
+    fun submitTextInput(text: String) {
+        val dialog = current.textInputDialog ?: return
+        val clean = text.trim()
+        if (clean.isEmpty()) {
+            showMessage("名称不能为空")
+            return
+        }
+        _state.update { it.copy(textInputDialog = null) }
+        dialog.onConfirm(clean)
+    }
+
+    fun createLocalPlaylist(name: String) {
+        scope.launch {
+            val created = runCatching { ports.library.createLocalPlaylist(name) }.getOrNull()
+            if (created != null) {
+                refresh()
+                showMessage("已创建歌单《${created.title}》")
+            } else {
+                showMessage("创建歌单失败，请稍后重试")
+            }
+        }
+    }
+
+    fun renameLocalPlaylist(
+        playlistId: String,
+        name: String,
+    ) {
+        scope.launch {
+            val ok = runCatching { ports.library.renameLocalPlaylist(playlistId, name) }.getOrDefault(false)
+            if (ok) {
+                refresh()
+                showMessage("已重命名为《$name》")
+            } else {
+                showMessage("重命名失败，请稍后重试")
+            }
+        }
+    }
+
+    /** 删除本地歌单；若当前正停留在该歌单详情页则同步返回上一页。 */
+    fun deleteLocalPlaylist(
+        playlistId: String,
+        title: String,
+    ) {
+        scope.launch {
+            val ok = runCatching { ports.library.deleteLocalPlaylist(playlistId) }.getOrDefault(false)
+            if (!ok) {
+                showMessage("删除歌单失败，请稍后重试")
+                return@launch
+            }
+            _state.update { current ->
+                val top = current.backStack.lastOrNull()
+                val remaining =
+                    if (top is AppRoute.LocalPlaylistDetail && top.playlist.sourceId == playlistId) {
+                        current.backStack.dropLast(1)
+                    } else {
+                        current.backStack
+                    }
+                current.copy(backStack = remaining)
+            }
+            refresh()
+            showMessage("已删除歌单《$title》")
+        }
     }
     // endregion
 

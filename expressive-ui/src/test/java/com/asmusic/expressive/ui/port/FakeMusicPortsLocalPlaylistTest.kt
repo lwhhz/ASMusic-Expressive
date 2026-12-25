@@ -29,24 +29,24 @@ class FakeMusicPortsLocalPlaylistTest {
             assertEquals("本地歌单", created.subtitle)
 
             val first = seed.tracks.first()
-            assertTrue(library.addTracksToLocalPlaylist(created, listOf(first, first, seed.tracks[1])))
-            assertTrue(library.addTracksToLocalPlaylist(created, listOf(seed.tracks[2])))
+            assertTrue(library.addTracksToLocalPlaylist(created.sourceId, listOf(first, first, seed.tracks[1])))
+            assertTrue(library.addTracksToLocalPlaylist(created.sourceId, listOf(seed.tracks[2])))
             var detail = library.localPlaylistTracks(created)
             assertEquals(3, detail.tracks.size)
             assertEquals("3 首歌曲", detail.subtitle)
 
-            assertTrue(library.renameLocalPlaylist(created, " 已命名 "))
+            assertTrue(library.renameLocalPlaylist(created.sourceId, " 已命名 "))
             assertEquals("已命名", library.localPlaylists().first { it.sourceId == created.sourceId }.title)
 
-            assertTrue(library.removeTracksFromLocalPlaylist(created, setOf(first.key)))
+            assertTrue(library.removeTracksFromLocalPlaylist(created.sourceId, setOf(first.key)))
             detail = library.localPlaylistTracks(created)
             assertEquals(listOf(seed.tracks[1].key, seed.tracks[2].key), detail.tracks.map { it.key })
 
-            assertFalse(library.renameLocalPlaylist(created, "  "))
-            assertFalse(library.removeTracksFromLocalPlaylist(created, emptySet()))
+            assertFalse(library.renameLocalPlaylist(created.sourceId, "  "))
+            assertFalse(library.removeTracksFromLocalPlaylist(created.sourceId, emptySet()))
 
-            assertTrue(library.deleteLocalPlaylist(created))
-            assertFalse(library.deleteLocalPlaylist(created))
+            assertTrue(library.deleteLocalPlaylist(created.sourceId))
+            assertFalse(library.deleteLocalPlaylist(created.sourceId))
             assertEquals(0, library.localPlaylists().count { it.sourceId == created.sourceId })
             assertTrue(library.localPlaylistTracks(created).warning != null)
         }

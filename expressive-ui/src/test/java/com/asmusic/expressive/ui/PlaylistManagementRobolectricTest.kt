@@ -111,7 +111,7 @@ class PlaylistManagementRobolectricTest {
 
     private fun openDailyPlaylist() {
         waitForText("每日精选")
-        rule.onNodeWithText("查看歌单").performClick()
+        rule.onNodeWithContentDescription("查看歌单").performClick()
         waitForText("歌曲 · 6")
     }
 

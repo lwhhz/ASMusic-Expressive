@@ -17,8 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +37,7 @@ import com.asmusic.expressive.ui.components.EmptyBlock
 import com.asmusic.expressive.ui.components.ErrorBlock
 import com.asmusic.expressive.ui.components.ExpressiveScrollableSegmentedControl
 import com.asmusic.expressive.ui.components.LoadingBlock
+import com.asmusic.expressive.ui.components.PageHeaderAction
 import com.asmusic.expressive.ui.components.PageTitle
 import com.asmusic.expressive.ui.components.PlaylistCard
 import com.asmusic.expressive.ui.design.AppSpacing
@@ -144,15 +143,19 @@ fun DiscoverScreen(
                     title = "发现",
                     subtitle = "分类歌单广场 · 按风格和心情慢慢逛",
                     actions = {
-                        IconButton(onClick = { controller.push(AppRoute.Search) }) {
-                            Icon(Icons.Rounded.Search, contentDescription = "搜索")
-                        }
-                        IconButton(onClick = {
-                            controller.refresh()
-                            reloadKey++
-                        }) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "刷新")
-                        }
+                        PageHeaderAction(
+                            icon = Icons.Rounded.Search,
+                            contentDescription = "搜索",
+                            onClick = { controller.push(AppRoute.Search) },
+                        )
+                        PageHeaderAction(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "刷新",
+                            onClick = {
+                                controller.refresh()
+                                reloadKey++
+                            },
+                        )
                     },
                 )
             }

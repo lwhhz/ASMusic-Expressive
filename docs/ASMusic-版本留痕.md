@@ -144,3 +144,6 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 21. 收听统计柱状图修复留痕（未发版）
 
 - 2026-12-25：按用户截图反馈修复“收听时段”柱状图——移除每根柱条的 MaterialShapes 不规则形状，改为普通顶部圆角柱状条（0 值不绘制、正值保留最小可见高度），并添加错峰弹簧增长动画（`scaleY` 自底向上，降低动效时直接显示终态）；图表摘要与坐标保持不变。新增 `StatsHourlyChartRobolectricTest`（2 项）；`:expressive-ui:testDebugUnitTest` 28 套件 / 175 项、`:androidApp:testDebugUnitTest` 71 套件 / 413 项及 ktlint / 边界校验 / `assembleDebug` 全部通过。该修复随后随 `1.4.0-pre.10-expressive` 覆盖安装到真机，见第 22 节。详见 Redesign 文档第 41 节。
+## 23. 首页头部与双卡片改版、二级页顶部空白修复（未升版）
+
+- 2026-12-25：按设计参考重做首页头部与“每日精选 / 心动模式”双卡片——超大粗体标题 + 降饱和副标题、右上共享 `PageHeaderAction` 圆形搜索/刷新/箭头按钮（同步发现 / 音乐库 / 我的）、32dp 大圆角双卡片、22dp 圆角封面 + 偏移阴影 + MaterialShapes 徽章、胶囊标签、主胶囊按钮 + 圆形次按钮（360dp 级手机保持横排，极窄/大字体才堆叠）；`DetailTopBar` 清除重复状态栏 inset，修复所有二级页状态栏下方多出的空白。新增 `PageHeaderAndDetailBarRobolectricTest` 并更新首页/歌单测试语义；`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`、`:androidApp:ktlintCheck`、`:androidApp:assembleDebug` 全部通过，debug 包已覆盖安装到 PLK110 并截图核对首页与“我的 / 收听统计”二级页。未升版本号、未发 Release。详见 Redesign 文档第 43 节。

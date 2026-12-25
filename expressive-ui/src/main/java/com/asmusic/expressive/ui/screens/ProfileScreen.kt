@@ -26,7 +26,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -43,6 +42,7 @@ import com.asmusic.expressive.ui.AppUiState
 import com.asmusic.expressive.ui.components.CoverArt
 import com.asmusic.expressive.ui.components.ErrorBlock
 import com.asmusic.expressive.ui.components.LoadingBlock
+import com.asmusic.expressive.ui.components.PageHeaderAction
 import com.asmusic.expressive.ui.components.PageTitle
 import com.asmusic.expressive.ui.components.ShapedPanel
 import com.asmusic.expressive.ui.design.AppSpacing
@@ -96,9 +96,11 @@ fun ProfileScreen(
                 title = "我的",
                 subtitle = "账号、收听记录与偏好",
                 actions = {
-                    IconButton(onClick = controller::refresh) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "刷新")
-                    }
+                    PageHeaderAction(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = "刷新",
+                        onClick = controller::refresh,
+                    )
                 },
             )
         }

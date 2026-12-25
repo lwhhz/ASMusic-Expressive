@@ -11,8 +11,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +25,7 @@ import com.asmusic.expressive.ui.components.EmptyBlock
 import com.asmusic.expressive.ui.components.ErrorBlock
 import com.asmusic.expressive.ui.components.ExpressiveSegmentedControl
 import com.asmusic.expressive.ui.components.LoadingBlock
+import com.asmusic.expressive.ui.components.PageHeaderAction
 import com.asmusic.expressive.ui.components.PageTitle
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
@@ -86,12 +85,16 @@ fun LibraryScreen(
                     title = "音乐库",
                     subtitle = "收藏、最近与这台设备上的声音",
                     actions = {
-                        IconButton(onClick = { controller.push(AppRoute.Search) }) {
-                            Icon(Icons.Rounded.Search, contentDescription = "搜索")
-                        }
-                        IconButton(onClick = controller::refresh) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "刷新")
-                        }
+                        PageHeaderAction(
+                            icon = Icons.Rounded.Search,
+                            contentDescription = "搜索",
+                            onClick = { controller.push(AppRoute.Search) },
+                        )
+                        PageHeaderAction(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "刷新",
+                            onClick = controller::refresh,
+                        )
                     },
                 )
             }

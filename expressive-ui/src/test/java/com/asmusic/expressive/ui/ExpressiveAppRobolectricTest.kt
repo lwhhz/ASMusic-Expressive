@@ -101,7 +101,7 @@ class ExpressiveAppRobolectricTest {
         waitForText("每日精选")
 
         assertTrue(rule.onAllNodesWithText("今日歌曲").fetchSemanticsNodes().isEmpty())
-        rule.onNodeWithText("查看歌单").performClick()
+        rule.onNodeWithContentDescription("查看歌单").performClick()
         waitForText("歌曲 · 6")
         waitForText("播放全部")
         rule.onNodeWithText("每日精选").assertExists()
@@ -509,7 +509,7 @@ class ExpressiveAppRobolectricTest {
         val seed = FakeMusicState()
         mount(fakePorts(seed))
         waitForText("每日精选")
-        rule.onNodeWithText("随机").assertIsDisplayed()
+        rule.onNodeWithContentDescription("随机").assertIsDisplayed()
         rule.onNodeWithText("播放 6 首").assertIsDisplayed()
         rule.onNodeWithText("播放 6 首").performClick()
         waitForDescription("暂停")

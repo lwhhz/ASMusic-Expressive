@@ -7,52 +7,60 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.StarRate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.asmusic.expressive.ui.AppController
 import com.asmusic.expressive.ui.AppRoute
 import com.asmusic.expressive.ui.AppTab
@@ -61,6 +69,7 @@ import com.asmusic.expressive.ui.components.CoverArt
 import com.asmusic.expressive.ui.components.EmptyBlock
 import com.asmusic.expressive.ui.components.ErrorBlock
 import com.asmusic.expressive.ui.components.LoadingBlock
+import com.asmusic.expressive.ui.components.PageHeaderAction
 import com.asmusic.expressive.ui.components.PageTitle
 import com.asmusic.expressive.ui.components.PlaylistCard
 import com.asmusic.expressive.ui.components.SectionHeader
@@ -69,7 +78,6 @@ import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
 import com.asmusic.expressive.ui.design.responsiveGridColumns
-import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.port.TrackUi
@@ -110,12 +118,16 @@ fun HomeScreen(
                     title = "今天",
                     subtitle = "$greeting，从一张唱片开始",
                     actions = {
-                        IconButton(onClick = { controller.push(AppRoute.Search) }) {
-                            Icon(Icons.Rounded.Search, contentDescription = "搜索")
-                        }
-                        IconButton(onClick = controller::refresh) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "刷新")
-                        }
+                        PageHeaderAction(
+                            icon = Icons.Rounded.Search,
+                            contentDescription = "搜索",
+                            onClick = { controller.push(AppRoute.Search) },
+                        )
+                        PageHeaderAction(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "刷新",
+                            onClick = controller::refresh,
+                        )
                     },
                 )
             }
@@ -218,7 +230,7 @@ fun HomeScreen(
                             },
                             onOpenHeart = { heartPlaylist?.let { controller.push(AppRoute.PlaylistDetail(it)) } },
                             onPlayHeart = { controller.playAll(today.heartPool) },
-                            modifier = Modifier.padding(horizontal = AppSpacing.md, vertical = AppSpacing.xs),
+                            modifier = Modifier.padding(horizontal = AppSpacing.md),
                         )
                     }
                     if (hotPlaylists.isNotEmpty()) {
@@ -375,6 +387,10 @@ private fun LazyListScope.playlistGridRows(
     }
 }
 
+private val HeroCardShape = RoundedCornerShape(32.dp)
+private val HeroCoverShape = RoundedCornerShape(22.dp)
+private val HeroShadowOffset = 8.dp
+
 @Composable
 private fun HeroPair(
     dailyPlaylist: PlaylistUi?,
@@ -420,7 +436,7 @@ private fun HeroPair(
         }
     } else {
         Row(
-            modifier = modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            modifier = modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
         ) {
             DailyFeatureCard(
@@ -431,7 +447,7 @@ private fun HeroPair(
                 onOpen = onOpenDaily,
                 onPlay = onPlayDaily,
                 onShuffle = onShuffleDaily,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = Modifier.weight(1f),
             )
             HeartModeCard(
                 playlist = heartPlaylist,
@@ -442,7 +458,7 @@ private fun HeroPair(
                 onStart = onStartHeart,
                 onOpen = onOpenHeart,
                 onPlay = onPlayHeart,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -478,148 +494,31 @@ private fun DailyFeatureCard(
                     .joinToString(" · ")
             }
         }
-    ShapedPanel(
-        onClick = { if (playlist != null) onOpen() },
-        modifier = modifier,
-        shape = ExpressiveShapes.container("home-daily"),
-        color = MaterialTheme.colorScheme.primaryContainer,
+    HeroCard(
+        title = playlist?.title ?: "每日精选",
+        label = "今日",
+        labelIcon = Icons.Rounded.StarRate,
+        supporting = supporting,
+        coverUrl = playlist?.coverUrl,
+        coverBadgeShape = MaterialShapes.Cookie6Sided.toShape(),
+        coverBadgeIcon = Icons.Rounded.MusicNote,
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-    ) {
-        Column(Modifier.fillMaxSize().padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(8.dp)
-                                .clip(ExpressiveShapes.marker("今日推荐").toExpressiveShape())
-                                .background(MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.55f)),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "今日推荐",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.6.sp,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
-                        maxLines = 1,
-                    )
-                }
-                TextButton(
-                    onClick = onOpen,
-                    enabled = playlist != null,
-                    colors =
-                        ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
-                    contentPadding = PaddingValues(horizontal = 6.dp),
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text("查看歌单", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                    Icon(
-                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-            Text(
-                text = playlist?.title ?: "每日精选",
-                style = MaterialTheme.typography.titleLargeEmphasized,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(6.dp))
-            Box(
-                modifier = Modifier.fillMaxWidth().height(if (compact) 96.dp else 112.dp),
-            ) {
-                CoverArt(
-                    url = playlist?.coverUrl,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    shape = ExpressiveShapes.heroMediaShape,
-                    edgeDp = 512,
-                )
-                // MaterialShapes stay as a crisp sticker instead of being stretched into the mask.
-                Box(
-                    modifier =
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(10.dp)
-                            .size(36.dp)
-                            .clip(MaterialShapes.Cookie6Sided.toShape())
-                            .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = supporting,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.height(6.dp))
-            if (compact) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Button(
-                        onClick = onPlay,
-                        enabled = tracks.isNotEmpty(),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Text("播放 ${tracks.size} 首", maxLines = 1)
-                    }
-                    TextButton(
-                        onClick = onShuffle,
-                        enabled = tracks.isNotEmpty(),
-                        colors =
-                            ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            ),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("随机", maxLines = 1)
-                    }
-                }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Button(
-                        onClick = onPlay,
-                        enabled = tracks.isNotEmpty(),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text("播放 ${tracks.size} 首", maxLines = 1)
-                    }
-                    TextButton(
-                        onClick = onShuffle,
-                        enabled = tracks.isNotEmpty(),
-                        colors =
-                            ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            ),
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("随机", maxLines = 1)
-                    }
-                }
-            }
-        }
-    }
+        primaryLabel = "播放 ${tracks.size} 首",
+        primaryIcon = Icons.Rounded.PlayArrow,
+        primaryEnabled = tracks.isNotEmpty(),
+        secondaryIcon = Icons.Rounded.Shuffle,
+        secondaryDescription = "随机",
+        secondaryEnabled = tracks.isNotEmpty(),
+        openDescription = "查看歌单",
+        openEnabled = playlist != null,
+        compact = compact,
+        onCardClick = if (playlist != null) onOpen else null,
+        onOpen = onOpen,
+        onPrimaryAction = onPlay,
+        onSecondaryAction = onShuffle,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -646,143 +545,305 @@ private fun HeartModeCard(
             active -> "心动模式进行中"
             else -> "开启心动"
         }
-    ShapedPanel(
-        onClick = onStart,
-        modifier = modifier.semantics { contentDescription = "开启心动模式" },
-        shape = ExpressiveShapes.container("home-heart"),
-        color = MaterialTheme.colorScheme.secondaryContainer,
+    HeroCard(
+        title = "心动模式",
+        label = "官方",
+        labelIcon = Icons.Rounded.Favorite,
+        supporting = supporting,
+        coverUrl = playlist?.coverUrl,
+        coverBadgeShape = MaterialShapes.SoftBurst.toShape(),
+        coverBadgeIcon = Icons.Rounded.Favorite,
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        primaryLabel = actionLabel,
+        // Keep the long "进行中" status readable in the narrow half-width card.
+        primaryIcon = if (actionLabel.length > 6) null else Icons.Rounded.PlayArrow,
+        primaryEnabled = true,
+        secondaryIcon = Icons.Rounded.Headphones,
+        secondaryDescription = "试听歌单",
+        secondaryEnabled = tracks.isNotEmpty(),
+        openDescription = "查看心动歌单",
+        openEnabled = playlist != null,
+        compact = compact,
+        onCardClick = onStart,
+        onOpen = onOpen,
+        onPrimaryAction = onStart,
+        onSecondaryAction = onPlay,
+        modifier = modifier,
+        cardDescription = "开启心动模式",
+    )
+}
+
+@Composable
+private fun HeroCard(
+    title: String,
+    label: String,
+    labelIcon: ImageVector,
+    supporting: String,
+    coverUrl: String?,
+    coverBadgeShape: Shape,
+    coverBadgeIcon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    primaryLabel: String,
+    primaryIcon: ImageVector?,
+    primaryEnabled: Boolean,
+    secondaryIcon: ImageVector,
+    secondaryDescription: String,
+    secondaryEnabled: Boolean,
+    openDescription: String,
+    openEnabled: Boolean,
+    compact: Boolean,
+    onCardClick: (() -> Unit)?,
+    onOpen: () -> Unit,
+    onPrimaryAction: () -> Unit,
+    onSecondaryAction: () -> Unit,
+    modifier: Modifier = Modifier,
+    cardDescription: String? = null,
+) {
+    val semanticsModifier =
+        if (cardDescription != null) {
+            modifier.semantics { contentDescription = cardDescription }
+        } else {
+            modifier
+        }
+    val shadowColor = Color.Black.copy(alpha = if (containerColor.luminance() < 0.5f) 0.55f else 0.82f)
+    ShapedPanel(
+        onClick = onCardClick,
+        modifier = semanticsModifier,
+        shape = HeroCardShape,
+        color = containerColor,
+        contentColor = contentColor,
     ) {
-        Column(Modifier.fillMaxSize().padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(9.dp)
-                                .clip(MaterialShapes.Heart.toShape())
-                                .background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.6f)),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "官方推荐",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.6.sp,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f),
-                        maxLines = 1,
-                    )
-                }
-                TextButton(
-                    onClick = onOpen,
-                    enabled = playlist != null,
-                    colors =
-                        ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        ),
-                    contentPadding = PaddingValues(horizontal = 6.dp),
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text("心动歌单", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                    Icon(
-                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-            Text(
-                text = "心动模式",
-                style = MaterialTheme.typography.titleLargeEmphasized,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(6.dp))
-            Box(
-                modifier = Modifier.fillMaxWidth().height(if (compact) 96.dp else 112.dp),
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val horizontalPadding = if (compact) 8.dp else 16.dp
+            val verticalPadding = if (compact) 12.dp else 16.dp
+            val stackActions = maxWidth - horizontalPadding * 2 < 120.dp
+            val coverMaxWidth = if (compact) 240.dp else 200.dp
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = horizontalPadding, vertical = verticalPadding),
             ) {
-                CoverArt(
-                    url = playlist?.coverUrl,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    shape = ExpressiveShapes.heroMediaShape,
-                    edgeDp = 512,
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    HeroTagPill(label = label, icon = labelIcon, contentColor = contentColor)
+                    Spacer(Modifier.weight(1f))
+                    FilledTonalIconButton(
+                        onClick = onOpen,
+                        enabled = openEnabled,
+                        shape = CircleShape,
+                        colors =
+                            IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                                contentColor = contentColor,
+                                disabledContainerColor = contentColor.copy(alpha = 0.06f),
+                                disabledContentColor = contentColor.copy(alpha = 0.38f),
+                            ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = openDescription,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
                 Box(
                     modifier =
                         Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(10.dp)
-                            .size(38.dp)
-                            .clip(MaterialShapes.SoftBurst.toShape())
-                            .background(MaterialTheme.colorScheme.secondary),
-                    contentAlignment = Alignment.Center,
+                            .align(Alignment.CenterHorizontally)
+                            .widthIn(max = coverMaxWidth)
+                            .fillMaxWidth(),
                 ) {
-                    Icon(
-                        Icons.Rounded.Favorite,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = supporting,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.height(6.dp))
-            if (compact) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Button(
-                        onClick = onStart,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Text(actionLabel, maxLines = 1)
-                    }
-                    TextButton(
-                        onClick = onPlay,
-                        enabled = tracks.isNotEmpty(),
-                        colors =
-                            ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            ),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("试听歌单", maxLines = 1)
+                    Box(Modifier.fillMaxWidth().padding(end = HeroShadowOffset, bottom = HeroShadowOffset)) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .matchParentSize()
+                                        .offset(HeroShadowOffset, HeroShadowOffset)
+                                        .clip(HeroCoverShape)
+                                        .background(shadowColor),
+                            )
+                            CoverArt(
+                                url = coverUrl,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                shape = HeroCoverShape,
+                                edgeDp = 512,
+                            )
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(8.dp)
+                                        .size(34.dp)
+                                        .clip(coverBadgeShape)
+                                        .background(MaterialTheme.colorScheme.primary),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = coverBadgeIcon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
+                        }
                     }
                 }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Button(
-                        onClick = onStart,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(actionLabel, maxLines = 1)
+                Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+                Text(
+                    text = supporting,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = contentColor.copy(alpha = 0.80f),
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+                if (stackActions) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HeroPrimaryButton(
+                            label = primaryLabel,
+                            icon = primaryIcon,
+                            enabled = primaryEnabled,
+                            onClick = onPrimaryAction,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        HeroSecondaryButton(
+                            icon = secondaryIcon,
+                            contentDescription = secondaryDescription,
+                            enabled = secondaryEnabled,
+                            contentColor = contentColor,
+                            onClick = onSecondaryAction,
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        )
                     }
-                    TextButton(
-                        onClick = onPlay,
-                        enabled = tracks.isNotEmpty(),
-                        colors =
-                            ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            ),
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("试听歌单", maxLines = 1)
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HeroPrimaryButton(
+                            label = primaryLabel,
+                            icon = primaryIcon,
+                            enabled = primaryEnabled,
+                            onClick = onPrimaryAction,
+                            modifier = Modifier.weight(1f),
+                        )
+                        HeroSecondaryButton(
+                            icon = secondaryIcon,
+                            contentDescription = secondaryDescription,
+                            enabled = secondaryEnabled,
+                            contentColor = contentColor,
+                            onClick = onSecondaryAction,
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HeroTagPill(
+    label: String,
+    icon: ImageVector,
+    contentColor: Color,
+) {
+    Surface(
+        shape = CircleShape,
+        color = contentColor.copy(alpha = 0.10f),
+        contentColor = contentColor,
+    ) {
+        Row(
+            modifier = Modifier.height(30.dp).padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(14.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMediumEmphasized,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroPrimaryButton(
+    label: String,
+    icon: ImageVector?,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = CircleShape,
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+        colors =
+            ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+    ) {
+        if (icon != null) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(2.dp))
+        }
+        val compactLabel = label.length > 6
+        Text(
+            text = label,
+            style =
+                if (compactLabel) {
+                    MaterialTheme.typography.labelMediumEmphasized
+                } else {
+                    MaterialTheme.typography.labelLarge
+                },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+    }
+}
+
+@Composable
+private fun HeroSecondaryButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    contentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        shape = CircleShape,
+        colors =
+            IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = contentColor.copy(alpha = 0.12f),
+                contentColor = contentColor,
+                disabledContainerColor = contentColor.copy(alpha = 0.05f),
+                disabledContentColor = contentColor.copy(alpha = 0.38f),
+            ),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }

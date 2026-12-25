@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -51,6 +53,7 @@ import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -677,6 +680,56 @@ fun PlaylistCard(
     }
 }
 
+/** Amount of chroma removed from [PageTitle]'s subtitle so it recedes behind the display title. */
+private const val HEADER_SUBTITLE_DESATURATION = 0.65f
+
+/**
+ * Blends [this] toward its own neutral channel brightness. Luminance stays almost unchanged, so
+ * the subtitle keeps its contrast against the surface while no longer competing with the headline.
+ */
+private fun Color.desaturated(amount: Float): Color {
+    val neutral = 0.2126f * red + 0.7152f * green + 0.0722f * blue
+    return Color(
+        red = red + (neutral - red) * amount,
+        green = green + (neutral - green) * amount,
+        blue = blue + (neutral - blue) * amount,
+        alpha = alpha,
+    )
+}
+
+/**
+ * Circular tonal action used at the trailing edge of [PageTitle] across the top-level tabs.
+ * Shared here so Home, Discover, Library and Profile keep the same shape, size and state layer.
+ */
+@Composable
+fun PageHeaderAction(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        shape = CircleShape,
+        colors =
+            IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            ),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PageTitle(
@@ -686,27 +739,35 @@ fun PageTitle(
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = AppSpacing.md, vertical = AppSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.fillMaxWidth().padding(horizontal = AppSpacing.md, vertical = AppSpacing.xs),
+        verticalAlignment = Alignment.Top,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineLargeEmphasized.copy(letterSpacing = (-0.4).sp),
+                style = MaterialTheme.typography.displaySmallEmphasized.copy(letterSpacing = (-0.4).sp),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { heading() },
             )
             if (!subtitle.isNullOrBlank()) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium.copy(letterSpacing = 0.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.desaturated(HEADER_SUBTITLE_DESATURATION),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
-        if (actions != null) actions()
+        if (actions != null) {
+            Spacer(Modifier.width(AppSpacing.xs))
+            Row(
+                modifier = Modifier.padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                content = actions,
+            )
+        }
     }
 }
 
@@ -732,6 +793,10 @@ fun DetailTopBar(
             }
         },
         actions = { actions?.invoke(this) },
+        // AppShell already applies host safe-drawing insets (including the status bar). Applying
+        // TopAppBar's default windowInsets here adds the status bar a second time on devices where
+        // the host forwards insets via absolute padding, leaving a blank strip above every detail page.
+        windowInsets = WindowInsets(0, 0, 0, 0),
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
     )
 }

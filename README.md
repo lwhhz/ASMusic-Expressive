@@ -1,6 +1,6 @@
 # ASMusic Expressive（独立工程）
 
-从 ASMusic 主仓库拆分出的 **Material 3 Expressive 前端**独立 Android 工程，版本与主仓库当前版本一致：`1.4.0-pre.8-expressive`（versionCode 89，应用 ID `com.asmusic.app.expressive`，minSdk 24，仅 arm64-v8a）。
+从 ASMusic 主仓库拆分出的 **Material 3 Expressive 前端**独立 Android 工程，版本与主仓库当前版本一致：`1.4.0-pre.9-expressive`（versionCode 90，应用 ID `com.asmusic.app.expressive`，minSdk 24，仅 arm64-v8a）。
 
 ## 模块结构
 

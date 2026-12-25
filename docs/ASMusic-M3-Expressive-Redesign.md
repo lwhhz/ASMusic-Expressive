@@ -1095,3 +1095,16 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 搜索歌曲来源按约定仅用封面圆点；来源 badge 仅用于专辑卡、专辑详情与播放页当前变体，`PlayerStage` 在 `sourceLabel` 为空时不查询 badge registry（网易云 / 本地不展示平台来源）。
 - `TrackUi.sources` 只保留非网易云 / 非本地来源；合并歌曲以 QQ / 酷狗为主变体时 `toLegacySong()` 的 `tags` 仅回填规范平台 + 第三方来源，不再补回网易云来源（来源 badge 按需求不显示网易云）。
 - 任务 4 代码与文档已完成；下一步按计划进入任务 5 前需先获得用户对任务 5 的详细说明，或先完成用户要求的真机验收 / 发布。
+
+## 40. 1.4.0-pre.9-expressive Release（2026-12-25）
+
+### 40.1 版本与构建
+- 版本：`versionCode` 89 → 90、`versionName` → `1.4.0-pre.9-expressive`（`README.md` 同步）；汇总 pre.8 之后的提交 `d1c044e`（来源 badge、播放动作注册表、评论边界、播放页字符串 ID 跳转与文档）。
+- 构建：`:androidApp:assembleRelease` 成功（R8 压缩优化 + `lintVitalRelease` 0 errors / 0 warnings），产物 `androidApp-release-unsigned.apk`；`zipalign -p 4` 对齐 + Android 调试证书（`~/.android/debug.keystore`，`androiddebugkey`）签名，证书 SHA-256 `7c81667e8bdc2adc769112a4a5728ed3ce2c6830820d417bee8d056881f4e3fa` 与 pre.6 / pre.7 / pre.8 一致，可直接覆盖安装。
+- 产物：`dist/ASMusic-1.4.0-pre.9-expressive-arm64.apk` 24,083,120 B、SHA-256 `f2a0f0212ac55d721be427c0c0b30348229db0d8890277508c941938e998f889`，`aapt2 dump badging` 确认 `versionCode=90` / `versionName=1.4.0-pre.9-expressive` / `native-code=arm64-v8a`；`apksigner verify` 通过（v2 / v3 签名）。同步生成 `ASMusic-1.4.0-pre.9-expressive-source.zip`、更新 `dist/RELEASE_NOTES.md` 与 `dist/SHA256SUMS.txt`。
+- 自动化：沿用第 39 节全量门禁结果（`:expressive-ui:testDebugUnitTest` 27 套件 / 173 项 0 失败、`:androidApp:testDebugUnitTest` 71 套件 / 413 项 0 失败、ktlint 与边界校验通过、`assembleDebug` 通过）。
+
+### 40.2 真机与发布
+- 真机：Release APK 经 `adb -s 3B15AV00WL600000 install -r` 覆盖安装到 PLK110（Android 17 / API 37）成功并保留数据；`dumpsys package com.asmusic.app.expressive` 确认 `versionCode=90`、`versionName=1.4.0-pre.9-expressive`。按用户要求未做功能走查，等待用户自行验收。
+- 发布：提交并推送 `origin main` 与 tag `v1.4.0-pre.9-expressive`，在 GitHub 创建 pre-release 并上传 APK、源码快照与 `SHA256SUMS.txt`。
+- 后续：等待用户真机验收反馈；任务 5 暂不实施。

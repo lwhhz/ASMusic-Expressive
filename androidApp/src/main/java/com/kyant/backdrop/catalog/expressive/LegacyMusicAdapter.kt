@@ -19,6 +19,7 @@ import com.asmusic.expressive.ui.port.CommentsPort
 import com.asmusic.expressive.ui.port.CoverColorModeUi
 import com.asmusic.expressive.ui.port.DetailUi
 import com.asmusic.expressive.ui.port.DownloadQualityUi
+import com.asmusic.expressive.ui.port.ImportFlowPort
 import com.asmusic.expressive.ui.port.LibraryPort
 import com.asmusic.expressive.ui.port.LyricsPort
 import com.asmusic.expressive.ui.port.LyricsUi
@@ -57,6 +58,7 @@ import com.kyant.backdrop.catalog.appstore.music.CacheScope
 import com.kyant.backdrop.catalog.appstore.music.CommentItem
 import com.kyant.backdrop.catalog.appstore.music.CommentPage
 import com.kyant.backdrop.catalog.appstore.music.LocalPlaylist
+import com.kyant.backdrop.catalog.appstore.music.LocalPlaylistOrigin
 import com.kyant.backdrop.catalog.appstore.music.LyricLine
 import com.kyant.backdrop.catalog.appstore.music.MusicBridge
 import com.kyant.backdrop.catalog.appstore.music.MusicLoadError
@@ -104,10 +106,16 @@ class LegacyMusicAdapter(
     private val bridge: MusicBridge,
     context: Context,
     private val scope: CoroutineScope,
+    private val folderPicker: ((FolderPickResult) -> Unit) -> Unit = { onResult ->
+        onResult(FolderPickResult.Failed("当前环境不支持选择文件夹"))
+    },
 ) {
     private val appContext = context.applicationContext
     private val state: MusicState = bridge.state
     private val trackCache = ConcurrentHashMap<String, Song>()
+    private val safFolderPermissions: SafFolderPermissionStore by lazy {
+        SafFolderPermissionStore(appContext.contentResolver)
+    }
     private val expressivePrefs: SharedPreferences =
         appContext.getSharedPreferences("expressive_ui_preferences", Context.MODE_PRIVATE)
     private val onlineMatchesPrefs: SharedPreferences =
@@ -132,6 +140,41 @@ class LegacyMusicAdapter(
             scope = scope,
         )
     }
+
+    private val folderImportFlow: ImportFlowPort by lazy {
+        FolderPlaylistImportFlow(
+            picker = { pickFolderTree() },
+            hasPersistedRead = safFolderPermissions::hasPersistedRead,
+            scan = { treeUri, onProgress ->
+                FolderPlaylistScanner(
+                    reader = SafFolderTreeReader(appContext),
+                    tagReader = AndroidFolderTagReader(appContext),
+                    onProgress = onProgress,
+                ).scan(treeUri)
+            },
+            createPlaylist = { name, metadata, songs ->
+                bridge.createSourcedLocalPlaylist(
+                    name = name,
+                    originId = LocalPlaylistOrigin.FOLDER,
+                    metadata = metadata,
+                    songs = songs,
+                )
+            },
+        )
+    }
+
+    private suspend fun pickFolderTree(): FolderPickResult =
+        suspendCancellableCoroutine { continuation ->
+            val launch =
+                runCatching {
+                    folderPicker { result ->
+                        if (continuation.isActive) continuation.resume(result)
+                    }
+                }
+            if (launch.isFailure && continuation.isActive) {
+                continuation.resume(FolderPickResult.Failed("无法打开系统文件夹选择器"))
+            }
+        }
 
     private val sessionFlow = MutableStateFlow(PlayerUiState())
     private val progressFlow = MutableStateFlow(PlaybackProgress())
@@ -165,6 +208,7 @@ class LegacyMusicAdapter(
             scripts = scriptsPort,
             artwork = artworkPort,
             audio = audioPort,
+            imports = folderImportFlow,
         )
     }
 

@@ -756,3 +756,30 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 端口只新增通用“带来源歌单”能力，不含文件夹专用分支，任务 3 导入歌单可复用 `createSourcedLocalPlaylist` 与 `replaceLocalPlaylistTracks`；重扫合并为纯逻辑，生产调用时由调用方传入 `isManaged`（按 treeUri 判定文档归属，下一批实现）。
 - 局限：尚未接入持久授权 / 目录选择器、创建入口与进度页、SAF 播放链路。
 - 下一批：文件夹创建流程入口——`SafFolderPermissions`（持久授权读取 / 查询 / 释放）、`PlaylistCreationProvider` 注册“从文件夹创建”、目录选择结果与 `FolderPlaylistScanner` 对接（扫描后创建带来源歌单或重扫合并替换），并补对应测试。
+
+## 28. 任务 2 批次 4：SAF 持久授权、文件夹创建入口与通用导入进度页（2026-12-25）
+
+### 28.1 通用导入流程（expressive-ui）
+- `port/ImportFlow.kt`：新增 `ImportStepStateUi` / `ImportStepUi` / `ImportFlowUpdate` / `ImportFlowPhaseUi` / `ImportFlowResult` / `ImportFlowIds.FOLDER_PLAYLIST` 与 `ImportFlowPort`（含 `Unsupported`）；`MusicPorts` 新增 `imports` 字段。
+- `AppController`：新增 `AppRoute.ImportProgress(flowId)`、`ImportProgressScreenState`、`startImportFlow` / `cancelImportFlow` / `performImportAction` / `dismissImportFlow`；取消停在可重试的「已取消 / 重新开始」状态，迟到更新被忽略，`back()` 离开进度页时取消任务并清理状态。
+- `screens/ImportProgressScreen.kt`：只渲染状态——标题、详情、确定/不确定进度条、步骤列表（等待 / 进行中 / 完成 / 跳过 / 失败）、终态结果卡与来源给定的主按钮及「返回」；不含文件夹来源分支。
+- `ExpressiveComposition`：把 `AppRoute.ImportProgress` 注册到 `DestinationRegistry`；默认创建入口追加 `folder` 贡献（「从文件夹创建本地歌单」，图标 `FolderOpen`），处理器调用 `controller.startImportFlow(ImportFlowIds.FOLDER_PLAYLIST)`；`LibraryScreen` 与创建弹窗未修改。
+- `FakeMusicPorts`：`FakeMusicState.importFlow` 可替换（默认完成一次示例导入），端口动态转发该实现，便于控制器与界面测试。
+
+### 28.2 宿主 SAF 持久授权、目录选择与流程编排（androidApp）
+- `SafFolderPermissionStore`：`takePersistableRead(Uri)` 只申请 `FLAG_GRANT_READ_URI_PERMISSION` 并核对系统 `persistedUriPermissions`；`hasPersistedRead(treeUri)` 先用 `SafTreeUris.isTreeUri` 校验再核对持久只读授权；`release(treeUri)` 释放授权。不申请 `MANAGE_EXTERNAL_STORAGE`。
+- `ExpressiveActivity`：注册 `ActivityResultContracts.OpenDocumentTree`；选择成功后调用 `takePersistableRead`，以 `FolderPickResult.Picked / Cancelled / PermissionDenied / Failed` 返回；通过 `folderPicker` 注入 `LegacyMusicAdapter`。
+- `FolderPlaylistImportFlow`：实现 `ImportFlowPort`；先推送「扫描文件 / 读取标签 / 联网适配」三步描述；校验持久授权后调用 `FolderPlaylistScanner`（SAF 读取 + 标签读取），在进度回调里更新前两步状态与数量；零音频返回 `Empty` +「重新选择文件夹」；扫描或创建失败返回 `Failed` +「重试」；成功后用 `SafTreeDisplayName` 推导歌单名和 `folderPlaylistMetadata`（treeUri / 时间 / total / added / removed / skipped / status=ok）创建 `origin = folder` 本地歌单并返回歌单 id。`联网适配` 步骤本批为 `Pending` 占位，下一批接入。
+- `SafTreeDisplayName`：纯逻辑解码 SAF treeId，取路径最后一段作为歌单名（根 `primary:` →「内部存储」，异常回退「文件夹歌单」）。
+- `LegacyMusicAdapter`：构造函数新增 `folderPicker`（默认返回不支持），`ports.imports = folderImportFlow`。
+
+### 28.3 测试与验证
+- `ImportFlowControllerTest`（5 项，expressive-ui）：完成态步骤 / 结果 / 歌单 id；空结果保留动作并重试重启；取消后忽略迟到更新；完成后主按钮清理路由；返回取消并清理。
+- `PlaylistManagementRobolectricTest.folderCreationEntryRunsImportFlowAndShowsGenericProgressScreen`（1 项）：从「新建 / 添加」点击文件夹入口进入通用进度页，显示步骤与完成结果并返回音乐库。
+- `SafTreeDisplayNameTest`（2 项）与 `FolderPlaylistImportFlowTest`（5 项）：完成创建元数据与步骤、空文件夹不创建、缺持久授权不扫描、取消 / 扫描失败、未知流程 / 创建失败。
+- 验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest` **126 项**（批次 3 后 120 → +6）；`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest` **235 项**（批次 3 后 228 → +7）全通过。仅单测，未构建 APK / 真机验证。
+
+### 28.4 自查评审与下一批
+- 扩展性：共享页无文件夹来源分支；创建入口、步骤与结果均由注册表与流程描述提供，后续链接导入可复用 `ImportFlowPort` 与 `ImportProgressScreen`。
+- 局限：联网适配步骤仅占位；授权仅覆盖首次创建，重扫 / 重新授权 / 歌单动作与 SAF 播放链路尚未实现；真机持久授权需在 `e91fb0f` 上验证。
+- 下一批：歌单详情通过 `PlaylistActionRegistry` 增加「重新扫描 / 联网适配 / 重新授权」（来源能力驱动），重扫复用 `FolderRescanMergePlanner` 与 `replaceLocalPlaylistTracks`，并落盘扫描统计与授权失效状态；随后接入 SAF 播放与在线适配。

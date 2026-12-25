@@ -743,4 +743,5 @@ data class MusicPorts(
     val scripts: ScriptsPort,
     val artwork: ArtworkPort,
     val audio: AudioReactivePort = AudioReactivePort.Silent,
+    val imports: ImportFlowPort = ImportFlowPort.Unsupported,
 )

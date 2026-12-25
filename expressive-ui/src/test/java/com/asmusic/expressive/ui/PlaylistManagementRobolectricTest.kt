@@ -17,6 +17,13 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.asmusic.expressive.ui.port.FakeMusicState
+import com.asmusic.expressive.ui.port.ImportFlowIds
+import com.asmusic.expressive.ui.port.ImportFlowPhaseUi
+import com.asmusic.expressive.ui.port.ImportFlowPort
+import com.asmusic.expressive.ui.port.ImportFlowResult
+import com.asmusic.expressive.ui.port.ImportFlowUpdate
+import com.asmusic.expressive.ui.port.ImportStepStateUi
+import com.asmusic.expressive.ui.port.ImportStepUi
 import com.asmusic.expressive.ui.port.MusicPorts
 import com.asmusic.expressive.ui.port.fakePorts
 import com.asmusic.expressive.ui.registry.BadgeSpec
@@ -139,6 +146,49 @@ class PlaylistManagementRobolectricTest {
         waitForText("已创建歌单《周末歌单》")
         waitForText("周末歌单")
         assertTrue(seed.localPlaylists.any { it.name == "周末歌单" })
+    }
+
+    @Test
+    fun folderCreationEntryRunsImportFlowAndShowsGenericProgressScreen() {
+        val seed = FakeMusicState()
+        seed.importFlow =
+            ImportFlowPort { flowId, onUpdate ->
+                assertEquals(ImportFlowIds.FOLDER_PLAYLIST, flowId)
+                onUpdate(
+                    ImportFlowUpdate(
+                        title = "从文件夹创建本地歌单",
+                        steps =
+                            listOf(
+                                ImportStepUi("scan", "扫描文件", ImportStepStateUi.Done, "发现 2 首音频"),
+                                ImportStepUi("tags", "读取标签", ImportStepStateUi.Done, "已读取 2 首"),
+                                ImportStepUi("adapt", "联网适配", ImportStepStateUi.Pending, "将在后台适配歌曲信息"),
+                            ),
+                        done = 2,
+                        total = 2,
+                        detail = "扫描完成",
+                    ),
+                )
+                ImportFlowResult(
+                    phase = ImportFlowPhaseUi.Completed,
+                    message = "已创建歌单《Albums》，共 2 首歌曲",
+                    actionLabel = "完成",
+                    playlistId = "9002",
+                )
+            }
+        mount(fakePorts(seed))
+        openLibrary()
+        scrollAndClick("新建 / 添加")
+        waitForText("从文件夹创建本地歌单")
+        rule.onNodeWithText("从文件夹创建本地歌单").performClick()
+
+        waitForText("导入步骤")
+        waitForText("1 · 扫描文件")
+        waitForText("2 · 读取标签")
+        waitForText("已读取 2 首")
+        waitForText("已创建歌单《Albums》，共 2 首歌曲")
+        rule.onNodeWithText("完成").performClick()
+        waitForText("我的歌单")
+        assertTrue(rule.onAllNodesWithText("导入步骤").fetchSemanticsNodes().isEmpty())
     }
 
     @Test

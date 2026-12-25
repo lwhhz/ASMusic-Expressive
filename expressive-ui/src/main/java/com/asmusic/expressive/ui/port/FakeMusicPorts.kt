@@ -46,6 +46,25 @@ class FakeMusicState {
     val scripts = MutableStateFlow<List<ScriptUi>>(emptyList())
     var scriptPickerOpened = 0
 
+    /** 测试可替换的导入流程实现；默认立即完成一次示例导入。 */
+    var importFlow: ImportFlowPort =
+        ImportFlowPort { _, onUpdate ->
+            onUpdate(
+                ImportFlowUpdate(
+                    title = "示例导入",
+                    steps = listOf(ImportStepUi("scan", "扫描文件", ImportStepStateUi.Done)),
+                    done = 1,
+                    total = 1,
+                    detail = "扫描完成",
+                ),
+            )
+            ImportFlowResult(
+                phase = ImportFlowPhaseUi.Completed,
+                message = "已完成示例导入",
+                actionLabel = "完成",
+            )
+        }
+
     /** 内存版本地歌单，供 CRUD 测试与预览使用；初始预置一个手动歌单。 */
     val localPlaylists =
         mutableListOf(
@@ -879,7 +898,18 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
             override suspend fun palette(url: String): List<Int>? = null
         }
 
-    return MusicPorts(player, catalog, library, lyrics, comments, accounts, settings, scripts, artwork)
+    return MusicPorts(
+        player = player,
+        catalog = catalog,
+        library = library,
+        lyrics = lyrics,
+        comments = comments,
+        accounts = accounts,
+        settings = settings,
+        scripts = scripts,
+        artwork = artwork,
+        imports = ImportFlowPort { flowId, onUpdate -> seed.importFlow.runImportFlow(flowId, onUpdate) },
+    )
 }
 
 private fun cleanLocalPlaylistMetadata(metadata: Map<String, String>): Map<String, String> {

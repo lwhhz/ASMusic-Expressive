@@ -3,6 +3,9 @@ package com.asmusic.expressive.ui
 import androidx.compose.runtime.Immutable
 import com.asmusic.expressive.ui.port.ArtistUi
 import com.asmusic.expressive.ui.port.DownloadQualityUi
+import com.asmusic.expressive.ui.port.ImportFlowPhaseUi
+import com.asmusic.expressive.ui.port.ImportFlowResult
+import com.asmusic.expressive.ui.port.ImportStepUi
 import com.asmusic.expressive.ui.port.PlaybackProgress
 import com.asmusic.expressive.ui.port.PlayerUiState
 import com.asmusic.expressive.ui.port.PlaylistUi
@@ -10,6 +13,7 @@ import com.asmusic.expressive.ui.port.TrackUi
 import com.asmusic.expressive.ui.port.UiPreferences
 import com.asmusic.expressive.ui.port.defaultDownloadQualities
 import com.asmusic.expressive.ui.registry.TrackActionContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +61,11 @@ sealed interface AppRoute {
     data object SelfCheck : AppRoute
 
     data object Scripts : AppRoute
+
+    /** 通用导入进度页：流程 id 对应宿主注册的导入处理器，页面只渲染控制器里的进度状态。 */
+    data class ImportProgress(
+        val flowId: String,
+    ) : AppRoute
 }
 
 /** Tracks waiting for the user to pick a download quality, plus the loaded quality tiers. */
@@ -108,6 +117,21 @@ data class TrackPlaylistPickerState(
     val localPlaylists: List<PlaylistUi>,
 )
 
+/** 通用导入进度页状态：步骤、数量与结果文案全部来自导入流程更新。 */
+@Immutable
+data class ImportProgressScreenState(
+    val flowId: String,
+    val title: String = "正在准备",
+    val steps: List<ImportStepUi> = emptyList(),
+    val done: Int = 0,
+    val total: Int = 0,
+    val detail: String = "",
+    val phase: ImportFlowPhaseUi = ImportFlowPhaseUi.Running,
+    val message: String = "",
+    val actionLabel: String? = null,
+    val playlistId: String? = null,
+)
+
 @Immutable
 data class AppUiState(
     val tab: AppTab = AppTab.Home,
@@ -125,6 +149,7 @@ data class AppUiState(
     val textInputDialog: TextInputDialogState? = null,
     val trackActionSheet: TrackActionSheetState? = null,
     val trackPlaylistPicker: TrackPlaylistPickerState? = null,
+    val importProgress: ImportProgressScreenState? = null,
 )
 
 /**
@@ -140,6 +165,7 @@ class AppController(
 
     private var messageJob: Job? = null
     private var downloadDialogJob: Job? = null
+    private var importJob: Job? = null
 
     init {
         scope.launch {
@@ -179,6 +205,14 @@ class AppController(
     }
 
     fun back() {
+        val top = current.backStack.lastOrNull()
+        if (top is AppRoute.ImportProgress && !current.queueExpanded && !current.playerExpanded) {
+            importJob?.cancel()
+            _state.update { state ->
+                state.copy(backStack = state.backStack.dropLast(1), importProgress = null, message = null)
+            }
+            return
+        }
         _state.update { current ->
             when {
                 current.queueExpanded -> current.copy(queueExpanded = false)
@@ -395,6 +429,114 @@ class AppController(
         val dialog = current.confirmDialog ?: return
         _state.update { it.copy(confirmDialog = null) }
         dialog.onConfirm()
+    }
+    // endregion
+
+    // region 通用导入流程
+
+    /** 启动已注册的导入流程：进入通用进度页并持续接收来源推送的步骤、数量与终态。 */
+    fun startImportFlow(flowId: String) {
+        val active = current.importProgress
+        if (importJob?.isActive == true && active?.flowId == flowId && active.phase == ImportFlowPhaseUi.Running) return
+        importJob?.cancel()
+        _state.update { state ->
+            val top = state.backStack.lastOrNull()
+            val stack =
+                if (top is AppRoute.ImportProgress) {
+                    state.backStack.dropLast(1) + AppRoute.ImportProgress(flowId)
+                } else {
+                    state.backStack + AppRoute.ImportProgress(flowId)
+                }
+            state.copy(
+                backStack = stack,
+                importProgress = ImportProgressScreenState(flowId = flowId),
+                message = null,
+            )
+        }
+        importJob =
+            scope.launch {
+                val result =
+                    try {
+                        ports.imports.runImportFlow(flowId) { update ->
+                            _state.update { state ->
+                                val pending = state.importProgress ?: return@update state
+                                if (pending.flowId != flowId || pending.phase != ImportFlowPhaseUi.Running) return@update state
+                                state.copy(
+                                    importProgress =
+                                        pending.copy(
+                                            title = update.title,
+                                            steps = update.steps,
+                                            done = update.done,
+                                            total = update.total,
+                                            detail = update.detail,
+                                        ),
+                                )
+                            }
+                        }
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (error: Throwable) {
+                        ImportFlowResult(
+                            phase = ImportFlowPhaseUi.Failed,
+                            message = error.message?.takeIf { it.isNotBlank() } ?: "导入失败，请稍后重试",
+                            actionLabel = "重试",
+                        )
+                    }
+                _state.update { state ->
+                    val pending = state.importProgress ?: return@update state
+                    if (pending.flowId != flowId || pending.phase != ImportFlowPhaseUi.Running) return@update state
+                    state.copy(
+                        importProgress =
+                            pending.copy(
+                                phase = result.phase,
+                                message = result.message,
+                                actionLabel = result.actionLabel,
+                                playlistId = result.playlistId,
+                            ),
+                    )
+                }
+                if (result.phase == ImportFlowPhaseUi.Completed) refresh()
+            }
+    }
+
+    /** 取消正在进行的导入：流程停在可重新开始的取消状态，不弹出进度页。 */
+    fun cancelImportFlow() {
+        val active = current.importProgress ?: return
+        if (active.phase != ImportFlowPhaseUi.Running) return
+        importJob?.cancel()
+        _state.update { state ->
+            val pending = state.importProgress ?: return@update state
+            if (pending.flowId != active.flowId || pending.phase != ImportFlowPhaseUi.Running) return@update state
+            state.copy(
+                importProgress =
+                    pending.copy(
+                        phase = ImportFlowPhaseUi.Cancelled,
+                        message = "已取消扫描，可重新开始",
+                        actionLabel = "重新开始",
+                    ),
+            )
+        }
+    }
+
+    /** 导入结果页的主按钮：完成则返回；其余终态按来源给出的动作重新启动同一流程。 */
+    fun performImportAction() {
+        val pending = current.importProgress ?: return
+        if (pending.phase == ImportFlowPhaseUi.Running) return
+        if (pending.phase == ImportFlowPhaseUi.Completed) {
+            dismissImportFlow()
+            return
+        }
+        if (pending.actionLabel != null) startImportFlow(pending.flowId)
+    }
+
+    /** 离开导入进度页并清理流程状态。 */
+    fun dismissImportFlow() {
+        importJob?.cancel()
+        _state.update { state ->
+            val top = state.backStack.lastOrNull()
+            val stack = if (top is AppRoute.ImportProgress) state.backStack.dropLast(1) else state.backStack
+            state.copy(backStack = stack, importProgress = null, message = null)
+        }
     }
     // endregion
 

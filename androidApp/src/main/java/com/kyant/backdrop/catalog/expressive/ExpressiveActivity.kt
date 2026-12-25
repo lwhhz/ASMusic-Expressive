@@ -3,6 +3,7 @@ package com.kyant.backdrop.catalog.expressive
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -47,6 +48,41 @@ class ExpressiveActivity :
             mediaPermissionResult = null
             callback?.invoke(granted)
         }
+
+    private var folderPickCallback: ((FolderPickResult) -> Unit)? = null
+    private val folderPicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            val callback = folderPickCallback
+            folderPickCallback = null
+            val result =
+                when {
+                    uri == null -> {
+                        FolderPickResult.Cancelled
+                    }
+
+                    SafFolderPermissionStore(contentResolver).takePersistableRead(uri) -> {
+                        FolderPickResult.Picked(uri.toString())
+                    }
+
+                    else -> {
+                        FolderPickResult.PermissionDenied
+                    }
+                }
+            callback?.invoke(result)
+        }
+
+    /** 调起系统目录选择器，并把只读持久授权结果交回调用方。 */
+    private fun pickFolderTree(onResult: (FolderPickResult) -> Unit) {
+        if (folderPickCallback != null) {
+            onResult(FolderPickResult.Failed("正在选择其他文件夹，请稍候"))
+            return
+        }
+        folderPickCallback = onResult
+        runCatching { folderPicker.launch((null as Uri?)) }.onFailure {
+            folderPickCallback = null
+            onResult(FolderPickResult.Failed("无法打开系统文件夹选择器"))
+        }
+    }
 
     override fun requestMediaPermission(
         permission: String,
@@ -106,7 +142,13 @@ class ExpressiveActivity :
         }
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        val adapter = LegacyMusicAdapter(MusicServices.bridge, applicationContext, uiScope)
+        val adapter =
+            LegacyMusicAdapter(
+                bridge = MusicServices.bridge,
+                context = applicationContext,
+                scope = uiScope,
+                folderPicker = ::pickFolderTree,
+            )
         systemMotionReduced = readSystemReduceMotion()
         setContent {
             ExpressiveApp(

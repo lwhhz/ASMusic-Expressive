@@ -4,9 +4,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import com.asmusic.expressive.ui.port.ImportFlowIds
 import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.registry.BadgeSpec
 import com.asmusic.expressive.ui.registry.BadgeTone
@@ -18,6 +20,7 @@ import com.asmusic.expressive.ui.registry.TrackActionSpec
 import com.asmusic.expressive.ui.screens.AccountsScreen
 import com.asmusic.expressive.ui.screens.AlbumDetailScreen
 import com.asmusic.expressive.ui.screens.ArtistDetailScreen
+import com.asmusic.expressive.ui.screens.ImportProgressScreen
 import com.asmusic.expressive.ui.screens.LikedDetailScreen
 import com.asmusic.expressive.ui.screens.LocalPlaylistDetailScreen
 import com.asmusic.expressive.ui.screens.PlaylistDetailScreen
@@ -67,6 +70,9 @@ private fun ExpressiveRegistries.registerDefaultDestinations() {
     destinations.register<AppRoute.Stats> { _, controller, state -> StatsScreen(controller, state) }
     destinations.register<AppRoute.SelfCheck> { _, controller, state -> SelfCheckScreen(controller, state) }
     destinations.register<AppRoute.Scripts> { _, controller, _ -> ScriptsScreen(controller) }
+    destinations.register<AppRoute.ImportProgress> { route, controller, state ->
+        ImportProgressScreen(route, controller, state)
+    }
 }
 
 /** 歌单卡片打开规则：本地歌单进入本地歌单详情，其余歌单进入通用歌单详情；共享列表页不判断类型。 */
@@ -185,7 +191,7 @@ private fun ExpressiveRegistries.registerDefaultBadges() {
     }
 }
 
-/** 默认歌单创建入口：目前只有手动新建；文件夹、导入等入口后续以贡献者形式追加。 */
+/** 默认歌单创建入口：手动新建与从文件夹创建；后续导入方式继续以贡献者形式追加。 */
 private fun ExpressiveRegistries.registerDefaultPlaylistCreation(controller: AppController) {
     playlistCreation.register {
         listOf(
@@ -194,6 +200,14 @@ private fun ExpressiveRegistries.registerDefaultPlaylistCreation(controller: App
                 label = "新建歌单",
                 description = "创建一个空白歌单，之后可以把任意歌曲添加进来",
                 priority = 10,
+            ),
+            PlaylistCreationEntry(
+                id = "folder",
+                label = "从文件夹创建本地歌单",
+                description = "选择设备里的文件夹，递归扫描其中的音频并生成本地歌单",
+                icon = Icons.Rounded.FolderOpen,
+                priority = 9,
+                contentDescription = "从文件夹创建本地歌单",
             ),
         )
     }
@@ -206,6 +220,9 @@ private fun ExpressiveRegistries.registerDefaultPlaylistCreation(controller: App
                 onConfirm = controller::createLocalPlaylist,
             ),
         )
+    }
+    playlistCreation.registerHandler("folder") {
+        controller.startImportFlow(ImportFlowIds.FOLDER_PLAYLIST)
     }
 }
 

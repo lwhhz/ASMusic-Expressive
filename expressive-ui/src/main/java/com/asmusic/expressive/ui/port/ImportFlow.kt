@@ -1,0 +1,77 @@
+package com.asmusic.expressive.ui.port
+
+import androidx.compose.runtime.Immutable
+
+/** 导入流程里的单个步骤状态；步骤的文案与顺序由导入来源通过 [ImportFlowUpdate] 描述。 */
+enum class ImportStepStateUi {
+    Pending,
+    Active,
+    Done,
+    Skipped,
+    Failed,
+}
+
+/** 通用导入进度页渲染的步骤描述，页面不判断具体导入来源。 */
+@Immutable
+data class ImportStepUi(
+    val id: String,
+    val label: String,
+    val state: ImportStepStateUi = ImportStepStateUi.Pending,
+    val detail: String = "",
+)
+
+/** 导入流程向界面推送的一次进度更新；[title]、[steps] 与文案全部由来源贡献者给出。 */
+@Immutable
+data class ImportFlowUpdate(
+    val title: String,
+    val steps: List<ImportStepUi> = emptyList(),
+    val done: Int = 0,
+    val total: Int = 0,
+    val detail: String = "",
+)
+
+/** 导入流程的终态；界面只按阶段渲染结果说明与恢复动作。 */
+enum class ImportFlowPhaseUi {
+    Running,
+    Completed,
+    Empty,
+    PermissionRequired,
+    Failed,
+    Cancelled,
+}
+
+/** 导入结束后的通用结果描述：说明文案、可执行的恢复 / 完成动作和可选的新歌单 id。 */
+@Immutable
+data class ImportFlowResult(
+    val phase: ImportFlowPhaseUi,
+    val message: String,
+    val actionLabel: String? = null,
+    val playlistId: String? = null,
+)
+
+/** 导入流程标识：注册表贡献者与宿主处理器共同使用，界面不解析这些值。 */
+object ImportFlowIds {
+    const val FOLDER_PLAYLIST: String = "folder-playlist"
+}
+
+/**
+ * 通用导入流程端口：宿主按 [flowId] 执行目录选择、扫描、导入等流程，
+ * 通过 [onUpdate] 汇报步骤与数量，并在完成 / 空结果 / 权限失败 / 失败 / 取消时返回结果。
+ */
+fun interface ImportFlowPort {
+    suspend fun runImportFlow(
+        flowId: String,
+        onUpdate: (ImportFlowUpdate) -> Unit,
+    ): ImportFlowResult
+
+    companion object {
+        val Unsupported: ImportFlowPort =
+            ImportFlowPort { _, _ ->
+                ImportFlowResult(
+                    phase = ImportFlowPhaseUi.Failed,
+                    message = "当前版本不支持此导入方式",
+                    actionLabel = null,
+                )
+            }
+    }
+}

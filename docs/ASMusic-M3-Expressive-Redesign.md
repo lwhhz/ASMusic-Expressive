@@ -713,3 +713,25 @@ classic 已废弃，不再作为性能或体验对照基线。
 ### 25.4 自查评审与下一批
 - 纯逻辑不依赖 Android，放在 expressive-ui 供宿主适配层后续复用；不包含来源枚举分支。
 - 局限：目前只有纯逻辑与元数据键，尚未接入 SAF 树读取、标签读取与界面；`FolderTreeReader` 的 SAF 实现、`takePersistableUriPermission` 与扫描编排在下一批。
+
+## 26. 任务 2 批次 2：宿主侧 SAF 文档树读取、标签读取与歌曲构建（2026-12-25）
+
+### 26.1 SAF 文档树读取与树归属判定
+- `folder/SafTreeUris`（expressive-ui 纯逻辑）：`treeDocumentId` / `isTreeUri` / `isDocumentUri` / `isDocumentUnderTree`；只接受 `content://<authority>/tree/<treeId>/document/<documentId>` 且 authority、treeId 与授权树一致的文档 URI，普通 `/document/...`、其它 tree、其它 authority 或 `file://` 一律拒绝，为后续 SAF 播放链路校验做准备。
+- `SafFolderTreeReader`（androidApp）：实现 `FolderTreeReader`；根目录通过 `DocumentsContract.getTreeDocumentId` 取 treeId，子目录用 `buildChildDocumentsUriUsingTree` 查询；投影 `document_id` / `_display_name` / `mime_type` / `_size` / `last_modified`，生成 `buildDocumentUriUsingTree` 文档 URI 并按目录 MIME 识别目录。缺 id 的行跳过，空大小/时间归零。
+
+### 26.2 标签读取与歌曲构建
+- `FolderTrackMapper`：扫描条目 + 可选标签 → `Song`，身份固定 `platform = Local`、`sourceId = 文档 URI`、`id = syntheticSongId(Local, documentUri)`；标签优先，空白/缺失回退文件名推断，歌手缺失为“未知艺人”，曲目号回退顺序为标签 → 文件名 → 1，`genre` 为空、时长/码率缺省归零；`parseTrackNumber` 支持 `3/12`、`03` 等标签写法。
+- `FolderTagReader` / `AndroidFolderTagReader`：通过 `MediaMetadataRetriever.setDataSource(context, uri)` 读取标题、歌手（缺失回退专辑艺人）、专辑、时长、码率（kbps）与曲目号；失败或异常返回 null，并在 finally 释放 retriever。
+- `FolderPlaylistScanner`：在 `Dispatchers.IO` 串起「扫描文件 → 读取标签 → 生成歌曲」；以 `FolderScanStage`（`SCANNING_FILES` / `READING_TAGS`）与 `FolderScanProgress(stage, done, total)` 回调汇报阶段与数量；单文件标签失败计入 `tagFailures` 并继续，取消在下一个文件前生效，空目录不进入标签阶段。
+
+### 26.3 测试与验证
+- `SafTreeUrisTest` 2 项（expressive-ui）：同树文档通过；跨 tree、跨 authority、普通 document URI、`file://` 与畸形 URI 拒绝。
+- `FolderTrackMapperTest` 3 项：标签优先并保留本地身份；标签缺失/空白回退文件名；曲目号解析。
+- `FolderPlaylistScannerTest` 2 项：递归 + 过滤 + 标签 + 进度顺序 + 标签失败继续；空目录跳过标签阶段。
+- 验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary` 通过；`:expressive-ui:testDebugUnitTest` **115 项**（批次 1 后 113 → +2）；`:androidApp:testDebugUnitTest` **226 项**（批次 1 后 221 → +5）。`:androidApp:ktlintCheck` 主源码集通过，测试源码集仅剩存量 `LocalPlaylistRepositoryTest` 违规（未改动）。
+- 仅单测，未构建 APK / 真机验证；`SafFolderTreeReader` 与 `AndroidFolderTagReader` 依赖 Android API，尚未在 JVM 单测中直接覆盖。
+
+### 26.4 自查评审与下一批
+- 局限：尚未实现持久授权（`takePersistableUriPermission`）、端口 / 仓库创建文件夹歌单、界面入口与 SAF 播放链路；`SafTreeUris` 已为播放校验准备。
+- 下一批：文件夹歌单持久化与重扫合并——`LocalPlaylistRepository` / `MusicBridge` / `LibraryPort` 支持创建来源为文件夹的歌单、整体替换歌曲与更新扫描元数据，并补纯逻辑重扫合并（保留仍在文件与用户顺序、新文件追加末尾、消失移除）。

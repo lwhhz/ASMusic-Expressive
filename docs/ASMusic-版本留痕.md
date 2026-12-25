@@ -78,3 +78,7 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 
 - 2026-12-25：任务 2 批次 1 完成——新增 `FolderPlaylistMeta` 元数据键约定（`folderTreeUri` / 扫描时间与统计 / 状态）与 `folder/` 递归扫描纯逻辑（`FolderDocument`、`FolderTreeReader`、`FolderAudioTypes`、`TrackFileNameParser`、`FolderAudioScanner`、`NaturalOrder`），并补 `FolderAudioScannerTest`（5 项）与 `FolderPlaylistMetaTest`（1 项）。验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（113 项）、`:androidApp:testDebugUnitTest`（221 项）全通过，详见 Redesign 文档第 25 节。尚未接入 SAF 与界面。
 - 推进约定不变：每批完成代码 → ktlint / 边界校验 / expressive-ui 单测 / androidApp 单测 → 汇报 → `git commit` → 带代理 `git push`，等用户说“继续”再进入下一批。
+
+## 10. 任务 2 批次 2 留痕
+
+- 2026-12-25：任务 2 批次 2 完成——新增 `SafTreeUris`（SAF 树归属纯字符串校验）与 `SafTreeUrisTest`（2 项）；宿主侧新增 `SafFolderTreeReader`（SAF `DocumentsContract` 查询子项）、`FolderTrackMapper` / `FolderTagReader` / `AndroidFolderTagReader`（`MediaMetadataRetriever` 标签读取与文件名回退、`platform = Local` + 文档 URI 身份）、`FolderPlaylistScanner`（扫描 → 标签 → 歌曲，带阶段/数量进度回调），并补 `FolderTrackMapperTest`（3 项）与 `FolderPlaylistScannerTest`（2 项）。验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（115 项）、`:androidApp:testDebugUnitTest`（226 项）全通过，详见 Redesign 文档第 26 节。尚未接入持久授权、端口/仓库、界面与 SAF 播放。

@@ -5,6 +5,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -424,6 +426,33 @@ class ExpressiveAppRobolectricTest {
         val header = rule.onNodeWithText("歌曲 · 6").fetchSemanticsNode().boundsInRoot
         assertTrue("expected hero left of tracks, hero=$hero header=$header", hero.right < header.left)
         rule.onNodeWithText("播放全部").assertIsDisplayed()
+    }
+
+    @Test
+    fun recentSearchChipsUseRemovableStandardChips() {
+        val seed = FakeMusicState()
+        mount(fakePorts(seed))
+        waitForText("每日精选")
+        rule.onAllNodesWithContentDescription("搜索").onFirst().performClick()
+        waitForText("最近搜索")
+        waitForText("夜航")
+        waitForText("合成器")
+        waitForText("雨天")
+
+        val removeChip = rule.onNodeWithContentDescription("移除 雨天")
+        removeChip.assertIsDisplayed()
+        // 知识库 chips 规范：尾部删除入口有独立 48dp 触控目标。
+        removeChip.assertTouchWidthIsEqualTo(48.dp)
+        removeChip.assertTouchHeightIsEqualTo(48.dp)
+        removeChip.performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("夜航", "合成器"), seed.preferences.value.searchHistory)
+
+        // 整个标签仍可直接发起搜索并刷新最近搜索顺序。
+        // 标签中心落在尾部 48dp 删除热区内，因此触发标签自身语义点击。
+        rule.onNodeWithText("夜航").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("林间电台 · 夜航")
+        assertEquals(listOf("夜航", "合成器"), seed.preferences.value.searchHistory)
     }
 
     @Test

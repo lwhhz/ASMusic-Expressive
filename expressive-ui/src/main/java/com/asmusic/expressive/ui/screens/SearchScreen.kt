@@ -4,6 +4,7 @@ package com.asmusic.expressive.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -28,6 +30,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -201,32 +205,43 @@ fun SearchScreen(controller: AppController) {
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 history.forEach { term ->
-                                    ShapedPanel(
+                                    // 标准 InputChip：8dp 圆角矩形、32dp 高、18dp 尾部图标，
+                                    // 与知识库 chips 规范一致，不再使用 MaterialShapes 异形。
+                                    InputChip(
+                                        selected = false,
                                         onClick = { submit(term) },
-                                        shape = ExpressiveShapes.chip(term).toExpressiveShape(),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        contentColor = MaterialTheme.colorScheme.onSurface,
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(term, style = MaterialTheme.typography.labelLarge)
-                                            Spacer(Modifier.width(4.dp))
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "移除 $term",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        label = {
+                                            Text(
+                                                text = term,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        modifier = Modifier.widthIn(min = 88.dp),
+                                        trailingIcon = {
+                                            Box(
                                                 modifier =
                                                     Modifier
                                                         .clickable {
                                                             runCatching { catalog.removeSearchHistory(term) }
                                                             history = catalog.searchHistory()
-                                                        }.padding(6.dp)
-                                                        .size(16.dp),
-                                            )
-                                        }
-                                    }
+                                                        }.size(InputChipDefaults.Height),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "移除 $term",
+                                                    modifier = Modifier.size(InputChipDefaults.IconSize),
+                                                )
+                                            }
+                                        },
+                                        border =
+                                            InputChipDefaults.inputChipBorder(
+                                                enabled = true,
+                                                selected = false,
+                                                borderColor = MaterialTheme.colorScheme.outline,
+                                            ),
+                                    )
                                 }
                             }
                         }

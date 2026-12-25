@@ -9,6 +9,7 @@ import com.asmusic.expressive.ui.port.LyricWordUi
 import com.asmusic.expressive.ui.port.PlayModeUi
 import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.port.PlaylistUi
+import com.asmusic.expressive.ui.port.TrackSourceUi
 import com.asmusic.expressive.ui.port.TrackUi
 import com.asmusic.expressive.ui.registry.PlaylistOriginIds
 import com.kyant.backdrop.catalog.appstore.music.AlbumBrief
@@ -21,6 +22,7 @@ import com.kyant.backdrop.catalog.appstore.music.PlayMode
 import com.kyant.backdrop.catalog.appstore.music.Playlist
 import com.kyant.backdrop.catalog.appstore.music.PlaylistKind
 import com.kyant.backdrop.catalog.appstore.music.Song
+import com.kyant.backdrop.catalog.appstore.music.displayTags
 import com.kyant.backdrop.catalog.appstore.music.platformKey
 import com.kyant.backdrop.catalog.appstore.music.syntheticSongId
 
@@ -29,11 +31,24 @@ import com.kyant.backdrop.catalog.appstore.music.syntheticSongId
  * stable keys, download/local flags, queue indexing and partial failures can be unit tested
  * on the JVM without constructing the Android bridge or a Context.
  */
+private fun MusicPlatform.isThirdPartySource(): Boolean = this != MusicPlatform.Netease && this != MusicPlatform.Local
+
+private fun MusicPlatform.sourceLabels(): List<String> = if (isThirdPartySource()) listOf(label) else emptyList()
+
 internal fun Song.toExpressiveTrack(
     downloadedKeys: Set<String> = emptySet(),
     downloadedOverride: Boolean = false,
 ): TrackUi {
     val key = platformKey
+    // 平台详情字段只在网易云回退到数字 ID；QQ / 酷狗必须使用平台字符串 ID。
+    val resolvedAlbumSourceId =
+        albumSourceId.ifBlank {
+            if (platform == MusicPlatform.Netease) albumId.takeIf { it > 0L }?.toString().orEmpty() else ""
+        }
+    val resolvedArtistSourceId =
+        artistSourceId.ifBlank {
+            if (platform == MusicPlatform.Netease) artistId.takeIf { it > 0L }?.toString().orEmpty() else ""
+        }
     return TrackUi(
         key = key,
         title = name,
@@ -47,15 +62,30 @@ internal fun Song.toExpressiveTrack(
         artistId = artistId,
         isLocal = platform == MusicPlatform.Local,
         downloaded = downloaded || downloadedOverride || downloadedKeys.contains(key),
+        sourceLabel = if (platform.isThirdPartySource()) platform.label else "",
+        sources =
+            displayTags
+                .filter { it.isThirdPartySource() }
+                .distinctBy { it.id }
+                .map { TrackSourceUi(platformId = it.id, label = it.label) },
+        albumSourceId = resolvedAlbumSourceId,
+        artistSourceId = resolvedArtistSourceId,
+        platformExtra = platformExtra,
     )
 }
 
-/** Rebuilds a legacy song from a UI track; same-platform IDs round-trip to the same key. */
+/** Rebuilds a legacy song from a UI track; same-platform IDs and platform metadata round-trip. */
 internal fun TrackUi.toLegacySong(): Song? {
     val platform = MusicPlatform.fromId(platformId) ?: return null
     val prefix = platform.id + ":"
     val sourceId = key.removePrefix(prefix).takeIf { key.startsWith(prefix) && it.isNotBlank() } ?: key
     val id = sourceId.toLongOrNull() ?: syntheticSongId(platform, sourceId)
+    val sourcePlatforms =
+        sources
+            .mapNotNull { MusicPlatform.fromId(it.platformId) }
+            .distinct()
+            .filter { it.isThirdPartySource() }
+    val tags = if (sourcePlatforms.isEmpty()) emptyList() else (listOf(platform) + sourcePlatforms).distinct()
     return Song(
         id = id,
         name = title,
@@ -66,8 +96,12 @@ internal fun TrackUi.toLegacySong(): Song? {
         coverUrl = coverUrl,
         platform = platform,
         sourceId = sourceId,
-        artistId = artistId,
+        tags = tags,
         downloaded = downloaded,
+        platformExtra = platformExtra,
+        albumSourceId = albumSourceId.takeIf { platform != MusicPlatform.Netease }.orEmpty(),
+        artistSourceId = artistSourceId.takeIf { platform != MusicPlatform.Netease }.orEmpty(),
+        artistId = artistId,
     )
 }
 
@@ -95,6 +129,7 @@ internal fun Playlist.toExpressivePlaylist(kindOverride: PlaylistKindUi? = null)
         platformId = MusicPlatform.Netease.id,
         sourceId = id.toString(),
         originId = PlaylistOriginIds.ONLINE,
+        platformLabel = MusicPlatform.Netease.label,
     )
 
 internal const val DAILY_PLAYLIST_ID: Long = -1001L
@@ -112,6 +147,7 @@ internal fun List<Song>.toDailyPlaylist(): PlaylistUi? {
         stableKey = "daily:wy",
         platformId = MusicPlatform.Netease.id,
         sourceId = "daily",
+        platformLabel = MusicPlatform.Netease.label,
     )
 }
 
@@ -127,6 +163,7 @@ internal fun List<Song>.toHeartPlaylist(): PlaylistUi? {
         stableKey = "heart:wy",
         platformId = MusicPlatform.Netease.id,
         sourceId = "heart",
+        platformLabel = MusicPlatform.Netease.label,
     )
 }
 
@@ -149,6 +186,7 @@ internal fun LocalPlaylist.toExpressivePlaylist(): PlaylistUi {
         originId = originId,
         metadata = metadata,
         capabilities = FolderPlaylistCapabilities.fromMetadata(metadata) + ImportedPlaylistCapabilities.fromMetadata(metadata),
+        platformLabel = MusicPlatform.Local.label,
     )
 }
 
@@ -163,6 +201,8 @@ internal fun AlbumBrief.toExpressivePlaylist(): PlaylistUi {
         stableKey = "album:${platform.id}:$resolvedSource",
         platformId = platform.id,
         sourceId = resolvedSource,
+        sourceLabels = platform.sourceLabels(),
+        platformLabel = platform.label,
     )
 }
 

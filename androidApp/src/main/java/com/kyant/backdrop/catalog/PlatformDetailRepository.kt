@@ -16,7 +16,7 @@ import kotlinx.coroutines.withContext
 internal fun MusicPlatform.isNodeBacked(): Boolean = this == MusicPlatform.QQMusic || this == MusicPlatform.Kugou
 
 /**
- * 平台扩展详情：专辑/歌手详情、跨平台歌词、酷狗评论。
+ * 平台扩展详情：专辑/歌手详情、跨平台歌词；评论区只服务网易云（QQ/酷狗不接评论）。
  *
  * 从 [MusicBridgeImpl] 抽出的平台查询职责。网易云歌词/评论复用桥接层带缓存的
  * [neteaseLyric]/[neteaseComments]；QQ/酷狗先过 [ensureNodeReady] 门控，
@@ -57,8 +57,6 @@ internal class PlatformDetailRepository(
                 )
             }
         },
-    private val fetchKugouComments: suspend (Song) -> List<CommentItem> =
-        { song -> PlatformExtras.kugouComments(song.platformExtra) },
 ) {
     suspend fun albumDetail(
         platform: MusicPlatform,
@@ -105,27 +103,17 @@ internal class PlatformDetailRepository(
             }
         }
 
-    /** 各平台评论：网易云走带缓存的评论接口，酷狗走 Node 扩展；QQ 评论接口上游已失效。 */
-    suspend fun commentsFor(song: Song): List<CommentItem> =
-        when (song.platform) {
-            MusicPlatform.Netease -> {
-                neteaseComments(song.sourceId.toLongOrNull() ?: song.id)
-            }
-
-            MusicPlatform.Kugou -> {
-                if (ensureNodeReady(MusicPlatform.Kugou)) {
-                    fetchKugouComments(song)
-                } else {
-                    emptyList()
-                }
-            }
-
-            MusicPlatform.QQMusic -> {
-                emptyList()
-            }
-
-            MusicPlatform.Local -> {
-                emptyList()
-            }
-        }
+    /** 各平台评论：只有网易云有评论区；QQ/酷狗不接评论，直接返回空且不发起任何请求。 */
+    suspend fun commentsFor(song: Song): List<CommentItem> = loadCommentsFor(song, neteaseComments)
 }
+
+/** 评论加载边界：仅网易云触发请求，QQ/酷狗/本地直接返回空（不调用任何网络或 Node 门控）。 */
+internal suspend fun loadCommentsFor(
+    song: Song,
+    neteaseComments: suspend (Long) -> List<CommentItem>,
+): List<CommentItem> =
+    if (song.platform == MusicPlatform.Netease) {
+        neteaseComments(song.sourceId.toLongOrNull() ?: song.id)
+    } else {
+        emptyList()
+    }

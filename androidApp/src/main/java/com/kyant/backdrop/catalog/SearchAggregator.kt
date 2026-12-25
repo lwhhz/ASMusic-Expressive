@@ -164,6 +164,7 @@ internal class SearchAggregator(
         // v10：结果开始带平台专辑/艺人分组（T18f），换 key 强制重取。
         // v11：QQ 搜索切到 musicu.fcg（platformExtra 改为 media_mid，取流要用），换 key 强制重取。
         // v12：酷狗接入真实专辑/艺人搜索分组，聚合改为合并所有平台的上游分组，换 key 强制重取。
+        // v13：多平台来源 badge 与播放页详情跳转需要完整的 albumSourceId/artistSourceId/platformExtra，换 key 强制重取。
         val cacheKey = CACHE_KEY_PREFIX + targets.joinToString("+") { it.id } + ":" + q.lowercase()
         readCache(cacheKey)?.let { cached ->
             val value = searchFromJson(cached)
@@ -251,7 +252,7 @@ internal class SearchAggregator(
         }
 
     companion object {
-        private const val CACHE_KEY_PREFIX = "search12:"
+        private const val CACHE_KEY_PREFIX = "search13:"
         private const val NODE_TIMEOUT_MS = 15_000L
         private const val FAST_TIMEOUT_MS = 3_500L
         private const val QQ_ERROR = "QQ 音乐搜索失败，请检查网络或本地服务"

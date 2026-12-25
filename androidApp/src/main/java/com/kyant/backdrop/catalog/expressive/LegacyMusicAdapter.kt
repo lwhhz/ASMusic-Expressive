@@ -873,6 +873,8 @@ class LegacyMusicAdapter(
                             stableKey = "album:${platform.id}:${ref.sourceId}",
                             platformId = platform.id,
                             sourceId = ref.sourceId,
+                            sourceLabels = if (platform == MusicPlatform.Netease) emptyList() else listOf(platform.label),
+                            platformLabel = platform.label,
                         )
                     }
                 }

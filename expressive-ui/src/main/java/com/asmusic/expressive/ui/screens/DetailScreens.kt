@@ -87,11 +87,13 @@ fun AlbumDetailScreen(
     controller: AppController,
     state: AppUiState,
 ) {
+    val registries = LocalExpressiveRegistries.current
     val load =
         rememberLoad("album", route.album.stableKey, state.refreshToken) {
             controller.ports.catalog.albumDetail(route.album)
         }
-    DetailBody(topTitle = "专辑", load = load, controller = controller, state = state)
+    val badges = remember(route.album) { registries.badges.badgesFor(route.album.toBadgeSubject()) }
+    DetailBody(topTitle = "专辑", load = load, controller = controller, state = state, badges = badges)
 }
 
 @Composable
@@ -521,11 +523,13 @@ private fun LazyListScope.detailSupplementalItems(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                val registries = LocalExpressiveRegistries.current
                 row.forEach { album ->
                     PlaylistCard(
                         playlist = album,
                         modifier = Modifier.weight(1f),
                         onClick = { controller.push(AppRoute.AlbumDetail(album)) },
+                        badges = registries.badges.badgesFor(album.toBadgeSubject()),
                     )
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))

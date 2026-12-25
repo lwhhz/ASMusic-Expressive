@@ -2,7 +2,10 @@ package com.asmusic.expressive.ui
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -11,12 +14,18 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.ui.unit.dp
 import com.asmusic.expressive.ui.port.ImportFlowArguments
 import com.asmusic.expressive.ui.port.ImportFlowIds
 import com.asmusic.expressive.ui.port.PlaylistKindUi
+import com.asmusic.expressive.ui.registry.BADGE_ATTR_SUBJECT_KIND
+import com.asmusic.expressive.ui.registry.BADGE_SUBJECT_TRACK
 import com.asmusic.expressive.ui.registry.BadgeSpec
 import com.asmusic.expressive.ui.registry.BadgeTone
 import com.asmusic.expressive.ui.registry.ExpressiveRegistries
+import com.asmusic.expressive.ui.registry.PlayerActionSpec
 import com.asmusic.expressive.ui.registry.PlaylistActionSpec
 import com.asmusic.expressive.ui.registry.PlaylistCapabilityIds
 import com.asmusic.expressive.ui.registry.PlaylistCreationEntry
@@ -53,6 +62,7 @@ internal fun buildExpressiveRegistries(controller: AppController): ExpressiveReg
         registerDefaultPlaylistCreation(controller)
         registerDefaultPlaylistActions(controller)
         registerDefaultTrackActions(controller)
+        registerDefaultPlayerActions(controller)
     }
 
 private fun ExpressiveRegistries.registerDefaultDestinations() {
@@ -152,8 +162,102 @@ private fun ExpressiveRegistries.registerDefaultTrackActions(controller: AppCont
     }
 }
 
+/** 播放页工具栏默认动作：评论（按歌曲评论区能力显隐）、歌词、下载、分享歌词海报。 */
+private fun ExpressiveRegistries.registerDefaultPlayerActions(controller: AppController) {
+    playerActions.register { context ->
+        val track = context.track
+        buildList {
+            add(
+                PlayerActionSpec(
+                    id = "comments",
+                    icon = Icons.Rounded.ChatBubble,
+                    label = "评论",
+                    priority = 40,
+                    isVisible = track.supportsComments,
+                    onClick = context.onOpenComments,
+                    contentDescription = "查看评论",
+                    iconOffsetY = 1.5.dp,
+                ),
+            )
+            add(
+                PlayerActionSpec(
+                    id = "lyrics",
+                    icon = Icons.Rounded.Subtitles,
+                    label = "歌词",
+                    priority = 30,
+                    onClick = context.onOpenLyrics,
+                    contentDescription =
+                        if (context.hasLyrics) "查看完整歌词" else context.lyricsMessage ?: "歌词",
+                    tintAlpha = if (context.hasLyrics) 1f else 0.58f,
+                ),
+            )
+            add(
+                PlayerActionSpec(
+                    id = "download",
+                    icon = if (context.downloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                    label = "下载",
+                    priority = 20,
+                    onClick = {
+                        if (context.downloaded) {
+                            controller.showMessage("已下载，可在音乐库的下载页管理")
+                        } else {
+                            controller.requestDownload(listOf(track))
+                        }
+                    },
+                    contentDescription = "下载歌曲",
+                ),
+            )
+            add(
+                PlayerActionSpec(
+                    id = "share-lyrics-poster",
+                    icon = Icons.Rounded.Share,
+                    label = "分享歌词海报",
+                    priority = 10,
+                    onClick = {
+                        controller.ports.lyrics.sharePoster(
+                            track,
+                            context.currentLyricText(),
+                            context.currentLyricTranslation(),
+                        )
+                        controller.showMessage("正在准备歌词分享图")
+                    },
+                    contentDescription = "分享歌词海报",
+                ),
+            )
+        }
+    }
+}
+
 /** 默认来源 / 本地标签：歌单卡片与详情只读 [BadgeSubject]；链接导入歌单只保留「本地」标签。 */
 private fun ExpressiveRegistries.registerDefaultBadges() {
+    // 第三方平台来源：由映射层在 BadgeSubject.sourceLabels 里给出展示名（网易云 / 本地为空）；
+    // 合并歌曲只输出一个胶囊，组件不识别平台枚举。
+    badges.register { subject ->
+        val labels =
+            subject.sourceLabels
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+        if (labels.isEmpty()) {
+            emptyList()
+        } else {
+            val isTrack = subject.attributes[BADGE_ATTR_SUBJECT_KIND] == BADGE_SUBJECT_TRACK
+            listOf(
+                BadgeSpec(
+                    id = "platform-source",
+                    text = labels.joinToString(" · "),
+                    tone = BadgeTone.Source,
+                    contentDescription =
+                        if (isTrack) {
+                            "非网易云歌曲，来源：${labels.joinToString("、")}"
+                        } else {
+                            "来源：${labels.joinToString("、")}"
+                        },
+                    priority = 8,
+                ),
+            )
+        }
+    }
     badges.register { subject ->
         buildList {
             if (subject.isLocal) {

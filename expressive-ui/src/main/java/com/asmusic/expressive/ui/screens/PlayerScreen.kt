@@ -135,6 +135,8 @@ import com.asmusic.expressive.ui.port.LyricsUi
 import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.port.TrackUi
+import com.asmusic.expressive.ui.registry.LocalExpressiveRegistries
+import com.asmusic.expressive.ui.registry.PlayerActionContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -256,18 +258,23 @@ private fun PlayerScreenContent(
 
     val overlayBlocksPlayerBack = lyricsOpen || state.queueExpanded || commentsOpen || shapePickerOpen
     val platformId = track.platformId.ifBlank { "wy" }
+    // 优先平台字符串 ID；旧数据缺字段时回退数字 ID；仍无有效 ID 时控件保持不可点击。
     val artistSourceId =
-        track.artistId
-            .takeIf { it > 0L }
-            ?.toString()
-            .orEmpty()
+        track.artistSourceId.ifBlank {
+            track.artistId
+                .takeIf { it > 0L }
+                ?.toString()
+                .orEmpty()
+        }
     val albumSourceId =
-        track.albumId
-            .takeIf { it > 0L }
-            ?.toString()
-            .orEmpty()
+        track.albumSourceId.ifBlank {
+            track.albumId
+                .takeIf { it > 0L }
+                ?.toString()
+                .orEmpty()
+        }
     val onOpenArtist: (() -> Unit)? =
-        if (track.artist.isNotBlank() && !track.isLocal) {
+        if (track.artist.isNotBlank() && !track.isLocal && artistSourceId.isNotBlank()) {
             {
                 if (!dockSidePanel) controller.closePlayer()
                 controller.push(
@@ -288,7 +295,7 @@ private fun PlayerScreenContent(
             null
         }
     val onOpenAlbum: (() -> Unit)? =
-        if (track.album.isNotBlank() && !track.isLocal) {
+        if (track.album.isNotBlank() && !track.isLocal && albumSourceId.isNotBlank()) {
             {
                 if (!dockSidePanel) controller.closePlayer()
                 controller.push(
@@ -302,6 +309,8 @@ private fun PlayerScreenContent(
                             stableKey = "album:$platformId:${albumSourceId.ifBlank { track.album }}",
                             platformId = platformId,
                             sourceId = albumSourceId,
+                            sourceLabels = listOf(track.sourceLabel).filter { it.isNotBlank() },
+                            platformLabel = track.platformLabel,
                         ),
                     ),
                 )
@@ -438,8 +447,26 @@ private fun PlayerScreenContent(
             controller.toggleLike()
         }
     }
-    val openComments = { commentsOpen = true }
+    val openComments = { if (track.supportsComments) commentsOpen = true }
     val openLyrics = { lyricsOpen = true }
+    val lyricsValue = (lyricsLoad as? LoadState.Success)?.value
+    val playerActions =
+        LocalExpressiveRegistries.current.playerActions.visibleActionsFor(
+            PlayerActionContext(
+                track = track,
+                downloaded = player.downloadedKeys.contains(track.key) || track.downloaded,
+                hasLyrics = lyricsValue?.lines?.isNotEmpty() == true,
+                lyricsMessage = lyricsValue?.message,
+                currentLyricText = {
+                    currentLyricLine(lyricsLoad, state.progress.positionMs.coerceAtLeast(0L))?.text
+                },
+                currentLyricTranslation = {
+                    currentLyricLine(lyricsLoad, state.progress.positionMs.coerceAtLeast(0L))?.translation
+                },
+                onOpenComments = openComments,
+                onOpenLyrics = openLyrics,
+            ),
+        )
 
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -536,10 +563,8 @@ private fun PlayerScreenContent(
                             PlayerBottomDock(
                                 controller = controller,
                                 state = state,
-                                track = track,
                                 lyricsLoad = lyricsLoad,
-                                onOpenComments = openComments,
-                                onOpenLyrics = openLyrics,
+                                actions = playerActions,
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                             )
                         }
@@ -622,10 +647,8 @@ private fun PlayerScreenContent(
                         PlayerBottomDock(
                             controller = controller,
                             state = state,
-                            track = track,
                             lyricsLoad = lyricsLoad,
-                            onOpenComments = openComments,
-                            onOpenLyrics = openLyrics,
+                            actions = playerActions,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                         )
                         Spacer(Modifier.height(4.dp))
@@ -635,7 +658,7 @@ private fun PlayerScreenContent(
             if (state.queueExpanded) {
                 QueueBottomSheet(controller = controller, state = state)
             }
-            if (commentsOpen) {
+            if (commentsOpen && track.supportsComments) {
                 CommentsSheet(
                     track = track,
                     comments = controller.ports.comments,

@@ -2,6 +2,7 @@ package com.kyant.backdrop.catalog.expressive
 
 import com.asmusic.expressive.ui.port.PlayModeUi
 import com.asmusic.expressive.ui.port.PlaylistKindUi
+import com.asmusic.expressive.ui.port.TrackSourceUi
 import com.kyant.backdrop.catalog.appstore.music.AlbumBrief
 import com.kyant.backdrop.catalog.appstore.music.ArtistBrief
 import com.kyant.backdrop.catalog.appstore.music.LocalPlaylist
@@ -58,6 +59,101 @@ class LegacyMusicMappingTest {
         val localTrack = local.toExpressiveTrack()
         assertTrue(localTrack.isLocal)
         assertFalse(plain.toExpressiveTrack().isLocal)
+    }
+
+    @Test
+    fun platformDetailMetadataAndSourcesRoundTripThroughTrackUi() {
+        val qq =
+            Song(
+                id = 0L,
+                name = "Q",
+                artist = "A",
+                album = "Al",
+                platform = MusicPlatform.QQMusic,
+                sourceId = "qqMid",
+                tags = listOf(MusicPlatform.QQMusic),
+                platformExtra = "qqSongId",
+                albumSourceId = "qqAlbumMid",
+                artistSourceId = "qqSingerMid",
+            )
+        val qqTrack = qq.toExpressiveTrack()
+        assertEquals("QQ 音乐", qqTrack.sourceLabel)
+        assertEquals(listOf(TrackSourceUi("tx", "QQ 音乐")), qqTrack.sources)
+        assertEquals("qqAlbumMid", qqTrack.albumSourceId)
+        assertEquals("qqSingerMid", qqTrack.artistSourceId)
+        assertEquals("qqSongId", qqTrack.platformExtra)
+        val qqBack = qqTrack.toLegacySong()!!
+        assertEquals("qqAlbumMid", qqBack.albumSourceId)
+        assertEquals("qqSingerMid", qqBack.artistSourceId)
+        assertEquals("qqSongId", qqBack.platformExtra)
+        assertEquals(listOf(MusicPlatform.QQMusic), qqBack.tags)
+
+        val netease =
+            Song(
+                id = 11L,
+                name = "N",
+                artist = "B",
+                albumId = 55L,
+                artistId = 66L,
+                platform = MusicPlatform.Netease,
+            )
+        val neteaseTrack = netease.toExpressiveTrack()
+        assertEquals("", neteaseTrack.sourceLabel)
+        assertTrue(neteaseTrack.sources.isEmpty())
+        assertEquals("55", neteaseTrack.albumSourceId)
+        assertEquals("66", neteaseTrack.artistSourceId)
+        val neteaseBack = neteaseTrack.toLegacySong()!!
+        assertEquals("", neteaseBack.albumSourceId)
+        assertEquals("", neteaseBack.artistSourceId)
+        assertTrue(neteaseBack.tags.isEmpty())
+
+        val merged =
+            Song(
+                id = 12L,
+                name = "M",
+                artist = "C",
+                platform = MusicPlatform.Netease,
+                tags = listOf(MusicPlatform.Netease, MusicPlatform.QQMusic, MusicPlatform.Kugou),
+            )
+        val mergedTrack = merged.toExpressiveTrack()
+        assertEquals("", mergedTrack.sourceLabel)
+        assertEquals(listOf("QQ 音乐", "酷狗音乐"), mergedTrack.sources.map { it.label })
+        val mergedBack = mergedTrack.toLegacySong()!!
+        assertEquals(
+            listOf(MusicPlatform.Netease, MusicPlatform.QQMusic, MusicPlatform.Kugou),
+            mergedBack.tags,
+        )
+
+        val kugouTrack =
+            Song(
+                id = 0L,
+                name = "K",
+                artist = "D",
+                platform = MusicPlatform.Kugou,
+                sourceId = "kgHash",
+                platformExtra = "mixId",
+                albumSourceId = "kgAlbum",
+                artistSourceId = "kgSinger",
+            ).toExpressiveTrack()
+        assertEquals("酷狗音乐", kugouTrack.sourceLabel)
+        assertEquals(listOf("酷狗音乐"), kugouTrack.sources.map { it.label })
+        assertEquals("酷狗音乐", kugouTrack.sources.single().label)
+        assertEquals("kgAlbum", kugouTrack.albumSourceId)
+        assertEquals("kgSinger", kugouTrack.artistSourceId)
+        assertEquals("mixId", kugouTrack.platformExtra)
+
+        assertEquals(
+            listOf("QQ 音乐"),
+            AlbumBrief(id = 1L, name = "专辑", artist = "A", platform = MusicPlatform.QQMusic, sourceId = "mid")
+                .toExpressivePlaylist()
+                .sourceLabels,
+        )
+        assertEquals(
+            emptyList<String>(),
+            AlbumBrief(id = 2L, name = "专辑", artist = "A", platform = MusicPlatform.Netease, sourceId = "2")
+                .toExpressivePlaylist()
+                .sourceLabels,
+        )
     }
 
     @Test

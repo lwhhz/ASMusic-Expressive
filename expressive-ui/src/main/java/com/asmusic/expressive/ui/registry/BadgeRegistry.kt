@@ -2,6 +2,11 @@ package com.asmusic.expressive.ui.registry
 
 import androidx.compose.runtime.Immutable
 
+/** 标签上下文属性：用于让来源贡献者区分歌曲、专辑等展示场景的读屏文案。 */
+const val BADGE_ATTR_SUBJECT_KIND = "subjectKind"
+
+internal const val BADGE_SUBJECT_TRACK = "track"
+
 /**
  * 标签的语义色调。由通用 badge 组件映射到 `MaterialTheme.colorScheme` 角色，
  * 业务层只声明语义，不直接写颜色。

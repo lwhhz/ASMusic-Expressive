@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,9 +33,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FormatShapes
@@ -43,10 +41,8 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
@@ -88,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.asmusic.expressive.ui.AppController
 import com.asmusic.expressive.ui.AppUiState
+import com.asmusic.expressive.ui.components.ExpressiveBadgeRow
 import com.asmusic.expressive.ui.components.ExpressiveIconButton
 import com.asmusic.expressive.ui.components.SeekCapsule
 import com.asmusic.expressive.ui.components.ShapedIconButton
@@ -99,6 +96,11 @@ import com.asmusic.expressive.ui.design.PlayerCoverShapeOption
 import com.asmusic.expressive.ui.design.rememberMorphingSkipPair
 import com.asmusic.expressive.ui.port.LyricsUi
 import com.asmusic.expressive.ui.port.TrackUi
+import com.asmusic.expressive.ui.registry.BADGE_ATTR_SUBJECT_KIND
+import com.asmusic.expressive.ui.registry.BADGE_SUBJECT_TRACK
+import com.asmusic.expressive.ui.registry.BadgeSubject
+import com.asmusic.expressive.ui.registry.LocalExpressiveRegistries
+import com.asmusic.expressive.ui.registry.PlayerActionSpec
 import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -183,6 +185,24 @@ internal fun PlayerStage(
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val registries = LocalExpressiveRegistries.current
+    val sourceBadges =
+        remember(track.key, track.sourceLabel, registries) {
+            if (track.sourceLabel.isBlank()) {
+                emptyList()
+            } else {
+                registries.badges.badgesFor(
+                    BadgeSubject(
+                        key = track.key,
+                        platformId = track.platformId,
+                        platformLabel = track.platformLabel,
+                        // 播放页只输出当前变体来源；网易云 / 本地 sourceLabel 为空，不显示平台 tag。
+                        sourceLabels = listOf(track.sourceLabel),
+                        attributes = mapOf(BADGE_ATTR_SUBJECT_KIND to BADGE_SUBJECT_TRACK),
+                    ),
+                )
+            }
+        }
     val (previousShape, nextShape) = rememberMorphingSkipPair(track.key, reduceMotion)
     // No clip on the stage/lane: the giant buttons scale up with playback energy and morph
     // between MaterialShapes, so clipping to the lane cuts their top/bottom edges. The window
@@ -194,7 +214,7 @@ internal fun PlayerStage(
         val iconShift = shapeSize / 6f
         val iconSize = (shapeSize * 0.24f).coerceIn(32.dp, 42.dp)
         val lanePadding = visibleWidth + 16.dp
-        Box(Modifier.fillMaxWidth().height(shapeSize)) {
+        Box(Modifier.fillMaxWidth().heightIn(min = shapeSize)) {
             GiantSkipButton(
                 icon = Icons.Rounded.SkipPrevious,
                 contentDescription = "上一首",
@@ -230,7 +250,11 @@ internal fun PlayerStage(
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             )
             Column(
-                modifier = Modifier.fillMaxSize().padding(horizontal = lanePadding, vertical = 4.dp),
+                modifier =
+                    Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .padding(horizontal = lanePadding, vertical = 4.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -261,6 +285,14 @@ internal fun PlayerStage(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                         onClick = onOpenAlbum,
+                    )
+                }
+                if (sourceBadges.isNotEmpty()) {
+                    Spacer(Modifier.height(5.dp))
+                    ExpressiveBadgeRow(
+                        specs = sourceBadges,
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                     )
                 }
             }
@@ -394,10 +426,8 @@ internal fun PlaybackCapsule(
 internal fun PlayerBottomDock(
     controller: AppController,
     state: AppUiState,
-    track: TrackUi,
     lyricsLoad: LoadState<LyricsUi>,
-    onOpenComments: () -> Unit,
-    onOpenLyrics: () -> Unit,
+    actions: List<PlayerActionSpec>,
     modifier: Modifier = Modifier,
 ) {
     val player = state.player
@@ -430,72 +460,41 @@ internal fun PlayerBottomDock(
                 contentColor = sideContent,
                 iconSize = 24.dp,
             )
-            Surface(
-                modifier = Modifier.weight(1f).height(56.dp),
-                shape = RoundedCornerShape(percent = 50),
-                color = toolbarContainer,
-                contentColor = toolbarContent,
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            if (actions.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier.weight(1f).height(56.dp),
+                    shape = RoundedCornerShape(percent = 50),
+                    color = toolbarContainer,
+                    contentColor = toolbarContent,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
                 ) {
-                    ExpressiveIconButton(onClick = onOpenComments, modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        // Filled ChatBubble matches the filled Subtitles/Download/Share set. Its
-                        // tail makes the bubble's visual mass sit ~1.7dp above the 24dp grid
-                        // center, so nudge it down optically to share the row's horizontal axis.
-                        Icon(
-                            Icons.Rounded.ChatBubble,
-                            contentDescription = "查看评论",
-                            tint = toolbarContent,
-                            modifier = Modifier.offset(y = 1.5.dp),
-                        )
-                    }
-                    ExpressiveIconButton(onClick = onOpenLyrics, modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        Icon(
-                            Icons.Rounded.Subtitles,
-                            contentDescription = if (hasLyrics) "查看完整歌词" else lyricsMessage ?: "歌词",
-                            tint = if (hasLyrics) toolbarContent else toolbarContent.copy(alpha = 0.58f),
-                        )
-                    }
-                    ExpressiveIconButton(
-                        onClick = {
-                            if (player.downloadedKeys.contains(track.key) || track.downloaded) {
-                                controller.showMessage("已下载，可在音乐库的下载页管理")
-                            } else {
-                                controller.requestDownload(listOf(track))
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        actions.forEach { action ->
+                            ExpressiveIconButton(
+                                onClick = action.onClick,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                            ) {
+                                Icon(
+                                    imageVector = action.icon,
+                                    contentDescription = action.contentDescription ?: action.label,
+                                    tint = toolbarContent.copy(alpha = action.tintAlpha),
+                                    modifier =
+                                        if (action.iconOffsetY.value == 0f) {
+                                            Modifier
+                                        } else {
+                                            Modifier.offset(y = action.iconOffsetY)
+                                        },
+                                )
                             }
-                        },
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                    ) {
-                        Icon(
-                            imageVector =
-                                if (player.downloadedKeys.contains(track.key) || track.downloaded) {
-                                    Icons.Rounded.DownloadDone
-                                } else {
-                                    Icons.Rounded.Download
-                                },
-                            contentDescription = "下载歌曲",
-                            tint = toolbarContent,
-                        )
-                    }
-                    ExpressiveIconButton(
-                        onClick = {
-                            val line = currentLyricLine(lyricsLoad, playerPositionForShare(state))
-                            controller.ports.lyrics.sharePoster(track, line?.text, line?.translation)
-                            controller.showMessage("正在准备歌词分享图")
-                        },
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                    ) {
-                        Icon(
-                            Icons.Rounded.Share,
-                            contentDescription = "分享歌词海报",
-                            tint = toolbarContent,
-                        )
+                        }
                     }
                 }
+            } else {
+                Spacer(Modifier.weight(1f))
             }
             ShapedIconButton(
                 icon = Icons.Rounded.QueueMusic,
@@ -520,5 +519,3 @@ internal fun PlayerBottomDock(
         }
     }
 }
-
-private fun playerPositionForShare(state: AppUiState): Long = state.progress.positionMs.coerceAtLeast(0L)

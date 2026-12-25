@@ -1,5 +1,7 @@
 package com.asmusic.expressive.ui.registry
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Subtitles
 import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.port.TrackUi
@@ -165,5 +167,64 @@ class ExtensionRegistriesTest {
 
         assertEquals(listOf("playlists", "local", "recent", "downloads"), registry.specs().map { it.id })
         assertFalse(registry.specs().any { it.id == "missing" })
+    }
+
+    @Test
+    fun playerActionRegistrySortsDeduplicatesAndFiltersHiddenActions() {
+        val registry = PlayerActionRegistry()
+        val invoked = mutableListOf<String>()
+        registry.register { context ->
+            buildList {
+                add(
+                    PlayerActionSpec(
+                        id = "comments",
+                        icon = Icons.Rounded.Subtitles,
+                        label = "评论",
+                        priority = 40,
+                        isVisible = context.track.supportsComments,
+                        onClick = { invoked += "comments" },
+                    ),
+                )
+                add(
+                    PlayerActionSpec(
+                        id = "fake-share",
+                        icon = Icons.Rounded.Subtitles,
+                        label = "假分享",
+                        priority = 5,
+                        onClick = { invoked += "fake-share" },
+                    ),
+                )
+                add(PlayerActionSpec(id = "blank", icon = Icons.Rounded.Subtitles, label = " "))
+            }.filter { it.id != "blank" }
+        }
+        registry.register { context ->
+            listOf(
+                PlayerActionSpec(id = "comments", icon = Icons.Rounded.Subtitles, label = "旧评论", priority = 1),
+                PlayerActionSpec(
+                    id = "comments",
+                    icon = Icons.Rounded.Subtitles,
+                    label = "新评论",
+                    priority = 50,
+                    isVisible = context.track.supportsComments,
+                    onClick = { invoked += "new-comments" },
+                ),
+            )
+        }
+
+        val netease = PlayerActionContext(track = track)
+        val visible = registry.visibleActionsFor(netease)
+        assertEquals(listOf("comments", "fake-share"), visible.map { it.id })
+        assertEquals("新评论", visible.first().label)
+        visible.forEach { it.onClick() }
+        assertEquals(listOf("new-comments", "fake-share"), invoked)
+
+        val qq = PlayerActionContext(track = track.copy(platformId = "tx", platformLabel = "QQ 音乐"))
+        assertEquals(listOf("fake-share"), registry.visibleActionsFor(qq).map { it.id })
+        assertTrue(registry.actionsFor(qq).any { it.id == "comments" && !it.isVisible })
+
+        val kugou = PlayerActionContext(track = track.copy(platformId = "kg", platformLabel = "酷狗音乐"))
+        assertFalse(registry.actionsFor(kugou).first { it.id == "comments" }.isVisible)
+        val local = PlayerActionContext(track = track.copy(platformId = "local", platformLabel = "本地", isLocal = true))
+        assertTrue(registry.visibleActionsFor(local).any { it.id == "comments" })
     }
 }

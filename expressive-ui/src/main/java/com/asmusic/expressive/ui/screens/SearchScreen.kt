@@ -67,6 +67,7 @@ import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
 import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.port.SearchUiResult
+import com.asmusic.expressive.ui.registry.LocalExpressiveRegistries
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -74,6 +75,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SearchScreen(controller: AppController) {
     val catalog = controller.ports.catalog
+    val registries = LocalExpressiveRegistries.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -361,6 +363,7 @@ fun SearchScreen(controller: AppController) {
                                         playlist = album,
                                         modifier = Modifier.weight(1f),
                                         onClick = { controller.push(AppRoute.AlbumDetail(album)) },
+                                        badges = registries.badges.badgesFor(album.toBadgeSubject()),
                                     )
                                 }
                                 if (row.size == 1) Spacer(Modifier.weight(1f))

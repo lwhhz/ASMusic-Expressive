@@ -33,6 +33,8 @@ internal fun PlaylistUi.toBadgeSubject(): BadgeSubject =
     BadgeSubject(
         key = stableKey,
         platformId = platformId,
+        platformLabel = platformLabel,
+        sourceLabels = sourceLabels,
         isLocal = kind == PlaylistKindUi.Local,
         attributes = if (originId.isBlank()) emptyMap() else mapOf(BADGE_ATTR_ORIGIN_ID to originId),
     )

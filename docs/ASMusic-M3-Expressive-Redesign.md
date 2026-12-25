@@ -1053,3 +1053,45 @@ classic 已废弃，不再作为性能或体验对照基线。
 - **真机推送**：Release APK 已通过 `adb -s 3B15AV00WL600000 install -r` 覆盖安装到 PLK110 真机并保留数据；确认 `versionCode=89`、`versionName=1.4.0-pre.8-expressive`。按用户要求未进行功能走查（未验证圆点显示、取流等），等待用户自行验收反馈。
 - **发布**：提交并推送 `origin main` 与 tag `v1.4.0-pre.8-expressive`，在 GitHub 创建 pre-release 并上传 APK、源码快照与 `SHA256SUMS.txt`（远端 digest 与本地一致）。
 - **后续**：等待用户真机验收反馈；如有问题优先修复并重新构建，否则继续 4.4.4 剩余收尾 / 下一阶段任务。
+
+## 39. 任务 4 收尾：元数据贯通、来源 badge、播放动作注册表与评论边界（2026-12-25）
+
+### 39.1 计划调整与范围
+- 按用户要求修改总计划：**搜索结果的歌曲来源已由封面左下角纯色圆点表示，不再新增文字来源 tag**；搜索专辑卡、歌手页专辑卡、专辑详情、播放页来源 tag 与其他计划保持不变。任务 5 首页 2D 物理挂件仍暂不实施。
+- 本批完成 4.3.1 剩余元数据贯通与来源 badge、4.3.4 播放页 `PlayerActionRegistry` 与 QQ / 酷狗评论边界、4.4.4 播放页字符串 ID 跳转与文档收尾；按用户此前指示**不执行全平台真机回归**，真机人工验收待用户安排。
+
+### 39.2 改动摘要
+- **元数据贯通**：`expressive-ui/.../port/MusicPorts.kt` 新增 `TrackSourceUi(platformId, label)`；`TrackUi` 增加 `sourceLabel`、`sources`、`albumSourceId`、`artistSourceId`、`platformExtra` 与能力属性 `supportsComments`（`tx` / `qq` / `kg` / `kugou` 为 false，网易云与本地保持 true，集中维护不散落平台分支）；`PlaylistUi` 增加 `sourceLabels`、`platformLabel`。宿主 `LegacyMusicMapping.kt`：`Song.toExpressiveTrack()` 从 `displayTags` 过滤出非网易云 / 非本地来源，网易云空字符串 ID 回退数字 ID；`TrackUi.toLegacySong()` 回填 `tags`（含规范平台 + 第三方来源）、`platformExtra`、`albumSourceId` / `artistSourceId`（网易云规范化为空）；`Playlist` / `LocalPlaylist` / `Daily` / `Heart` / `AlbumBrief` 映射补齐平台与来源字段；`LegacyMusicAdapter` 歌手页专辑列表补齐 `sourceLabels` / `platformLabel`。
+- **搜索缓存升版**：`SearchAggregator.CACHE_KEY_PREFIX` 由 `search12:` 升至 `search13:`，强制旧缓存重取完整 `platformExtra` / `albumSourceId` / `artistSourceId` 与来源字段；`SearchAggregatorTest` 更新断言并验证缓存 JSON round-trip 保留平台字段。
+- **数据驱动来源 badge**：`ExpressiveComposition.registerDefaultBadges()` 新增 `platform-source` 贡献：读取 `BadgeSubject.sourceLabels` 去重，按 ` · ` 合并为一个 `BadgeTone.Source` 胶囊（priority 8）；歌曲上下文（`attributes["subjectKind"] == "track"`）读屏文案为 `非网易云歌曲，来源：…`，其他上下文为 `来源：…`。`PlaylistUi.toBadgeSubject()` 传入 `platformLabel/sourceLabels`；搜索专辑网格与歌手页专辑网格的 `PlaylistCard` 接 registry badges；`AlbumDetailScreen` 计算并传入 `DetailBody`，沿用 `DetailHero` 槽位渲染；`PlayerStage` 在专辑 / 歌手 chips 下方用 `ExpressiveBadgeRow` 显示当前变体 `track.sourceLabel`（网易云 / 本地为空不显示），舞台由固定 `height(shapeSize)` 改为 `heightIn(min = shapeSize)`，内容增高不裁切；歌曲列表行 `TrackRow` 维持仅封面圆点、无文字来源 tag。
+- **播放页字符串 ID 跳转**：`PlayerScreen` 专辑 / 歌手路由优先使用 `track.albumSourceId` / `track.artistSourceId`（QQ albummid / singer.mid、酷狗 AlbumID / SingerId），为空才回退 `albumId` / `artistId` 数字 ID；仍为空时控件保持不可点击；路由 `stableKey` 使用字符串 ID，专辑 `PlaylistUi` 携带当前来源标签；经由 `DestinationRegistry` 打开对应平台专辑 / 歌手页。
+- **播放页动作注册表**：新增 `expressive-ui/.../registry/PlayerActionRegistry.kt`（`PlayerActionContext`、`PlayerActionSpec(id, icon, label, priority, isVisible, onClick, contentDescription?, iconOffsetY, tintAlpha)`、`PlayerActionProvider`、`PlayerActionRegistry`：按 id 去重保留更高 priority，`visibleActionsFor` 过滤隐藏项并按 priority 降序 / id 升序排列）；`ExpressiveRegistries` 增加 `playerActions`，`ExpressiveComposition.registerDefaultPlayerActions(controller)` 注册评论（40，`isVisible = track.supportsComments`）、歌词（30）、下载（20）、分享歌词海报（10）；`PlayerBottomDock` 改为接收 `actions` 列表并按数量等权渲染，不再写死四个按钮或假定固定高度；`CommentsSheet` 增加 `track.supportsComments` 渲染与打开双重守卫。
+- **评论区数据边界**：`PlatformDetailRepository.commentsFor()` 委托顶层纯函数 `loadCommentsFor(song, neteaseComments)`，仅网易云触发回调（`sourceId` 数字优先，否则 `id`）；QQ / 酷狗 / 本地直接返回空且不调用 `ensureNodeReady`、不发起网络请求。`PlatformExtras` 删除 `kugouComments` 及 `CommentItem` 依赖，`fetchKugouComments` 构造参数移除；源码中仅保留网易云 `NeteaseApi` 的 `/comment/music`。
+
+### 39.3 自动化验证
+- 最终门禁全部通过（exit 0）：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（27 套件 / **173 项**，0 失败；pre.8 为 25 套件 / 162 项，本批 +2 套件 / +11 项）、`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest`（71 套件 / **413 项**，0 失败；pre.8 为 70 套件 / 410 项，本批 +1 套件 / +3 项）、`:androidApp:assembleDebug`。
+- 新增 / 扩展测试：
+  - `ExtensionRegistriesTest`（+1）：`PlayerActionRegistry` 按 id 高优先级去重、隐藏项过滤、priority 降序 / id 升序。
+  - `DefaultSourceBadgeAndPlayerActionsTest`（2 项）：默认来源 badge 合并多来源为单胶囊、网易云 / 本地不输出平台来源、本地歌单仅本地 badge；QQ / 酷狗隐藏评论动作，网易云 / 本地保留评论动作。
+  - `PlayerPlatformBoundaryRobolectricTest`（8 项）：QQ 播放页显示来源 tag、隐藏评论入口、保留歌词 / 下载 / 分享；网易云播放页不显示平台 tag 且评论可打开；QQ 专辑与歌手按 `tx:albumMid` / `tx:singerMid` 路由；无效 ID 时 chips 不可点击；搜索页 QQ 歌曲仅封面圆点（无文字来源 tag）、QQ 专辑卡与专辑详情显示来源 badge；320dp + 2.0x 字体播放页来源 tag 与收起按钮可见；**仅注入假 BadgeProvider 与假 PlayerActionProvider 即可在共享 PlayerStage / PlayerBottomDock 显示并触发，无需修改公共组件**。
+  - `LegacyMusicMappingTest`（+1）：QQ / 酷狗 / 网易云 / 合并歌曲与专辑的来源、平台详情 ID、`platformExtra` round-trip；`FakeMusicPorts` demo 曲目补齐 `albumSourceId` / `artistSourceId`。
+  - `CommentBoundaryTest`（2 项）：QQ / 酷狗 / 本地不调用网易云评论回调；网易云按 `sourceId`（回退 `id`）调用一次。
+- 既有非本批告警保持原样：`QqProfileSyncerTest.kt` 172–173 行 `!!`、`PlatformMedia.kt` 两处 `when (Any?)`、`PlayerControls.kt` 既有 `Icons.Rounded.QueueMusic` 弃用提示、Robolectric 测试 `createComposeRule` 弃用提示。
+
+### 39.4 评审清单与未验证项
+- **知识库评审（Android-MD3-Knowledge）**：
+  - 任务与导航：通过（代码 + Robolectric 路由断言）——专辑 / 歌手 chips 优先平台字符串 ID，无效 ID 不可点击；播放动作显隐由能力/状态驱动。
+  - 主题与令牌：通过（代码）——来源胶囊复用 `BadgeTone.Source` 与 `ExpressiveBadgeRow`，按钮复用 `ExpressiveIconButton` / `ShapedIconButton`，无新增十六进制颜色；`PlayerStage` 改为内容自适应 `heightIn(min = shapeSize)`。
+  - 主题覆盖：**未验证**——未做真机 / 截图确认浅色、深色、动态取色与封面配色下胶囊与工具栏观感；颜色均来自主题角色。
+  - 组件选型与可扩展性：通过——`PlayerActionRegistry` / `BadgeRegistry` 仅提交描述，工具栏按 `actions` 数量渲染，`FlowRow` 支持多个 badge；假 badge / 假播放动作测试通过。
+  - 适配与窗口：部分通过——Robolectric 覆盖 411dp 默认与 320dp + 2.0x 字体播放页；1.3x 字号、横屏 / 分屏 / 平板未单独运行。
+  - 无障碍：代码与语义断言通过——来源胶囊提供结果导向读屏文案（歌曲上下文说明非网易云来源），圆点与平台来源不抢控件语义，动作按钮均带 `contentDescription`；TalkBack 实机走查未执行。
+  - 状态与文案：通过（逻辑层）——QQ / 酷狗无评论入口且数据层不请求，网易云评论保持原逻辑；空来源不显示 badge；未验证真机评论分页 / 发送回归。
+  - 动效：不适用——本批未新增页面转场或列表展开动效。
+  - 测试与证据：自动化通过；真机矩阵**未验证**（用户明确跳过全平台真机回归，真机当前保留 `1.4.0-pre.8-expressive` 未覆盖安装）。
+- **未验证真机项（待用户安排）**：搜索 / 专辑 / 歌手 / 播放页来源展示；点播放页专辑 / 歌手进入 QQ / 酷狗对应页面；QQ / 酷狗播放与切歌、强杀重启、三档音质回退；评论边界（QQ / 酷狗无入口、网易云正常）；网易云与本地歌曲无回归。
+
+### 39.5 局限与后续
+- 搜索歌曲来源按约定仅用封面圆点；来源 badge 仅用于专辑卡、专辑详情与播放页当前变体，`PlayerStage` 在 `sourceLabel` 为空时不查询 badge registry（网易云 / 本地不展示平台来源）。
+- `TrackUi.sources` 只保留非网易云 / 非本地来源；合并歌曲以 QQ / 酷狗为主变体时 `toLegacySong()` 的 `tags` 仅回填规范平台 + 第三方来源，不再补回网易云来源（来源 badge 按需求不显示网易云）。
+- 任务 4 代码与文档已完成；下一步按计划进入任务 5 前需先获得用户对任务 5 的详细说明，或先完成用户要求的真机验收 / 发布。

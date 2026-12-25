@@ -150,15 +150,22 @@ class FakeMusicState {
         durationMs: Long,
         platformId: String,
         platformLabel: String,
-    ) = TrackUi(
-        key = key,
-        title = title,
-        artist = artist,
-        album = album,
-        durationMs = durationMs,
-        platformId = platformId,
-        platformLabel = platformLabel,
-    )
+    ): TrackUi {
+        val numericId = key.substringAfterLast(':').toLongOrNull() ?: 1L
+        return TrackUi(
+            key = key,
+            title = title,
+            artist = artist,
+            album = album,
+            durationMs = durationMs,
+            platformId = platformId,
+            platformLabel = platformLabel,
+            albumId = numericId,
+            artistId = numericId,
+            albumSourceId = "album-$key",
+            artistSourceId = "artist-$key",
+        )
+    }
 }
 
 /** Mutable in-memory local playlist used by the fake library port. */

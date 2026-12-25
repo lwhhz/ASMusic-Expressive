@@ -6,6 +6,19 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 
+/**
+ * 歌曲命中的非网易云来源（跨平台聚合搜索合并后的平台集合）。
+ * 只由宿主映射层根据平台元数据填写，Expressive UI 不硬编码平台名称。
+ */
+@Immutable
+data class TrackSourceUi(
+    val platformId: String,
+    val label: String,
+)
+
+/** 不提供评论能力的平台 id（与宿主 MusicPlatform 的 id 对齐）；只在端口能力属性里集中维护。 */
+private val COMMENT_UNSUPPORTED_PLATFORM_IDS = setOf("tx", "qq", "kg", "kugou")
+
 @Immutable
 data class TrackUi(
     val key: String,
@@ -22,7 +35,23 @@ data class TrackUi(
     val downloaded: Boolean = false,
     /** 本地歌曲的文件当前不可读取（授权撤销、存储移除或文件不存在）；界面显示“文件不可用”。 */
     val unavailable: Boolean = false,
+    /** 当前歌曲平台来源展示名；仅第三方（QQ 音乐 / 酷狗音乐）由映射层填写，播放页只展示当前变体来源。 */
+    val sourceLabel: String = "",
+    /** 跨平台合并命中的非网易云来源集合，用于数据驱动的来源 badge。 */
+    val sources: List<TrackSourceUi> = emptyList(),
+    /** 专辑的平台字符串 ID（QQ albummid / 酷狗 AlbumID；网易云回退数字 albumId）。 */
+    val albumSourceId: String = "",
+    /** 歌手的平台字符串 ID（QQ singer.mid / 酷狗 SingerId；网易云回退数字 artistId）。 */
+    val artistSourceId: String = "",
+    /** 平台私有附加 ID（QQ songid / 酷狗 MixSongID），用于重新还原歌曲时保留。 */
+    val platformExtra: String = "",
 ) {
+    /**
+     * 评论区能力：QQ 音乐 / 酷狗上游不提供评论，界面不显示入口且数据层不发起请求；
+     * 网易云与本地歌曲保持既有行为。动作显隐统一读取该能力，不在工具栏写平台分支。
+     */
+    val supportsComments: Boolean
+        get() = platformId.trim().lowercase() !in COMMENT_UNSUPPORTED_PLATFORM_IDS
     val durationText: String
         get() {
             val total = (durationMs / 1000).coerceAtLeast(0)
@@ -108,6 +137,10 @@ data class PlaylistUi(
     val metadata: Map<String, String> = emptyMap(),
     /** 来源能力集合（如重扫、重新授权、联网适配）；由来源映射填写，界面只据此向注册表查询动作。 */
     val capabilities: Set<String> = emptySet(),
+    /** 跨平台专辑等第三方的来源展示名；由映射层填写，网易云 / 本地为空。 */
+    val sourceLabels: List<String> = emptyList(),
+    /** 平台展示名；用于 BadgeSubject 的数据回填。 */
+    val platformLabel: String = "",
 )
 
 @Immutable

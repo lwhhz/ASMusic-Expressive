@@ -16,6 +16,7 @@ class ExpressiveRegistries {
     val playlistActions = PlaylistActionRegistry()
     val playlistOpen = PlaylistOpenRegistry()
     val trackActions = TrackActionRegistry()
+    val playerActions = PlayerActionRegistry()
     val badges = BadgeRegistry()
 }
 

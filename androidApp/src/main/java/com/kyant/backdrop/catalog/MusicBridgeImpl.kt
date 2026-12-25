@@ -494,6 +494,7 @@ class MusicBridgeImpl(
     override suspend fun localPlaylists(): List<LocalPlaylist> = localPlaylistRepo.list()
 
     override suspend fun createLocalPlaylist(name: String): LocalPlaylist? = localPlaylistRepo.create(name)
+
     override suspend fun createSourcedLocalPlaylist(
         name: String,
         originId: String,

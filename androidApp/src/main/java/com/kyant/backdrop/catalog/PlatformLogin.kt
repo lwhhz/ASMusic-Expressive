@@ -259,6 +259,12 @@ internal class NodeQrChannel(
     }
 }
 
+/** 保留 HTTP 状态码的原始响应：业务错误（如酷狗 152 登录失效）需要读非 2xx 响应体。 */
+internal data class NodeHttpResponse(
+    val code: Int,
+    val json: JSONObject?,
+)
+
 /** 只连本机 Node 服务的极简 HTTP 客户端。 */
 internal object NodeHttp {
     private const val TOKEN_HEADER = "X-ASMusic-Token"
@@ -276,28 +282,36 @@ internal object NodeHttp {
             NodeProcess.authToken?.let { header(TOKEN_HEADER, it) }
         }
 
+    suspend fun getResponse(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+    ): NodeHttpResponse? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val request =
+                    Request
+                        .Builder()
+                        .url(url)
+                        .get()
+                        .apply { headers.forEach { (name, value) -> header(name, value) } }
+                        .authorized()
+                        .build()
+                client.newCall(request).execute().use { response ->
+                    val body = response.body?.string()
+                    val json = body?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    NodeHttpResponse(response.code, json)
+                }
+            }.onFailure { Log.w("NodeHttp", "GET failed: " + it.javaClass.simpleName) }.getOrNull()
+        }
+
     suspend fun get(
         url: String,
         headers: Map<String, String> = emptyMap(),
-    ): JSONObject? =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                client
-                    .newCall(
-                        Request
-                            .Builder()
-                            .url(url)
-                            .get()
-                            .apply { headers.forEach { (name, value) -> header(name, value) } }
-                            .authorized()
-                            .build(),
-                    ).execute()
-                    .use { response ->
-                        if (!response.isSuccessful) return@use null
-                        JSONObject(response.body?.string() ?: return@use null)
-                    }
-            }.onFailure { Log.w("NodeHttp", "GET failed: " + it.javaClass.simpleName) }.getOrNull()
-        }
+    ): JSONObject? {
+        val response = getResponse(url, headers) ?: return null
+        if (response.code !in 200..299) return null
+        return response.json
+    }
 
     suspend fun getText(url: String): String? =
         withContext(Dispatchers.IO) {

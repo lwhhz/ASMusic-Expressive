@@ -141,3 +141,19 @@
 - **QQ 搜索已改走宿主 `/asmusic/search`**：`asmusic-host.js` 代理 `musicu.fcg`，从 `global.userInfo.cookie` 读取 `qqmusic_key`/`qm_keyst` 组装 `comm.qq/authst/tmeLoginType` 并附 Cookie 头；`music-api/6` 解压后真机实测冷启动直接搜索「周杰伦」`multi-search wy+tx+kg songs=46 errors=0`，强杀重启后搜索「indian summer」`songs=52 errors=0`（`/asmusic/restore` 重新同步登录态成功）；`POST /asmusic/search` 直测 `keyword=好不容易` 返回 `code=0`、3 条 `item_song`；匿名 `code=2001` 由客户端提示先登录。
 - **酷狗 dfid 与 cookie 透传**：首次酷狗就绪调 `/register/dev` 并把 24 位 dfid 持久化到偏好键 `kg_dfid_v1`（真机 `preferences_pb` 可见）；强杀重启后不再重复注册。凭据改为通过 `Authorization` 请求头传递（`token=..;userid=..;dfid=..`，无空格分号分隔），不进 URL 访问日志；真机用 `Authorization: dummy=1;dfid=<已持久化 dfid>` 调 `/song/url?hash=<免费歌>&quality=128` 返回 `status=1`，地址路径含该 dfid 小写串，确认多键头解析生效。`/search` 的 URL 日志仅含 `keywords/limit`，logcat 未出现 token/dfid。
 - **仍待 4.4.3 复核**：酷狗 `cookie_kg`（token/userid）注入后 320/无损/付费歌的 `/song/url` 返回（本次只验证了 dfid 头解析与免费歌 128k）；QQ 非 VIP 账号的 320/无损档位仍按上游实际返回实现，不伪造。
+
+## 7. 4.4.2 搜索分组与详情实施后回填（2026-12-25）
+
+- **酷狗真实搜索分组**：`GET /search?type=song|album|author&keywords=周杰伦&pagesize=N&page=1` 均可带 `Authorization: token=..;userid=..;dfid=..` 调用。
+  - `type=album`：`data.lists[]` 为小写字段 `albumid/albumname/singer/img/publish_time`，`data.pagesize=5,total=500`；实测前 5 张为 960399 魔杰座、958909 十一月的萧邦、979856 我很忙、971783 七里香、966846 叶惠美。
+  - `type=author`：`data.lists[]` 为 PascalCase `AuthorId/AuthorName/Avatar/FirstFrameImage/AlbumCount/AudioCount/FansNum`（如 AuthorId=3520 周杰伦）；封面/头像模板的 `{size}` 替换 240/400 后升 https，否则被 App 明文 HTTP 策略拦截。
+  - 搜索分组失败或超时只降级该分组为空列表，不影响歌曲结果；`error_code/errcode=152`（含 HTTP 502 响应体）由客户端映射为「酷狗登录已失效，请重新登录」，真机当前登录态未触发，由 `NodeSearchHttpTest` 假服务覆盖。
+- **QQ 详情真实 schema**：
+  - `/getAlbumInfo?albummid=002fRO0N4FftzY`：`response.data` 含 `name/singername/singermid/aDate/desc/list[]`，**没有 `singer` 数组**；`list[]` 每项为 `songmid/songname/strMediaMid/songid/interval/albumname/albummid/singer:{mid,name}`（`singer` 是单对象），取流 mediaId 在专辑曲目中用 `strMediaMid`。
+  - `/getSingerHotsong`：`response.singer.data.songlist[]`，每项 `mid/name/interval/singer:[...]/album:{mid,name}/file.media_mid`。
+  - `/getSingerAlbum?singermid=...&limit=30&page=0`：`response.singer.data.total=43`，`albumList[0]=000MkMni19ClKG` 最伟大的作品（`publishDate=2022-07-15`）；上游 `begin = +page`，传 `page=1` 会跳过第一张，客户端必须传 `page=0`。
+  - `/getSingerDesc?singermid=...`：返回 `{"response":"<?xml ... <desc><![CDATA[周杰伦（Jay Chou）...]]></desc>"}`（约 37KB JSON，CDATA 简介 1455 字含换行）；客户端需先按 JSON 解码 `response` 再匹配 CDATA，不能直接对原始 JSON 文本做正则（`\n` 会保留为字面量）。
+  - 真机 UI 已验证 QQ 歌手页（30 首热歌 + 简介 + `getSingerAlbum` 专辑）与 QQ 专辑页（《我很忙》10 首曲目 + 简介）。
+- **酷狗详情补充**：
+  - `/artist/detail?id=9895911` 的 `long_intro` 为 `[]`、`intro` 为「周杰伦音乐集」，客户端需在 `long_intro` 为空时回退 `intro`；`/artist/albums`、`/artist/audios`、`/album/detail`、`/album/songs` 与 `/artist/detail` 一样均携带 `Authorization` 头调用。
+  - 专辑曲目里的 `authors` 可能为单对象 `{author_id,author_name}` 而非数组；`base.album_audio_id` 为平台扩展 id，客户端写入 `Song.platformExtra` 兜底；`album_info.cover` 为 http 模板 URL，统一升 https 并替换 `{size}`。

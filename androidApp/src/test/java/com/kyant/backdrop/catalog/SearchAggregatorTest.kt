@@ -148,6 +148,89 @@ class SearchAggregatorTest {
         )
     }
 
+    @Test
+    fun mergeCombinesGroupsFromEveryPlatformAndDeduplicatesBySourceId() {
+        val wySong =
+            song(
+                "七里香",
+                "周杰伦",
+                platform = MusicPlatform.Netease,
+                id = 1L,
+                album = "七里香",
+                albumSourceId = "wy-alb",
+                artistSourceId = "wy-art",
+            )
+        val kgSong =
+            song(
+                "七里香",
+                "周杰伦",
+                platform = MusicPlatform.Kugou,
+                id = 2L,
+                sourceId = "hash1",
+                album = "七里香",
+                albumSourceId = "960399",
+                artistSourceId = "3520",
+            )
+        val wyArtist = ArtistBrief(10L, "网易云周杰伦", "https://wy/a.jpg", MusicPlatform.Netease, "wy-art")
+        val wyAlbum = AlbumBrief(11L, "七里香", "周杰伦", "https://wy/b.jpg", MusicPlatform.Netease, "wy-alb")
+        val kgArtist = ArtistBrief(3520L, "周杰伦", "https://imge.kugou.com/avatar.jpg", MusicPlatform.Kugou, "3520")
+        // 酷狗上游专辑 id 是真实 albumid；反推的同一专辑 id 是合成歌曲 id，按 platform+sourceId 去重后应只留上游分组。
+        val kgUpstreamAlbum = AlbumBrief(960399L, "七里香（精装）", "周杰伦", "https://imge.kugou.com/cover.jpg", MusicPlatform.Kugou, "960399")
+        val kgDerivedSameAlbum = AlbumBrief(2L, "七里香", "周杰伦", "https://imge.kugou.com/cover2.jpg", MusicPlatform.Kugou, "960399")
+
+        val merged =
+            SearchMerger.merge(
+                listOf(
+                    MusicPlatform.Netease to
+                        SearchResults(songs = listOf(wySong), albums = listOf(wyAlbum), artists = listOf(wyArtist)),
+                    MusicPlatform.Kugou to
+                        SearchResults(songs = listOf(kgSong), albums = listOf(kgUpstreamAlbum), artists = listOf(kgArtist)),
+                ),
+            )
+
+        assertEquals(listOf("wy-art", "3520"), merged.artists.map { it.sourceId })
+        assertEquals(listOf("wy-alb", "960399"), merged.albums.map { it.sourceId })
+        // 同 sourceId 上游分组优先，不被反推结果覆盖
+        assertEquals("七里香（精装）", merged.albums.first { it.sourceId == "960399" }.name)
+        assertTrue(merged.albums.none { it.id == kgDerivedSameAlbum.id })
+        assertEquals(1, merged.songs.size)
+        assertEquals(listOf(MusicPlatform.Netease, MusicPlatform.Kugou), merged.songs.single().tags)
+    }
+
+    @Test
+    fun kugouGroupsSurviveAggregatedCacheRoundTrip() =
+        runBlocking {
+            val f = Fakes()
+            val agg = aggregator(f)
+            val kgAlbum = AlbumBrief(960399L, "最伟大的作品", "周杰伦", "https://imge.kugou.com/cover.jpg", MusicPlatform.Kugou, "960399")
+            val kgArtist = ArtistBrief(3520L, "周杰伦", "https://imge.kugou.com/avatar.jpg", MusicPlatform.Kugou, "3520")
+            f.kugou = {
+                SearchResults(
+                    songs = listOf(song("晴天", platform = MusicPlatform.Kugou, id = 30L, sourceId = "hash1")),
+                    albums = listOf(kgAlbum),
+                    artists = listOf(kgArtist),
+                )
+            }
+
+            val first = agg.searchMulti("周杰伦", listOf(MusicPlatform.Kugou))
+            assertEquals(listOf("search12:kg:周杰伦"), f.cacheWrites)
+            assertEquals(listOf("960399"), first.albums.map { it.sourceId })
+            assertEquals(listOf("3520"), first.artists.map { it.sourceId })
+
+            // 重新从 JSON 读出，分组字段（platform/sourceId/coverUrl）不能丢
+            val restored = searchFromJson(f.cache["search12:kg:周杰伦"]!!)
+            assertEquals("周杰伦", restored.artists.single().name)
+            assertEquals(MusicPlatform.Kugou, restored.artists.single().platform)
+            assertEquals("https://imge.kugou.com/avatar.jpg", restored.artists.single().coverUrl)
+            assertEquals("最伟大的作品", restored.albums.single().name)
+            assertEquals("960399", restored.albums.single().sourceId)
+
+            f.kugouCalls.clear()
+            val second = agg.searchMulti("周杰伦", listOf(MusicPlatform.Kugou))
+            assertTrue("第二次应命中 search12 缓存", f.kugouCalls.isEmpty())
+            assertEquals("最伟大的作品", second.albums.single().name)
+        }
+
     // ---- SearchAggregator ----
 
     private class Fakes {
@@ -158,8 +241,8 @@ class SearchAggregatorTest {
         val qqCalls = CopyOnWriteArrayList<String>()
         val kugouCalls = CopyOnWriteArrayList<String>()
         var netease: suspend (String) -> SearchResults = { SearchResults() }
-        var qq: suspend (String) -> List<Song>? = { emptyList() }
-        var kugou: suspend (String) -> List<Song>? = { emptyList() }
+        var qq: suspend (String) -> SearchResults? = { SearchResults() }
+        var kugou: suspend (String) -> SearchResults? = { SearchResults() }
         var nodeReady = true
         var effective: List<MusicPlatform> = listOf(MusicPlatform.Netease)
     }
@@ -210,7 +293,7 @@ class SearchAggregatorTest {
             val f = Fakes()
             val agg = aggregator(f)
             val cachedSong = song("缓存命中")
-            f.cache["search11:wy+tx:晴天"] = searchToJson(SearchResults(songs = listOf(cachedSong)))
+            f.cache["search12:wy+tx:晴天"] = searchToJson(SearchResults(songs = listOf(cachedSong)))
 
             val result = agg.searchMulti("晴天", listOf(MusicPlatform.QQMusic, MusicPlatform.Netease))
 
@@ -227,7 +310,11 @@ class SearchAggregatorTest {
             val f = Fakes()
             val agg = aggregator(f)
             f.netease = { SearchResults(songs = listOf(song("晴天", durationMs = 200_000L, id = 1L))) }
-            f.qq = { listOf(song("晴天", durationMs = 201_000L, platform = MusicPlatform.QQMusic, id = 2L, sourceId = "mid")) }
+            f.qq = {
+                SearchResults(
+                    songs = listOf(song("晴天", durationMs = 201_000L, platform = MusicPlatform.QQMusic, id = 2L, sourceId = "mid")),
+                )
+            }
 
             val result = agg.searchMulti(" 晴天 ", listOf(MusicPlatform.QQMusic, MusicPlatform.Netease))
 
@@ -235,7 +322,7 @@ class SearchAggregatorTest {
             assertEquals(listOf("晴天"), f.qqCalls)
             assertEquals(1, result.songs.size)
             assertEquals(listOf(MusicPlatform.Netease, MusicPlatform.QQMusic), result.songs[0].tags)
-            assertEquals(listOf("search11:wy+tx:晴天"), f.cacheWrites)
+            assertEquals(listOf("search12:wy+tx:晴天"), f.cacheWrites)
             assertEquals(listOf(1), f.remembered)
             assertTrue(result.platformErrors.isEmpty())
         }
@@ -290,7 +377,7 @@ class SearchAggregatorTest {
             f.netease = {
                 SearchResults(platformErrors = listOf(SearchPlatformError(MusicPlatform.Netease, "登录已失效")))
             }
-            f.qq = { emptyList() }
+            f.qq = { SearchResults() }
 
             val result = agg.searchMulti("晴天", listOf(MusicPlatform.Netease, MusicPlatform.QQMusic))
 

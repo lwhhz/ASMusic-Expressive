@@ -28,10 +28,20 @@ internal class PlatformDetailRepository(
     private val ensureNodeReady: suspend (MusicPlatform) -> Boolean,
     private val neteaseLyric: suspend (Long) -> List<LyricLine>,
     private val neteaseComments: suspend (Long) -> List<CommentItem>,
+    /** 酷狗详情与搜索/取流一样带登录 cookie + dfid 的 Authorization 头（每次现取，登出后自动失效）。 */
+    private val kugouAuth: suspend () -> String? = { null },
     private val fetchAlbum: suspend (MusicPlatform, String) -> PlatformAlbum? =
-        { platform, sourceId -> withContext(Dispatchers.IO) { PlatformMedia.album(platform, sourceId) } },
+        { platform, sourceId ->
+            withContext(Dispatchers.IO) {
+                PlatformMedia.album(platform, sourceId, kugouCookie = kugouAuth())
+            }
+        },
     private val fetchArtist: suspend (MusicPlatform, String) -> PlatformArtist? =
-        { platform, sourceId -> withContext(Dispatchers.IO) { PlatformMedia.artist(platform, sourceId) } },
+        { platform, sourceId ->
+            withContext(Dispatchers.IO) {
+                PlatformMedia.artist(platform, sourceId, kugouCookie = kugouAuth())
+            }
+        },
     private val fetchQqLyrics: suspend (String) -> List<LyricLine> =
         { songmid -> PlatformExtras.qqLyrics(songmid) },
     private val fetchKugouLyrics: suspend (Song) -> List<LyricLine> =

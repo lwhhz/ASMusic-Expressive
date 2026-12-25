@@ -136,4 +136,78 @@ class PlatformSearchTest {
         assertNull(NodeSearch.parseKugouSearch(JSONObject("""{"data":{}}""")))
         assertNull(NodeSearch.parseKugouSearch(JSONObject("""{"status":0,"error_code":20028}""")))
     }
+
+    @Test
+    fun parseKugouAlbumsMapsFieldsAndUpgradesCoverToHttps() {
+        val json =
+            JSONObject(
+                """
+                {
+                  "status": 1,
+                  "data": {
+                    "lists": [
+                      {
+                        "albumid": 960399,
+                        "albumname": "最伟大的作品",
+                        "singer": "周杰伦",
+                        "img": "http://imge.kugou.com/stdmusic/{size}/20220714.jpg",
+                        "publish_time": "2022-07-15",
+                        "songcount": 12
+                      },
+                      {"albumid": "bad-row"},
+                      null
+                    ]
+                  }
+                }
+                """.trimIndent(),
+            )
+
+        val albums = NodeSearch.parseKugouAlbums(json)
+        assertEquals(1, albums.size)
+        val album = albums.single()
+        assertEquals(960399L, album.id)
+        assertEquals("960399", album.sourceId)
+        assertEquals("最伟大的作品", album.name)
+        assertEquals("周杰伦", album.artist)
+        assertEquals(MusicPlatform.Kugou, album.platform)
+        assertEquals("https://imge.kugou.com/stdmusic/240/20220714.jpg", album.coverUrl)
+        assertTrue(NodeSearch.parseKugouAlbums(JSONObject("""{"data":{}}""")).isEmpty())
+    }
+
+    @Test
+    fun parseKugouArtistsMapsPascalCaseFieldsAndAvatarTemplate() {
+        val json =
+            JSONObject(
+                """
+                {
+                  "status": 1,
+                  "data": {
+                    "lists": [
+                      {
+                        "AuthorId": 3520,
+                        "AuthorName": "周杰伦",
+                        "Avatar": "http://singerimg.kugou.com/uploadpic/softhead/{size}/abc.jpg",
+                        "FirstFrameImage": "http://singerimg.kugou.com/uploadpic/softhead/{size}/frame.jpg",
+                        "AlbumCount": 43
+                      },
+                      {"AuthorId": 1, "AuthorName": ""}
+                    ]
+                  }
+                }
+                """.trimIndent(),
+            )
+
+        val artists = NodeSearch.parseKugouArtists(json)
+        assertEquals(1, artists.size)
+        val artist = artists.single()
+        assertEquals(3520L, artist.id)
+        assertEquals("3520", artist.sourceId)
+        assertEquals("周杰伦", artist.name)
+        assertEquals(MusicPlatform.Kugou, artist.platform)
+        assertEquals(
+            "https://singerimg.kugou.com/uploadpic/softhead/240/abc.jpg",
+            artist.coverUrl,
+        )
+        assertTrue(NodeSearch.parseKugouArtists(null).isEmpty())
+    }
 }

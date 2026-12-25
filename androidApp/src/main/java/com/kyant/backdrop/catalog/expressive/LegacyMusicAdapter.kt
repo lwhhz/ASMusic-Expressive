@@ -2,6 +2,7 @@ package com.kyant.backdrop.catalog.expressive
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.compose.runtime.snapshotFlow
 import com.asmusic.expressive.ui.port.AccountUi
 import com.asmusic.expressive.ui.port.AccountsPort
@@ -162,14 +163,37 @@ class LegacyMusicAdapter(
 
     private val metadataSourceRegistry: MetadataSourceRegistry by lazy {
         MetadataSourceRegistry(
-            listOf(
-                NeteaseMetadataSource(
-                    searchProvider = { query -> bridge.search(query) },
-                    detailProvider = { sourceId ->
-                        sourceId.toLongOrNull()?.takeIf { it > 0L }?.let { id -> bridge.songDetail(id) }
-                    },
+            sources =
+                listOf(
+                    NeteaseMetadataSource(
+                        searchProvider = { query -> bridge.search(query) },
+                        detailProvider = { sourceId ->
+                            sourceId.toLongOrNull()?.takeIf { it > 0L }?.let { id -> bridge.songDetail(id) }
+                        },
+                    ),
+                    PlatformMetadataSource(
+                        platform = MusicPlatform.QQMusic,
+                        isAvailable = {
+                            MusicPlatform.QQMusic in bridge.state.loggedInPlatforms &&
+                                bridge.isPlatformSearchEnabled(MusicPlatform.QQMusic)
+                        },
+                        searchProvider = { platform, query -> bridge.searchMulti(query, listOf(platform)) },
+                    ),
+                    PlatformMetadataSource(
+                        platform = MusicPlatform.Kugou,
+                        isAvailable = {
+                            MusicPlatform.Kugou in bridge.state.loggedInPlatforms &&
+                                bridge.isPlatformSearchEnabled(MusicPlatform.Kugou)
+                        },
+                        searchProvider = { platform, query -> bridge.searchMulti(query, listOf(platform)) },
+                    ),
                 ),
-            ),
+            onSourceUnavailable = { platform, error ->
+                Log.i(
+                    "TrackMetadata",
+                    platform.id + " source unavailable: " + (error.message ?: error.javaClass.simpleName),
+                )
+            },
         )
     }
 

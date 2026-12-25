@@ -973,3 +973,30 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 扩展性：QQ 搜索的登录字段全部封装在宿主路由 `asmusic-host.js`，Kotlin 侧只传 `keyword/limit`；酷狗凭据拼装集中 `KugouNodeAuth`/`KugouNodeSession`，后续 4.4.3 取流直接复用 `cookieParam`；`NodeReadinessChecker` 通过平台钩子扩展，不把平台逻辑写进探测循环。
 - 局限：QQ `code=2001`（未登录）只在代码路径处理，未在真机验证（当前账号保持登录，未执行登出）；酷狗登录态 `cookie_kg`（token/userid）对 `/song/url` 320/无损/付费歌的影响仍待 4.4.3 真机复核；`/asmusic/search` 依赖当前登录 cookie，未登录时 QQ 搜索会提示先登录（不再有匿名结果）。
 - 下一批：**4.4.2 官方搜索与详情**（QQ 详情接口补齐新 schema、酷狗详情改 `id` 参数、`PlatformMedia.qqSong` 兼容 `file.media_mid`、两家接入 `MetadataSourceRegistry` 供歌单导入匹配；复核 QQ `getSingerAlbum/getSingerDesc` 异常响应），随后 4.4.3 取流与音质。
+
+## 36. 任务 4 进行中：4.4.2 官方搜索与详情补全（2026-12-25）
+
+### 36.1 改动摘要
+- **酷狗搜索与详情统一凭据**：`PlatformLogin.kt` 新增 `NodeHttpResponse` 与 `NodeHttp.getResponse`（非 2xx 也保留 JSON 体，供识别业务错误码）；`PlatformSearch.kt` 的 `kugouResults` 并发请求 `type=song|album|author`（`pagesize` 按 `limit` 分配、`page=1`），三请求均带 `Authorization` 头（由 `KugouNodeAuth` 生成，不进 URL 访问日志），分组失败降级为空列表不丢歌曲；新增 `parseKugouAlbums`（小写 `albumid/albumname/singer/img`，封面模板 `{size}->240` 并升 https）与 `parseKugouArtists`（PascalCase `AuthorId/AuthorName/Avatar|FirstFrameImage`）；`error_code/errcode=152`（含 HTTP 502 响应体）映射为 `酷狗登录已失效，请重新登录`。
+- **多平台聚合合并**：`SearchAggregator.kt` 注入签名改为 `suspend (String) -> SearchResults?`，`SearchMerger.merge` 按平台顺序收集全部上游 `artists` / `albums`，以 `platform.id + ":" + sourceId` 去重且上游优先于反推结果；聚合缓存 key 前缀 `search11:` → `search12:`，避免旧缓存覆盖新分组字段。
+- **QQ 详情新 schema 修复**：`PlatformMedia.kt` 的 `qqSong` 兼容 `singer` 单对象或数组（`namesOf`/`firstMidOf`）、`artistSourceId` 取 `singer.mid`、取流 mediaId 优先 `file.media_mid` 再 `strMediaMid` / `songid`；专辑详情兼容顶层 `singername`、`albummid` 与 `singer` 单对象；`getSingerAlbum` 改为 `page=0`（上游 `begin=+page`，传 1 会漏首张）并兼容 `albumCount` 取 `total`；`getSingerDesc` 先解析 JSON `response` 再提取 `<desc><![CDATA[...]]></desc>`，保留换行；`qqSong` 剥离 `<em>` 并做空字段兜底。
+- **酷狗详情修复**：`PlatformMedia.album/artist` 新增 `kugouCookie/qqBase/kgBase` 参数，酷狗 5 个详情请求（`album/detail`、`album/songs`、`artist/detail`、`artist/audios`、`artist/albums`）统一带 `Authorization` 头；`authors` 兼容数组与单对象；`platformExtra` 兼容 `album_audio_id`；封面/头像模板统一 https 并替换 `{size}`（400）；`long_intro` 为空数组时回退 `intro`（`readableIntro`）；`arrayLike` 按数值键排序；时长兼容秒/毫秒；`PlatformDetailRepository` 增加 `kugouAuth` 提供者，`MusicBridgeImpl` 注入 `kugouSession.cookieParam(config.cookieKg)`。
+- **QQ/酷狗纳入元数据匹配**：`TrackMetadataMatching.kt` 新增 `PlatformMetadataSource`（未登录/未启用抛异常，平台错误上报消息），`MetadataSourceRegistry` 增加 `onSourceUnavailable` 回调（单源失败不阻塞其余来源）；`LegacyMusicAdapter.metadataSourceRegistry` 在平台已登录且搜索开关开启时注册 QQ / 酷狗来源，失败时 `TrackMetadata` 日志记录。
+
+### 36.2 自动化验证
+- 最终门禁：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（24 套件 / **159 项**，0 失败）、`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest`（67 套件 / **377 项**，0 失败；4.4.1 为 64 套件 / 362 项）、`:androidApp:assembleDebug` 全部通过。
+- 新增测试：`NodeSearchHttpTest`（JDK `HttpServer` 假服务：酷狗 song/album/author 三请求均带 `Authorization`、URL 不含 token/dfid、分组失败降级、152 → 重新登录、非 152 业务错误返回 null，4 项）、`PlatformMediaTest`（QQ 专辑 `singername/strMediaMid`、QQ 歌手 `page=0`/CDATA 换行、酷狗详情 5 请求 Authorization + https + 嵌套字段 + array-like 顺序、`long_intro=[]` 回退 `intro`，4 项）、`expressive/PlatformMetadataSourceTest`（禁用跳过不发请求且注册表继续网易云、启用转换候选、平台错误上报且不影响网易云，3 项）；`PlatformSearchTest` 与 `SearchAggregatorTest` 补充酷狗专辑/艺人解析与多平台分组合并去重、`search12:` 缓存用例。
+
+### 36.3 真机验证（PLK110，序列号 `3B15AV00WL600000`，debug 覆盖安装保留数据）
+- **冷启动搜索「周杰伦」**：`NODEJS-MOBILE` 日志出现 `[OK] /search?type=song|author|album&keywords=周杰伦...`（URL 无 token/dfid），`ASMusicTiming: multi-search wy+tx+kg 1305ms songs=39 errors=0`；页面「歌曲 · 39」无错误条。
+- **搜索分组 UI**：歌曲列表下方「歌手」横向行包含网易云歌手、酷狗真实艺人（如「周杰伦音乐集」「周杰伦昆凌后援会」等，副标题「酷狗音乐」）及末尾 QQ 派生艺人「周杰伦」（副标题「QQ 音乐」）；「专辑」网格合并网易云专辑、酷狗真实专辑（《魔杰座》《十一月的萧邦》《我很忙》《七里香》《叶惠美》等）与 QQ 派生专辑。
+- **酷狗歌手详情**（「周杰伦音乐集」，id=9895911）：日志 `[OK] /artist/detail|audios|albums?id=9895911...`；UI 显示名称、副标题「酷狗音乐 · 歌手」、简介「周杰伦音乐集」与「歌曲 · 1（蜗牛 3:01）」；首次发现 `long_intro=[]` 导致简介显示 `[]`，修复 `readableIntro` 后复验正常。
+- **酷狗专辑详情**（《十一月的萧邦》，id=958909）：日志 `[OK] /album/detail?id=958909`、`[OK] /album/songs?id=958909&page=1&pagesize=50`；UI 显示封面、简介与「歌曲 · 12」（夜曲、蓝色风暴等）。
+- **QQ 歌手详情**（派生歌手「周杰伦」）：`/getSingerHotsong` 成功，显示「歌曲 · 30」（发如雪、晴天等）；`/getSingerDesc` 返回的 1455 字简介已正常显示（含换行，UI 层级中可见「周杰伦（Jay Chou）…」；此前以为缺失是 UI dump 脚本正则未匹配长文本单引号属性所致，非应用缺陷）；歌手页底部专辑区显示 `getSingerAlbum(page=0)` 返回的专辑（《我很忙》《黄金甲》《依然范特西》等）。
+- **QQ 专辑详情**（从 QQ 歌手页打开《我很忙》）：日志 `fcg_v8_album_info_cp.fcg request success`；UI 显示封面、完整简介、发行日期与「歌曲 · 10」（牛仔很忙、彩虹等）。
+- **凭据与清理**：应用相关 logcat 过滤 `token=|userid=|dfid=|Authorization` 命中 0 条；已移除临时 `adb forward`；未卸载或清数据，真机登录态保留。
+
+### 36.4 自查评审与下一批
+- 扩展性：酷狗搜索分组解析、详情字段读取与元数据来源均以独立函数/类接入，`SearchMerger`、`MetadataSourceRegistry` 不新增平台分支；凭据统一走 `Authorization` 头与 `PlatformDetailRepository` 提供者，4.4.3 取流可直接复用。
+- 局限：真机登录态下未触发酷狗 152，映射由单测假服务覆盖；酷狗详情页每个接口日志出现两次（页面/仓库并发重复拉取）为既有现象，未在本批处理；QQ 非 VIP 账号的 320/无损与酷狗登录态 320/无损/付费歌仍待 4.4.3 复核。
+- 下一批：**4.4.3 取流与音质**（QQ `/getMusicPlay` 传 `mediaId=file.media_mid`、酷狗 `/song/url` 复用 `kugouSession.cookieParam(config.cookieKg)` 以 `Authorization` 头传递、按真实可播档位收敛 `QualityPolicy` 与错误提示）。

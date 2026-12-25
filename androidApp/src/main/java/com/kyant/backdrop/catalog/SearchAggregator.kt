@@ -20,11 +20,16 @@ internal object SearchMerger {
     /** 严格去重（S1）：同名 + 同歌手 + 时长差 ≤3s 视为同一首，合并来源 tag。 */
     fun merge(parts: List<Pair<MusicPlatform, SearchResults>>): SearchResults {
         val songs = ArrayList<Song>()
-        var artists: List<ArtistBrief> = emptyList()
-        var albums: List<AlbumBrief> = emptyList()
+        val artists = LinkedHashMap<String, ArtistBrief>()
+        val albums = LinkedHashMap<String, AlbumBrief>()
         parts.forEach { (platform, result) ->
-            if (artists.isEmpty()) artists = result.artists
-            if (albums.isEmpty()) albums = result.albums
+            // 合并所有平台的上游分组，不再只取第一个非空分组（T18f 之后网易云/酷狗都有真实分组）。
+            result.artists.forEach { artist ->
+                artists.putIfAbsent(groupKey(artist.platform, artist.sourceId, artist.id), artist)
+            }
+            result.albums.forEach { album ->
+                albums.putIfAbsent(groupKey(album.platform, album.sourceId, album.id), album)
+            }
             result.songs.forEach { song ->
                 val nameKey = normalized(song.name) + "|" + normalized(song.artist)
                 val hit =
@@ -46,15 +51,26 @@ internal object SearchMerger {
                 }
             }
         }
-        // 平台专辑/艺人（T18f）：QQ/酷狗 没有独立的搜索分组接口，直接从命中歌曲里反推。
-        val derivedArtists = deriveArtists(songs)
-        val derivedAlbums = deriveAlbums(songs)
+        // 上游没有覆盖到的专辑/艺人再从命中歌曲反推（QQ 没有独立搜索分组接口，酷狗可能部分失败）；
+        // 同一平台同一 sourceId 以上游分组优先，避免同一专辑出现两次。
+        deriveArtists(songs).forEach { artist ->
+            artists.putIfAbsent(groupKey(artist.platform, artist.sourceId, artist.id), artist)
+        }
+        deriveAlbums(songs).forEach { album ->
+            albums.putIfAbsent(groupKey(album.platform, album.sourceId, album.id), album)
+        }
         return SearchResults(
             songs = songs.take(MAX_SONGS),
-            artists = (artists + derivedArtists).distinctBy { it.platform.id + ":" + it.sourceId + ":" + it.id },
-            albums = (albums + derivedAlbums).distinctBy { it.platform.id + ":" + it.sourceId + ":" + it.id },
+            artists = artists.values.toList(),
+            albums = albums.values.toList(),
         )
     }
+
+    private fun groupKey(
+        platform: MusicPlatform,
+        sourceId: String,
+        id: Long,
+    ): String = platform.id + ":" + sourceId.ifBlank { id.toString() }
 
     /** 从结果歌曲反推平台专辑（去重后作为搜索页「专辑」分组的数据源）。 */
     fun deriveAlbums(songs: List<Song>): List<AlbumBrief> =
@@ -122,8 +138,8 @@ internal class SearchAggregator(
     private val rememberSongs: (List<Song>) -> Unit,
     private val searchNetease: suspend (String) -> SearchResults,
     private val ensureNodeReady: suspend (MusicPlatform) -> Boolean,
-    private val searchQq: suspend (String) -> List<Song>?,
-    private val searchKugou: suspend (String) -> List<Song>?,
+    private val searchQq: suspend (String) -> SearchResults?,
+    private val searchKugou: suspend (String) -> SearchResults?,
     private val effectivePlatforms: () -> List<MusicPlatform>,
     private val log: (String) -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
@@ -147,6 +163,7 @@ internal class SearchAggregator(
         // v9：上一版结果没有平台的专辑/歌手标识（T18），换 key 强制重取。
         // v10：结果开始带平台专辑/艺人分组（T18f），换 key 强制重取。
         // v11：QQ 搜索切到 musicu.fcg（platformExtra 改为 media_mid，取流要用），换 key 强制重取。
+        // v12：酷狗接入真实专辑/艺人搜索分组，聚合改为合并所有平台的上游分组，换 key 强制重取。
         val cacheKey = CACHE_KEY_PREFIX + targets.joinToString("+") { it.id } + ":" + q.lowercase()
         readCache(cacheKey)?.let { cached ->
             val value = searchFromJson(cached)
@@ -220,12 +237,12 @@ internal class SearchAggregator(
 
             MusicPlatform.QQMusic -> {
                 if (!ensureNodeReady(platform)) throw PlatformSearchException(QQ_ERROR)
-                SearchResults(songs = searchQq(q) ?: throw PlatformSearchException(QQ_ERROR))
+                searchQq(q) ?: throw PlatformSearchException(QQ_ERROR)
             }
 
             MusicPlatform.Kugou -> {
                 if (!ensureNodeReady(platform)) throw PlatformSearchException(KUGOU_ERROR)
-                SearchResults(songs = searchKugou(q) ?: throw PlatformSearchException(KUGOU_ERROR))
+                searchKugou(q) ?: throw PlatformSearchException(KUGOU_ERROR)
             }
 
             MusicPlatform.Local -> {
@@ -234,7 +251,7 @@ internal class SearchAggregator(
         }
 
     companion object {
-        private const val CACHE_KEY_PREFIX = "search11:"
+        private const val CACHE_KEY_PREFIX = "search12:"
         private const val NODE_TIMEOUT_MS = 15_000L
         private const val FAST_TIMEOUT_MS = 3_500L
         private const val QQ_ERROR = "QQ 音乐搜索失败，请检查网络或本地服务"

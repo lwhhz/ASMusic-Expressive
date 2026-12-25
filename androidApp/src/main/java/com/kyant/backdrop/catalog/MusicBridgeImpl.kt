@@ -578,6 +578,7 @@ class MusicBridgeImpl(
             ensureNodeReady = { platform -> ensureMusicApiReady(platform) },
             neteaseLyric = { id -> lyric(id) },
             neteaseComments = { id -> comments(id) },
+            kugouAuth = { kugouSession.cookieParam(config.cookieKg) },
         )
     }
 
@@ -603,8 +604,8 @@ class MusicBridgeImpl(
             rememberSongs = { songs -> this@MusicBridgeImpl.rememberSongs(songs) },
             searchNetease = { q -> search(q) },
             ensureNodeReady = { platform -> ensureMusicApiReady(platform) },
-            searchQq = { q -> NodeSearch.qq(q) },
-            searchKugou = { q -> NodeSearch.kugou(q, cookie = kugouSession.cookieParam(config.cookieKg)) },
+            searchQq = { q -> NodeSearch.qq(q)?.let { SearchResults(songs = it) } },
+            searchKugou = { q -> NodeSearch.kugouResults(q, cookie = kugouSession.cookieParam(config.cookieKg)) },
             effectivePlatforms = { effectiveSearchPlatforms() },
             log = { line -> timingLog(line) },
         )

@@ -140,6 +140,8 @@ internal interface MetadataSource {
 /** 元数据来源注册表：按来源顺序查询并聚合候选；单个来源失败不影响其他来源，全部失败才抛错。 */
 internal class MetadataSourceRegistry(
     private val sources: List<MetadataSource>,
+    /** 单个来源不可用/失败时记录一下；不影响其余来源继续匹配。 */
+    private val onSourceUnavailable: (MusicPlatform, Throwable) -> Unit = { _, _ -> },
 ) {
     val platforms: List<MusicPlatform> = sources.map { it.platform }
 
@@ -157,6 +159,7 @@ internal class MetadataSourceRegistry(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Throwable) {
+                onSourceUnavailable(source.platform, error)
                 if (firstFailure == null) firstFailure = error
             }
         }
@@ -177,7 +180,8 @@ internal class MetadataSourceRegistry(
                     source.lookupBySourceId(sourceId)
                 } catch (cancellation: CancellationException) {
                     throw cancellation
-                } catch (_: Throwable) {
+                } catch (error: Throwable) {
+                    onSourceUnavailable(source.platform, error)
                     null
                 }
             if (candidate != null) return candidate
@@ -193,7 +197,8 @@ internal class MetadataSourceRegistry(
                     source.lookupByIsrc(isrc)
                 } catch (cancellation: CancellationException) {
                     throw cancellation
-                } catch (_: Throwable) {
+                } catch (error: Throwable) {
+                    onSourceUnavailable(source.platform, error)
                     null
                 }
             if (candidate != null) return candidate
@@ -218,6 +223,24 @@ internal class NeteaseMetadataSource(
         if (song.platform != MusicPlatform.Netease) return null
         val candidate = song.toMetadataCandidate()
         return candidate.takeIf { it.sourceId == clean }
+    }
+}
+
+/**
+ * QQ / 酷狗元数据来源：复用聚合搜索（单平台）的结果，仅在平台已登录且启用搜索时参与。
+ * 未登录或上游失败时抛出异常，由 [MetadataSourceRegistry] 记为该来源不可用并继续匹配网易云。
+ */
+internal class PlatformMetadataSource(
+    override val platform: MusicPlatform,
+    private val isAvailable: () -> Boolean,
+    private val searchProvider: suspend (MusicPlatform, String) -> SearchResults,
+) : MetadataSource {
+    override suspend fun search(query: String): List<TrackMetadataCandidate> {
+        if (!isAvailable()) throw IllegalStateException(platform.label + "未登录或未启用")
+        val result = searchProvider(platform, query)
+        val failure = result.platformErrors.firstOrNull { it.platform == platform }?.message
+        if (result.songs.isEmpty() && failure != null) throw IllegalStateException(failure)
+        return result.songs.map { it.toMetadataCandidate() }
     }
 }
 

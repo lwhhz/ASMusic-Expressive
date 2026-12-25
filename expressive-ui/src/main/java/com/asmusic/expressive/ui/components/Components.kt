@@ -565,9 +565,9 @@ fun TrackRow(
                 }
             }
         }
-        CoverArt(
+        SongCover(
             url = track.coverUrl,
-            contentDescription = null,
+            platformId = track.platformId,
             modifier = Modifier.size(52.dp),
             shape = trackCoverShape,
             edgeDp = 256,

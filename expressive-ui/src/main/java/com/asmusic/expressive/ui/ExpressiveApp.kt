@@ -108,13 +108,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.asmusic.expressive.ui.components.CoverArt
 import com.asmusic.expressive.ui.components.ExpressivePlayButton
 import com.asmusic.expressive.ui.components.MiniLyricTicker
 import com.asmusic.expressive.ui.components.PlaylistCreationDialog
 import com.asmusic.expressive.ui.components.ScrubTimeBubble
 import com.asmusic.expressive.ui.components.ShapedIconButton
 import com.asmusic.expressive.ui.components.ShapedPanel
+import com.asmusic.expressive.ui.components.SongCover
 import com.asmusic.expressive.ui.components.TextInputDialog
 import com.asmusic.expressive.ui.design.ExpressiveSafeDrawingInsets
 import com.asmusic.expressive.ui.design.ExpressiveShapes
@@ -953,9 +953,9 @@ private fun MiniPlayerBar(
                                 .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CoverArt(
+                        SongCover(
                             url = track.coverUrl,
-                            contentDescription = null,
+                            platformId = track.platformId,
                             modifier = Modifier.size(if (wideBar) 46.dp else 44.dp),
                             shape = trackCoverShape,
                             edgeDp = 256,

@@ -60,6 +60,10 @@ sealed interface AppRoute {
 
     data object LikedDetail : AppRoute
 
+    data object NewAlbums : AppRoute
+
+    data object Charts : AppRoute
+
     data object Settings : AppRoute
 
     data object Accounts : AppRoute

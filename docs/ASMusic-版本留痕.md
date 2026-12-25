@@ -198,3 +198,7 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 - 构建与签名：`:androidApp:assembleRelease` 成功（R8 + `lintVitalRelease` 0 errors / 0 warnings），`zipalign -p 4` 对齐后使用 Android 调试证书（SHA-256 `7c81667e8bdc2adc769112a4a5728ed3ce2c6830820d417bee8d056881f4e3fa`）签名；产物 `dist/ASMusic-1.4.0-pre.11-expressive-arm64.apk` 24,103,600 B、SHA-256 `b8b38777b5b386ad7ac57f3130647d62867bea1f8465d96e6713dd1f9c320976`；`aapt2` 确认 `versionCode=92` / `versionName=1.4.0-pre.11-expressive` / `arm64-v8a`，`apksigner verify` v2 / v3 通过；同步生成源码快照、`RELEASE_NOTES.md` 与 `SHA256SUMS.txt`。
 - 真机：`adb -s 3B15AV00WL600000 install -r` 覆盖安装到 PLK110 成功并保留数据，`dumpsys package` 确认 `versionCode=92` / `versionName=1.4.0-pre.11-expressive`；按用户要求未做功能自测，由用户自行验收。
 - 发布：推送 `origin main` 与 tag `v1.4.0-pre.11-expressive`，在 GitHub 创建 pre-release 并上传 APK、源码快照与 `SHA256SUMS.txt`，远端 digest 与本地一致。详见 Redesign 文档第 55 节。
+
+## 36. 首页新碟/排行榜调整与“查看全部”二级页（未发 release）
+
+- 2026-12-25：首页“新碟上架”缩到 4 张；“排行榜”由横向滑动改为同级网格并展示 4 个；两处“去发现”改为“查看全部”，分别进入新增的 `NewAlbumsScreen`（24 条一页、滑到底自动加载，点进专辑）与 `ChartsScreen`（全量榜单网格，点进歌单）。目录层 `newAlbums` 增加 offset/limit 分页，Netease 直接请求、缓存 key 按页区分，代理路径保持降级。测试见 Redesign 第 56 节；`ktlintCheck`、边界校验与 185 + 416 项单测全过，Debug 包已推 PLK110 由用户验收。

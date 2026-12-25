@@ -37,7 +37,10 @@ interface MusicApi {
 
     suspend fun newReleases(): List<Playlist>?
 
-    suspend fun newAlbums(): List<Playlist>?
+    suspend fun newAlbums(
+        offset: Int = 0,
+        limit: Int = 12,
+    ): List<Playlist>?
 
     suspend fun hotPlaylists(limit: Int = 12): List<Playlist>? = null
 

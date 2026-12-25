@@ -394,8 +394,11 @@ interface MusicBridge {
 
     suspend fun newReleases(): List<Playlist> = emptyList()
 
-    /** 最新专辑，用于新歌页顶部大卡。 */
-    suspend fun newAlbums(): List<Playlist> = emptyList()
+    /** 最新专辑，用于新歌页顶部大卡与新碟上架列表；支持偏移分页。 */
+    suspend fun newAlbums(
+        offset: Int = 0,
+        limit: Int = 12,
+    ): List<Playlist> = emptyList()
 
     /** 首页热门推荐歌单（公开推荐，不要求登录）。 */
     suspend fun hotPlaylists(): List<Playlist> = emptyList()

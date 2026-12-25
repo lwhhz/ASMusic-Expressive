@@ -325,15 +325,18 @@ class NeteaseDirect(
         }
     }
 
-    /** 最新上架专辑（不是单曲）。 */
-    override suspend fun newAlbums(): List<Playlist>? {
+    /** 最新上架专辑（不是单曲），支持 offset / limit 分页。 */
+    override suspend fun newAlbums(
+        offset: Int,
+        limit: Int,
+    ): List<Playlist>? {
         val body =
             weapi(
                 "/api/album/new",
                 JSONObject()
                     .put("area", "ALL")
-                    .put("limit", 12)
-                    .put("offset", 0)
+                    .put("limit", limit.coerceIn(1, 100))
+                    .put("offset", offset.coerceAtLeast(0))
                     .put("total", true),
             ).body ?: return null
         val arr = body.optJSONArray("albums") ?: return null

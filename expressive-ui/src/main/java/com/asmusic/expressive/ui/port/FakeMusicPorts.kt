@@ -305,7 +305,10 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
 
             override suspend fun newReleases() = seed.playlists
 
-            override suspend fun newAlbums() = seed.playlists
+            override suspend fun newAlbums(
+                offset: Int,
+                limit: Int,
+            ) = seed.playlists.drop(offset).take(limit)
 
             override suspend fun charts() = seed.playlists.reversed()
 

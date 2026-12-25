@@ -503,7 +503,10 @@ interface CatalogPort {
 
     suspend fun newReleases(): List<PlaylistUi>
 
-    suspend fun newAlbums(): List<PlaylistUi>
+    suspend fun newAlbums(
+        offset: Int = 0,
+        limit: Int = 12,
+    ): List<PlaylistUi>
 
     suspend fun charts(): List<PlaylistUi>
 

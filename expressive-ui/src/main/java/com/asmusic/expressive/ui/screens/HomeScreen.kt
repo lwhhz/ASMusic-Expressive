@@ -28,10 +28,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -85,6 +83,7 @@ import com.asmusic.expressive.ui.design.rememberMorphingRandomChipPair
 import com.asmusic.expressive.ui.design.responsiveGridColumns
 import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.port.PlaylistUi
+import com.asmusic.expressive.ui.port.TodayUi
 import com.asmusic.expressive.ui.port.TrackUi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -188,12 +187,8 @@ fun HomeScreen(
                     val today = load.value
                     val dailyPlaylist = today.dailyPlaylist ?: today.daily.toCollectionForTracks()
                     val hotPlaylists = today.hotPlaylists.distinctBy { it.stableKey }.take(10)
-                    val albums =
-                        today.newAlbums
-                            .ifEmpty { today.newReleases }
-                            .distinctBy { it.stableKey }
-                            .take(10)
-                    val charts = today.charts.distinctBy { it.stableKey }.take(6)
+                    val albums = today.homeAlbumPreview()
+                    val charts = today.homeChartPreview()
                     val playlists = today.playlists.distinctBy { it.stableKey }.take(10)
                     val hasDaily = dailyPlaylist != null
                     val nothingToShow =
@@ -239,8 +234,8 @@ fun HomeScreen(
                         item(key = "albums-header") {
                             SectionHeader(
                                 title = "新碟上架",
-                                actionLabel = "去发现",
-                                onAction = { controller.selectTab(AppTab.Discover) },
+                                actionLabel = "查看全部",
+                                onAction = { controller.push(AppRoute.NewAlbums) },
                             )
                         }
                         playlistGridRows(
@@ -255,26 +250,17 @@ fun HomeScreen(
                         item(key = "charts-header") {
                             SectionHeader(
                                 title = "排行榜",
-                                actionLabel = "去发现",
-                                onAction = { controller.selectTab(AppTab.Discover) },
+                                actionLabel = "查看全部",
+                                onAction = { controller.push(AppRoute.Charts) },
                             )
                         }
-                        item(key = "charts") {
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(horizontal = AppSpacing.md),
-                                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-                            ) {
-                                items(charts, key = { it.stableKey }) { chart ->
-                                    PlaylistCard(
-                                        playlist = chart,
-                                        modifier = Modifier.width(176.dp),
-                                        subtitleOverride = chart.subtitle.ifBlank { "排行榜" },
-                                        onClick = { controller.push(AppRoute.PlaylistDetail(chart)) },
-                                    )
-                                }
-                            }
-                        }
+                        playlistGridRows(
+                            keyPrefix = "chart",
+                            playlists = charts,
+                            columns = gridColumns,
+                            subtitleFor = { chart -> chart.subtitle.ifBlank { "排行榜" } },
+                            onClick = { controller.push(AppRoute.PlaylistDetail(it)) },
+                        )
                     }
                     if (playlists.isNotEmpty()) {
                         item(key = "playlists-header") {
@@ -320,6 +306,13 @@ fun HomeScreen(
     }
 }
 
+internal const val HOME_SECTION_PREVIEW_LIMIT = 4
+
+internal fun TodayUi.homeAlbumPreview(): List<PlaylistUi> =
+    newAlbums.ifEmpty { newReleases }.distinctBy { it.stableKey }.take(HOME_SECTION_PREVIEW_LIMIT)
+
+internal fun TodayUi.homeChartPreview(): List<PlaylistUi> = charts.distinctBy { it.stableKey }.take(HOME_SECTION_PREVIEW_LIMIT)
+
 private fun List<TrackUi>.toCollectionForTracks(): PlaylistUi? {
     val head = firstOrNull() ?: return null
     return PlaylistUi(
@@ -333,35 +326,6 @@ private fun List<TrackUi>.toCollectionForTracks(): PlaylistUi? {
         platformId = "wy",
         sourceId = "daily",
     )
-}
-
-private fun LazyListScope.playlistGridRows(
-    keyPrefix: String,
-    playlists: List<PlaylistUi>,
-    columns: Int,
-    subtitleFor: (PlaylistUi) -> String?,
-    onClick: (PlaylistUi) -> Unit,
-) {
-    val safeColumns = columns.coerceAtLeast(1)
-    itemsIndexed(
-        playlists.chunked(safeColumns),
-        key = { index, row -> "$keyPrefix-$index-${row.firstOrNull()?.stableKey.orEmpty()}" },
-    ) { _, row ->
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md),
-            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-        ) {
-            row.forEach { playlist ->
-                PlaylistCard(
-                    playlist = playlist,
-                    modifier = Modifier.weight(1f),
-                    subtitleOverride = subtitleFor(playlist),
-                    onClick = { onClick(playlist) },
-                )
-            }
-            repeat(safeColumns - row.size) { Spacer(Modifier.weight(1f)) }
-        }
-    }
 }
 
 private val HeroCardShape = RoundedCornerShape(32.dp)

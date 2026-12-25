@@ -1229,3 +1229,10 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 产物：`dist/ASMusic-1.4.0-pre.11-expressive-arm64.apk` 24,103,600 B、SHA-256 `b8b38777b5b386ad7ac57f3130647d62867bea1f8465d96e6713dd1f9c320976`；`aapt2 dump badging` 确认 `versionCode=92` / `versionName=1.4.0-pre.11-expressive` / `native-code=arm64-v8a`；`apksigner verify` 确认 v2 / v3 签名通过。生成源码快照 `ASMusic-1.4.0-pre.11-expressive-source.zip`，更新 `dist/RELEASE_NOTES.md` 与 `dist/SHA256SUMS.txt`。
 - 真机：Release APK 经 `adb -s 3B15AV00WL600000 install -r` 覆盖安装到 PLK110（Android 17 / API 37）成功并保留数据；`dumpsys package com.asmusic.app.expressive` 确认 `versionCode=92`、`versionName=1.4.0-pre.11-expressive`、`lastUpdateTime=2026-12-25 22:29:35`。按用户要求未做功能自测，等待用户自行验收。
 - 发布：提交并推送 `origin main` 与 tag `v1.4.0-pre.11-expressive`，在 GitHub 创建 pre-release 并上传 APK、源码快照与 `SHA256SUMS.txt`：https://github.com/lwhhz/ASMusic-Expressive/releases/tag/v1.4.0-pre.11-expressive 。
+
+## 56. 首页新碟/排行榜收敛与“查看全部”二级页（2026-12-25）
+
+- 首页“新碟上架”改为最多 4 张（`homeAlbumPreview()`，新碟为空回退 `newReleases`，按 `stableKey` 去重）；“排行榜”从横向滚动卡片改为与新碟一致的响应式网格 `playlistGridRows`，同样只展示前 4 个（`homeChartPreview()`）；两处分区右侧动作由固定切换发现页改为“查看全部”。
+- 新增路由 `AppRoute.NewAlbums` / `AppRoute.Charts` 与 `CatalogListScreens.kt`：`NewAlbumsScreen` 首次加载 24 条、滑动到底自动加载下一页、去重/错误重试/刷新/空态/“已展示全部新碟”提示，点击进入 `AlbumDetail`；`ChartsScreen` 展示全量 `catalog.charts()` 网格，点击进入 `PlaylistDetail`。两页共用 `CatalogListScaffold`（`DetailTopBar` + 标题副标题 + 响应式列数 + 底部播放器避让）与共享的 `playlistGridRows`。
+- 目录接口分页：`CatalogPort.newAlbums(offset, limit)`、`MusicBridge.newAlbums(offset, limit)`、`MusicApi.newAlbums(offset, limit)`；`NeteaseDirect` 将 offset/limit 传入 `/api/album/new`（limit 限幅 1..100），`MusicBridgeImpl` 以 `newalbum`（默认 12 条）与 `newalbum:$offset:$limit` 分别缓存，`NeteaseApi` 代理路径保持返回 null 回退；`FakeMusicPorts` 同步支持切片。
+- 测试：新增 `CatalogPagesRobolectricTest`（3 项：预览数量与去重上限 4；查看全部→新碟分页至第 30 条并进入专辑页；查看全部→完整 8 个榜单并进入歌单页）。`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（185 项）、`:androidApp:testDebugUnitTest`（416 项）、`:expressive-ui:ktlintCheck`、`:androidApp:ktlintCheck`、`:androidApp:assembleDebug` 全部通过；Debug APK 已覆盖安装到 PLK110 并启动确认进程存活，未自测界面，待用户验收。

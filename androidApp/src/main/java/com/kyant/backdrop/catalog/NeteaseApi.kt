@@ -196,7 +196,10 @@ class NeteaseApi(
     }
 
     /** 最新专辑：本实现（JS 音源通道）没有专辑接口，返回 null 让上层回退。 */
-    override suspend fun newAlbums(): List<Playlist>? = null
+    override suspend fun newAlbums(
+        offset: Int,
+        limit: Int,
+    ): List<Playlist>? = null
 
     override suspend fun hotPlaylists(limit: Int): List<Playlist>? {
         val j = get("/personalized/playlist?limit=$limit") ?: return null

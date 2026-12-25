@@ -135,6 +135,11 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 - 真机：`adb -s 3B15AV00WL600000 install -r` 覆盖安装到 PLK110 成功并保留数据，`dumpsys package` 确认 `versionCode=90` / `versionName=1.4.0-pre.9-expressive`；按用户要求未做功能走查，由用户自行验收。
 - 发布：提交并推送 `origin main` 与 tag `v1.4.0-pre.9-expressive`，在 GitHub 创建 pre-release 并上传 APK、源码快照与 `SHA256SUMS.txt`（远端 digest 与本地一致）。详见 Redesign 文档第 40 节。
 
+## 22. 最近搜索药丸与泡泡破裂动画 / 1.4.0-pre.10-expressive 真机包（未发 GitHub release）
+
+- 2026-12-25：按用户要求将搜索页“最近搜索”从默认 MD3 `InputChip` 改为与选项组一致的 Expressive `ToggleButton` 药丸（40dp、默认 Expressive 形状/按压形变、`surfaceContainerHigh` / `onSurfaceVariant`、`labelLarge`、最小宽 88dp、间距 8dp）；尾部叉号点击先播放 260ms 泡泡破裂动画（充气放大、淡出 + 主题色 `primary` 扩散圆角气泡环 + 8 颗飞散液滴），动画结束才删除搜索记录，降低动效时直接移除。更新既有药丸/删除触控目标（48dp）测试并新增动画时序测试；`:expressive-ui:testDebugUnitTest` 28 套件 / 176 项、`:androidApp:testDebugUnitTest` 71 套件 / 413 项及 ktlint / 边界校验全部通过。
+- 版本升至 `1.4.0-pre.10-expressive`（versionCode 90 → 91，`README.md` 同步），收录第 21 节柱状图修复；`:androidApp:assembleRelease`（R8 + `lintVitalRelease` 0 errors / 0 warnings）后对齐并使用调试证书签名，产物 `dist/ASMusic-1.4.0-pre.10-expressive-arm64.apk` 24,079,024 B、SHA-256 `e27fda73b78e49a9b3b8e3bb63f4ced2e7bb264963770405d26afc72a4126819`。通过 `adb -s 3B15AV00WL600000 install -r` 覆盖安装到 PLK110 成功并保留数据，确认 `versionCode=91` / `versionName=1.4.0-pre.10-expressive`；按用户要求不替用户做功能验收，本次未发 GitHub release。详见 Redesign 文档第 42 节。
+
 ## 21. 收听统计柱状图修复留痕（未发版）
 
-- 2026-12-25：按用户截图反馈修复“收听时段”柱状图——移除每根柱条的 MaterialShapes 不规则形状，改为普通顶部圆角柱状条（0 值不绘制、正值保留最小可见高度），并添加错峰弹簧增长动画（`scaleY` 自底向上，降低动效时直接显示终态）；图表摘要与坐标保持不变。新增 `StatsHourlyChartRobolectricTest`（2 项）；`:expressive-ui:testDebugUnitTest` 28 套件 / 175 项、`:androidApp:testDebugUnitTest` 71 套件 / 413 项及 ktlint / 边界校验 / `assembleDebug` 全部通过。尚未升版发布或覆盖真机（真机仍为 pre.9，柱状图修复待下次发版安装）。详见 Redesign 文档第 41 节。
+- 2026-12-25：按用户截图反馈修复“收听时段”柱状图——移除每根柱条的 MaterialShapes 不规则形状，改为普通顶部圆角柱状条（0 值不绘制、正值保留最小可见高度），并添加错峰弹簧增长动画（`scaleY` 自底向上，降低动效时直接显示终态）；图表摘要与坐标保持不变。新增 `StatsHourlyChartRobolectricTest`（2 项）；`:expressive-ui:testDebugUnitTest` 28 套件 / 175 项、`:androidApp:testDebugUnitTest` 71 套件 / 413 项及 ktlint / 边界校验 / `assembleDebug` 全部通过。该修复随后随 `1.4.0-pre.10-expressive` 覆盖安装到真机，见第 22 节。详见 Redesign 文档第 41 节。

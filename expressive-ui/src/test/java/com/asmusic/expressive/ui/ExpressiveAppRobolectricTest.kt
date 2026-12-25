@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
@@ -429,7 +430,7 @@ class ExpressiveAppRobolectricTest {
     }
 
     @Test
-    fun recentSearchChipsUseRemovableStandardChips() {
+    fun recentSearchPillsUseExpressiveToggleStyleAndRemove() {
         val seed = FakeMusicState()
         mount(fakePorts(seed))
         waitForText("每日精选")
@@ -439,19 +440,40 @@ class ExpressiveAppRobolectricTest {
         waitForText("合成器")
         waitForText("雨天")
 
-        val removeChip = rule.onNodeWithContentDescription("移除 雨天")
-        removeChip.assertIsDisplayed()
-        // 知识库 chips 规范：尾部删除入口有独立 48dp 触控目标。
-        removeChip.assertTouchWidthIsEqualTo(48.dp)
-        removeChip.assertTouchHeightIsEqualTo(48.dp)
-        removeChip.performClick()
+        val removePill = rule.onNodeWithContentDescription("移除 雨天")
+        removePill.assertIsDisplayed()
+        // 与选项组同款药丸高度 40dp，删除入口仍保留独立 48dp 触控目标。
+        removePill.assertTouchWidthIsEqualTo(48.dp)
+        removePill.assertTouchHeightIsEqualTo(48.dp)
+        removePill.performClick()
         rule.waitForIdle()
         assertEquals(listOf("夜航", "合成器"), seed.preferences.value.searchHistory)
 
-        // 整个标签仍可直接发起搜索并刷新最近搜索顺序。
-        // 标签中心落在尾部 48dp 删除热区内，因此触发标签自身语义点击。
+        // 整个药丸仍可直接发起搜索并刷新最近搜索顺序。
         rule.onNodeWithText("夜航").performSemanticsAction(SemanticsActions.OnClick)
         waitForText("林间电台 · 夜航")
+        assertEquals(listOf("夜航", "合成器"), seed.preferences.value.searchHistory)
+    }
+
+    @Test
+    fun recentSearchPillBurstsBeforeRemovingWhenMotionEnabled() {
+        val seed = FakeMusicState()
+        rule.mainClock.autoAdvance = false
+        rule.setContent { ExpressiveApp(ports = fakePorts(seed), systemMotionReduced = false) }
+        waitForText("每日精选")
+        rule.onAllNodesWithContentDescription("搜索").onFirst().performClick()
+        waitForText("最近搜索")
+        waitForText("雨天")
+
+        rule.onNodeWithContentDescription("移除 雨天").performClick()
+        rule.mainClock.advanceTimeBy(80)
+        // 泡泡还在充气/破裂动画中：条目尚未消失，记录也未提前删除。
+        rule.onNodeWithContentDescription("移除 雨天").assertExists()
+        assertEquals(listOf("夜航", "合成器", "雨天"), seed.preferences.value.searchHistory)
+
+        rule.mainClock.advanceTimeBy(420)
+        rule.waitForIdle()
+        rule.onAllNodesWithContentDescription("移除 雨天").assertCountEquals(0)
         assertEquals(listOf("夜航", "合成器"), seed.preferences.value.searchHistory)
     }
 

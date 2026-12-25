@@ -2,6 +2,10 @@
 
 package com.asmusic.expressive.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +15,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -30,15 +36,16 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
-import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,8 +54,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,11 +81,15 @@ import com.asmusic.expressive.ui.components.TrackRow
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
+import com.asmusic.expressive.ui.design.LocalReduceMotion
 import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.port.SearchUiResult
 import com.asmusic.expressive.ui.registry.LocalExpressiveRegistries
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -207,43 +227,16 @@ fun SearchScreen(controller: AppController) {
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 history.forEach { term ->
-                                    // 标准 InputChip：8dp 圆角矩形、32dp 高、18dp 尾部图标，
-                                    // 与知识库 chips 规范一致，不再使用 MaterialShapes 异形。
-                                    InputChip(
-                                        selected = false,
-                                        onClick = { submit(term) },
-                                        label = {
-                                            Text(
-                                                text = term,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        modifier = Modifier.widthIn(min = 88.dp),
-                                        trailingIcon = {
-                                            Box(
-                                                modifier =
-                                                    Modifier
-                                                        .clickable {
-                                                            runCatching { catalog.removeSearchHistory(term) }
-                                                            history = catalog.searchHistory()
-                                                        }.size(InputChipDefaults.Height),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Close,
-                                                    contentDescription = "移除 $term",
-                                                    modifier = Modifier.size(InputChipDefaults.IconSize),
-                                                )
-                                            }
-                                        },
-                                        border =
-                                            InputChipDefaults.inputChipBorder(
-                                                enabled = true,
-                                                selected = false,
-                                                borderColor = MaterialTheme.colorScheme.outline,
-                                            ),
-                                    )
+                                    key(term) {
+                                        RecentSearchPill(
+                                            term = term,
+                                            onSelect = { submit(term) },
+                                            onRemove = {
+                                                runCatching { catalog.removeSearchHistory(term) }
+                                                history = catalog.searchHistory()
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -371,6 +364,145 @@ fun SearchScreen(controller: AppController) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+private const val BUBBLE_POP_DURATION_MS = 260
+private const val BUBBLE_POP_INFLATE_END = 0.28f
+
+/**
+ * 最近搜索条目：复用选项组同款 ToggleButton 药丸（40dp、默认 Expressive 形状与按压形变），
+ * 点击叉号先播放充气→破裂的泡泡动画，动画结束再真正移除记录。
+ */
+@Composable
+private fun RecentSearchPill(
+    term: String,
+    onSelect: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val scope = rememberCoroutineScope()
+    val burst = remember(term) { Animatable(0f) }
+    var popping by remember(term) { mutableStateOf(false) }
+    val progress = burst.value
+    val inflate = (progress / BUBBLE_POP_INFLATE_END).coerceIn(0f, 1f)
+    val pop = ((progress - BUBBLE_POP_INFLATE_END) / (1f - BUBBLE_POP_INFLATE_END)).coerceIn(0f, 1f)
+    val popScale = 1f + 0.10f * inflate + 0.12f * pop
+    val burstColor = MaterialTheme.colorScheme.primary
+
+    fun startPop() {
+        if (popping) return
+        if (reduceMotion) {
+            onRemove()
+            return
+        }
+        popping = true
+        scope.launch {
+            burst.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = BUBBLE_POP_DURATION_MS, easing = FastOutSlowInEasing),
+            )
+            onRemove()
+        }
+    }
+
+    Box(modifier = modifier) {
+        ToggleButton(
+            checked = false,
+            onCheckedChange = { if (!popping) onSelect() },
+            modifier =
+                Modifier
+                    .height(40.dp)
+                    .widthIn(min = 88.dp)
+                    .graphicsLayer {
+                        scaleX = popScale
+                        scaleY = popScale
+                        alpha = 1f - pop
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                    },
+            colors =
+                ToggleButtonDefaults.colors(
+                    checkedContainerColor = MaterialTheme.colorScheme.primary,
+                    checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+            contentPadding = PaddingValues(start = 14.dp, end = 2.dp),
+        ) {
+            Text(
+                text = term,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(2.dp))
+            Box(
+                modifier =
+                    Modifier
+                        .width(36.dp)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .clickable(enabled = !popping, role = Role.Button, onClick = ::startPop),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "移除 $term",
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        if (progress > 0f) {
+            BubbleBurstOverlay(
+                progress = progress,
+                color = burstColor,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BubbleBurstOverlay(
+    progress: Float,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val pop = ((progress - BUBBLE_POP_INFLATE_END) / (1f - BUBBLE_POP_INFLATE_END)).coerceIn(0f, 1f)
+    Canvas(modifier) {
+        val pillWidth = size.width
+        val pillHeight = size.height
+        val center = Offset(pillWidth / 2f, pillHeight / 2f)
+        val ringAlpha = (pop * (1f - pop) * 3.2f).coerceIn(0f, 0.85f)
+        if (ringAlpha > 0f) {
+            val outset = 1.dp.toPx() + pop * 11.dp.toPx()
+            drawRoundRect(
+                color = color.copy(alpha = ringAlpha),
+                topLeft = Offset(-outset, -outset),
+                size = Size(pillWidth + outset * 2f, pillHeight + outset * 2f),
+                cornerRadius = CornerRadius((pillHeight + outset * 2f) / 2f),
+                style = Stroke(width = 1.8.dp.toPx() * (1f - pop * 0.55f)),
+            )
+        }
+        val dropletAlpha = (pop * (1f - pop) * 3.8f).coerceIn(0f, 0.92f)
+        if (dropletAlpha > 0f) {
+            for (index in 0 until 8) {
+                val jitter = ((index % 3) - 1) * 5f
+                val angle = (index * 45f + 20f + jitter) * (PI.toFloat() / 180f)
+                val reach = if (index % 2 == 0) 1f else 0.72f
+                val travel = 2.dp.toPx() + pop * 14.dp.toPx() * reach
+                val x = center.x + cos(angle) * (pillWidth / 2f + travel)
+                val y = center.y + sin(angle) * (pillHeight / 2f + travel * 0.9f)
+                val baseRadius = if (index % 3 == 0) 2.6f else 1.8f
+                drawCircle(
+                    color = color.copy(alpha = dropletAlpha),
+                    radius = baseRadius.dp.toPx() * (1f - pop * 0.55f),
+                    center = Offset(x, y),
+                )
             }
         }
     }

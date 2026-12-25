@@ -285,7 +285,9 @@ class LegacyMusicAdapter(
                 request: ImportFlowRequest,
                 onUpdate: (ImportFlowUpdate) -> Unit,
             ): ImportFlowResult {
-                if (request.flowId == ImportFlowIds.PLAYLIST_LINK_IMPORT) {
+                if (request.flowId == ImportFlowIds.PLAYLIST_LINK_IMPORT ||
+                    request.flowId == ImportFlowIds.PLAYLIST_LINK_REMATCH
+                ) {
                     return playlistLinkImportFlow.runImportFlow(request, onUpdate)
                 }
                 val result =
@@ -316,7 +318,10 @@ class LegacyMusicAdapter(
                             )
                         }
                     }
-                if (result.phase == ImportFlowPhaseUi.Completed && request.flowId != ImportFlowIds.FOLDER_ADAPT) {
+                if (result.phase == ImportFlowPhaseUi.Completed &&
+                    request.flowId != ImportFlowIds.FOLDER_ADAPT &&
+                    request.flowId != ImportFlowIds.PLAYLIST_LINK_REMATCH
+                ) {
                     result.playlistId?.let(::enqueueFolderAdaptation)
                 }
                 return result

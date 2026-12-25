@@ -437,6 +437,7 @@ internal class PlaylistLinkImportFlow(
                     put(ImportedPlaylistMeta.KEY_PENDING_ENTRIES, encodedPending)
                 }
             }
+        val pendingMatchedCount = items.count { it.status == PlaylistTrackMatchStatus.MATCHED }
         val saveDetail =
             if (newSongs.isEmpty()) "无新增歌曲" else "新增 ${newSongs.size} 首，歌单共 ${mergedSongs.size} 首"
         onUpdate(
@@ -444,7 +445,7 @@ internal class PlaylistLinkImportFlow(
                 loadState = ImportStepStateUi.Done,
                 loadDetail = "待重新匹配 $total 首",
                 matchState = ImportStepStateUi.Done,
-                matchDetail = "已匹配 ${mergedSongs.size} / ${mergedSongs.size + remaining.size} 首",
+                matchDetail = "已匹配 $pendingMatchedCount / $total 首",
                 saveState = ImportStepStateUi.Active,
                 saveDetail = "正在写入歌单…",
                 done = total,

@@ -191,3 +191,10 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 34. 封面内存缓存淘汰 CME 修复（未升版）
 
 - 2026-12-25：定位封面不显示根因是 `MusicCache.memoryPut` 在 access-order `LinkedHashMap` 迭代中调用 `get()` 触发 `ConcurrentModificationException`，缓存满后每次新封面解码都会失败回退占位图。抽取 `ImageMemoryLru` 使用 `entry.value` + `Iterator.remove()` 安全淘汰并加锁；新增 `ImageMemoryLruTest` 回归。`:androidApp:ktlintCheck`、相关单测与 `:androidApp:assembleDebug` 通过，已直接覆盖安装到 PLK110，未升版。详见 Redesign 文档第 54 节。
+
+## 35. 1.4.0-pre.11-expressive 发布（首页/顶栏/心动挂件与心动页/封面修复汇总）
+
+- 2026-12-25：按用户要求发一版 GitHub Release 并推送真机。版本升至 `1.4.0-pre.11-expressive`（`versionCode` 91 → 92，`README.md` 同步），汇总 pre.10 之后 12 个提交（首页头部与双卡片改版、二级页顶部空白、顶栏/播放页控件 MaterialShape 随机形变、弹性绳心动挂件与重力倾斜、心动模式页与缩回动画、每日精选五封面扇形轮播、按钮尺寸及封面缓存 CME 修复）。
+- 构建与签名：`:androidApp:assembleRelease` 成功（R8 + `lintVitalRelease` 0 errors / 0 warnings），`zipalign -p 4` 对齐后使用 Android 调试证书（SHA-256 `7c81667e8bdc2adc769112a4a5728ed3ce2c6830820d417bee8d056881f4e3fa`）签名；产物 `dist/ASMusic-1.4.0-pre.11-expressive-arm64.apk` 24,103,600 B、SHA-256 `b8b38777b5b386ad7ac57f3130647d62867bea1f8465d96e6713dd1f9c320976`；`aapt2` 确认 `versionCode=92` / `versionName=1.4.0-pre.11-expressive` / `arm64-v8a`，`apksigner verify` v2 / v3 通过；同步生成源码快照、`RELEASE_NOTES.md` 与 `SHA256SUMS.txt`。
+- 真机：`adb -s 3B15AV00WL600000 install -r` 覆盖安装到 PLK110 成功并保留数据，`dumpsys package` 确认 `versionCode=92` / `versionName=1.4.0-pre.11-expressive`；按用户要求未做功能自测，由用户自行验收。
+- 发布：推送 `origin main` 与 tag `v1.4.0-pre.11-expressive`，在 GitHub 创建 pre-release 并上传 APK、源码快照与 `SHA256SUMS.txt`，远端 digest 与本地一致。详见 Redesign 文档第 55 节。

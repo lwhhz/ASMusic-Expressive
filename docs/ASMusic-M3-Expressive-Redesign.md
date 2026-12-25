@@ -1221,3 +1221,11 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 修复：新增 `ImageMemoryLru<T>`（`androidApp`），用独立锁保护 access-order LRU；淘汰时通过 `entries.entries.iterator()` 的 `entry.value` 读取占用字节并用 `Iterator.remove()` 移除最旧项，不再在迭代中 `get()`；`MusicCache` 改用该封装，清理缓存/内存时同样走其线程安全 `clear()`。保留原有 128 条 / 36MB 上限与 LRU 语义。
 - 新增回归测试 `ImageMemoryLruTest`：覆盖超过条目上限淘汰不抛异常且保留最新项、按字节上限连续淘汰与超大单图不入缓存、同 key 替换不泄漏字节计数。
 - 验证：`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest --tests ImageMemoryLruTest --tests CacheEvictionPolicyTest`、`:androidApp:assembleDebug` 通过；直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。
+
+## 55. 1.4.0-pre.11-expressive 发布（首页/顶栏/心动挂件与心动页/封面修复汇总，2026-12-25）
+
+- 版本：`androidApp/build.gradle.kts` `versionCode` 91 → 92，`versionName` `1.4.0-pre.10-expressive` → `1.4.0-pre.11-expressive`，`README.md` 同步；汇总 pre.10 之后的提交 `ca39c23`（首页头部与双卡片改版、二级页顶部空白修复）、`d2a7019`（顶栏与播放页右上控件 MaterialShape 随机形变并暂隐心动卡片）、`b33503d`（顶栏控件间距与弹性绳心动挂件）、`baa5dbc`（挂件 ANR 修复与拉绳预览/初速度掉落）、`0c90999`（短触不预览、绳子上端接页面底边）、`1d74ef9`（影子渐变）、`ae005d3`（松手缩回）、`dfe1cde`（挂件加大、每日精选五封面扇形轮播）、`fde7914`（挂件现实重力倾斜）、`fda5762`（随机键对齐高度与播放键自适应）、`5892249`（心动页关闭缩回动画）、`27dbe9d`（封面缓存淘汰 CME 修复）；同时沿用 pre.10 的统计柱状图修复与最近搜索药丸/泡泡破裂动画。
+- Release 构建：`:androidApp:assembleRelease` 成功（R8 压缩优化 + `lintVitalRelease` 0 errors / 0 warnings）；unsigned APK 经 `zipalign -p 4` 对齐后使用 Android 调试证书（别名 `androiddebugkey`，证书 SHA-256 `7c81667e8bdc2adc769112a4a5728ed3ce2c6830820d417bee8d056881f4e3fa`，与 pre.6~pre.10 一致）签名。
+- 产物：`dist/ASMusic-1.4.0-pre.11-expressive-arm64.apk` 24,103,600 B、SHA-256 `b8b38777b5b386ad7ac57f3130647d62867bea1f8465d96e6713dd1f9c320976`；`aapt2 dump badging` 确认 `versionCode=92` / `versionName=1.4.0-pre.11-expressive` / `native-code=arm64-v8a`；`apksigner verify` 确认 v2 / v3 签名通过。生成源码快照 `ASMusic-1.4.0-pre.11-expressive-source.zip`，更新 `dist/RELEASE_NOTES.md` 与 `dist/SHA256SUMS.txt`。
+- 真机：Release APK 经 `adb -s 3B15AV00WL600000 install -r` 覆盖安装到 PLK110（Android 17 / API 37）成功并保留数据；`dumpsys package com.asmusic.app.expressive` 确认 `versionCode=92`、`versionName=1.4.0-pre.11-expressive`、`lastUpdateTime=2026-12-25 22:29:35`。按用户要求未做功能自测，等待用户自行验收。
+- 发布：提交并推送 `origin main` 与 tag `v1.4.0-pre.11-expressive`，在 GitHub 创建 pre-release 并上传 APK、源码快照与 `SHA256SUMS.txt`：https://github.com/lwhhz/ASMusic-Expressive/releases/tag/v1.4.0-pre.11-expressive 。

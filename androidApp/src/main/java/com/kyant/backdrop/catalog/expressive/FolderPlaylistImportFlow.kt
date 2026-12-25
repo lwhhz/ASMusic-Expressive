@@ -27,6 +27,7 @@ internal fun folderPlaylistMetadata(
     total: Int,
     skipped: Int,
     nowMs: Long,
+    stamps: Map<String, Long> = emptyMap(),
 ): Map<String, String> =
     mapOf(
         FolderPlaylistMeta.KEY_TREE_URI to treeUri,
@@ -36,6 +37,10 @@ internal fun folderPlaylistMetadata(
         FolderPlaylistMeta.KEY_SCAN_REMOVED to "0",
         FolderPlaylistMeta.KEY_SCAN_SKIPPED to skipped.toString(),
         FolderPlaylistMeta.KEY_LAST_SCAN_STATUS to FolderPlaylistMeta.STATUS_OK,
+        FolderPlaylistMeta.KEY_TRACK_STAMPS to TrackFileStamps.encode(stamps),
+        FolderPlaylistMeta.KEY_ADAPT_STATUS to FolderPlaylistMeta.ADAPT_PENDING,
+        FolderPlaylistMeta.KEY_ADAPT_TOTAL to total.toString(),
+        FolderPlaylistMeta.KEY_ADAPT_MATCHED to "0",
     )
 
 /**
@@ -215,7 +220,14 @@ internal class FolderPlaylistImportFlow(
                 actionLabel = "重新选择文件夹",
             )
         }
-        val metadata = folderPlaylistMetadata(treeUri = treeUri, total = songs.size, skipped = skipped, nowMs = now())
+        val metadata =
+            folderPlaylistMetadata(
+                treeUri = treeUri,
+                total = songs.size,
+                skipped = skipped,
+                nowMs = now(),
+                stamps = TrackFileStamps.ofEntries(outcome.scan.entries),
+            )
         val created =
             try {
                 createPlaylist(SafTreeDisplayName.fromTreeUri(treeUri), metadata, songs)

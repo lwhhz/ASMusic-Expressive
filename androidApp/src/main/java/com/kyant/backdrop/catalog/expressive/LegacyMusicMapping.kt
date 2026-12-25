@@ -2,6 +2,7 @@ package com.kyant.backdrop.catalog.expressive
 
 import com.asmusic.expressive.ui.folder.FolderPlaylistCapabilities
 import com.asmusic.expressive.ui.port.ArtistUi
+import com.asmusic.expressive.ui.port.FolderPlaylistMeta
 import com.asmusic.expressive.ui.port.LyricLineUi
 import com.asmusic.expressive.ui.port.LyricWordUi
 import com.asmusic.expressive.ui.port.PlayModeUi
@@ -133,7 +134,11 @@ internal fun LocalPlaylist.toExpressivePlaylist(): PlaylistUi {
     return PlaylistUi(
         id = syntheticSongId(MusicPlatform.Local, id),
         title = name,
-        subtitle = if (songs.isEmpty()) "本地歌单" else "${songs.size} 首歌曲",
+        subtitle =
+            FolderPlaylistMeta.withAdaptStatus(
+                if (songs.isEmpty()) "本地歌单" else "${songs.size} 首歌曲",
+                metadata,
+            ),
         coverUrl = cover,
         songCount = songs.size,
         kind = PlaylistKindUi.Local,

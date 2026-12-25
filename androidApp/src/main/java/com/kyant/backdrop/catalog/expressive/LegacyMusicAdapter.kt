@@ -20,6 +20,7 @@ import com.asmusic.expressive.ui.port.CoverColorModeUi
 import com.asmusic.expressive.ui.port.DetailUi
 import com.asmusic.expressive.ui.port.DownloadQualityUi
 import com.asmusic.expressive.ui.port.FolderPlaylistMeta
+import com.asmusic.expressive.ui.port.ImportFlowArguments
 import com.asmusic.expressive.ui.port.ImportFlowIds
 import com.asmusic.expressive.ui.port.ImportFlowPhaseUi
 import com.asmusic.expressive.ui.port.ImportFlowPort
@@ -126,24 +127,58 @@ class LegacyMusicAdapter(
         appContext.getSharedPreferences("expressive_local_matches_v1", Context.MODE_PRIVATE)
     private val legacyDownloadDetails = ConcurrentHashMap<Long, Song>()
 
+    private val onlineMatchStorage =
+        object : OnlineMatchStorage {
+            override fun read(key: String): String? = onlineMatchesPrefs.getString(key, null)
+
+            override fun write(
+                key: String,
+                value: String,
+            ) {
+                onlineMatchesPrefs.edit().putString(key, value).apply()
+            }
+        }
+
     /** Matches device-local songs to online entries for their cover and lyrics. */
     private val localMatcher: LocalTrackMatcher by lazy {
         LocalTrackMatcher(
-            storage =
-                object : OnlineMatchStorage {
-                    override fun read(key: String): String? = onlineMatchesPrefs.getString(key, null)
-
-                    override fun write(
-                        key: String,
-                        value: String,
-                    ) {
-                        onlineMatchesPrefs.edit().putString(key, value).apply()
-                    }
-                },
+            storage = onlineMatchStorage,
             search = { query -> bridge.search(query) },
             scope = scope,
         )
     }
+
+    private val metadataSourceRegistry: MetadataSourceRegistry by lazy {
+        MetadataSourceRegistry(
+            listOf(
+                NeteaseMetadataSource { query -> bridge.search(query) },
+            ),
+        )
+    }
+
+    private val trackMetadataMatcher: TrackMetadataMatcher by lazy {
+        TrackMetadataMatcher(metadataSourceRegistry, searchPermits = 2)
+    }
+
+    private val adaptationMatchCache: AdaptationMatchCache by lazy {
+        AdaptationMatchCache(onlineMatchStorage)
+    }
+
+    private val folderPlaylistAdapter: FolderPlaylistAdapter by lazy {
+        FolderPlaylistAdapter(
+            cache = adaptationMatchCache,
+            match = { query -> trackMetadataMatcher.match(query) },
+            replacePlaylist = { playlistId, songs, metadata ->
+                bridge.replaceLocalPlaylistSongs(playlistId, songs, metadata)
+            },
+            updateMetadata = { playlistId, metadata ->
+                bridge.updateLocalPlaylistMetadata(playlistId, metadata)
+            },
+            concurrency = 2,
+        )
+    }
+
+    private val adaptingPlaylists = ConcurrentHashMap.newKeySet<String>()
 
     private val folderImportFlow: ImportFlowPort by lazy {
         FolderPlaylistImportFlow(
@@ -179,26 +214,84 @@ class LegacyMusicAdapter(
         )
     }
 
+    private val folderAdaptationFlow: ImportFlowPort by lazy {
+        FolderPlaylistAdaptationFlow(
+            loadPlaylist = { playlistId ->
+                safe(null) { bridge.localPlaylists().firstOrNull { it.id == playlistId } }
+            },
+            adapter = folderPlaylistAdapter,
+        )
+    }
+
     private val importsPort: ImportFlowPort =
         ImportFlowPort { request, onUpdate ->
-            when (request.flowId) {
-                ImportFlowIds.FOLDER_PLAYLIST -> {
-                    folderImportFlow.runImportFlow(request, onUpdate)
-                }
+            val result =
+                when (request.flowId) {
+                    ImportFlowIds.FOLDER_PLAYLIST -> {
+                        folderImportFlow.runImportFlow(request, onUpdate)
+                    }
 
-                ImportFlowIds.FOLDER_RESCAN, ImportFlowIds.FOLDER_REAUTH -> {
-                    folderMaintenanceFlow.runImportFlow(request, onUpdate)
-                }
+                    ImportFlowIds.FOLDER_RESCAN, ImportFlowIds.FOLDER_REAUTH -> {
+                        folderMaintenanceFlow.runImportFlow(request, onUpdate)
+                    }
 
-                else -> {
-                    ImportFlowResult(
-                        phase = ImportFlowPhaseUi.Failed,
-                        message = "当前版本不支持此操作",
-                        actionLabel = null,
-                    )
+                    ImportFlowIds.FOLDER_ADAPT -> {
+                        val playlistId = request.arguments[ImportFlowArguments.PLAYLIST_ID].orEmpty()
+                        if (playlistId.isNotBlank()) adaptingPlaylists.add(playlistId)
+                        try {
+                            folderAdaptationFlow.runImportFlow(request, onUpdate)
+                        } finally {
+                            if (playlistId.isNotBlank()) adaptingPlaylists.remove(playlistId)
+                        }
+                    }
+
+                    else -> {
+                        ImportFlowResult(
+                            phase = ImportFlowPhaseUi.Failed,
+                            message = "当前版本不支持此操作",
+                            actionLabel = null,
+                        )
+                    }
                 }
+            if (result.phase == ImportFlowPhaseUi.Completed && request.flowId != ImportFlowIds.FOLDER_ADAPT) {
+                result.playlistId?.let(::enqueueFolderAdaptation)
+            }
+            result
+        }
+
+    /** 扫描 / 重扫 / 重新授权完成后在后台自动联网适配；不阻塞进度页返回与播放。 */
+    private fun enqueueFolderAdaptation(playlistId: String) {
+        if (!adaptingPlaylists.add(playlistId)) return
+        scope.launch {
+            try {
+                val playlist = safe(null) { bridge.localPlaylists().firstOrNull { it.id == playlistId } } ?: return@launch
+                val treeUri = FolderPlaylistMeta.treeUriOf(playlist.metadata) ?: return@launch
+                if (!safFolderPermissions.hasPersistedRead(treeUri)) return@launch
+                if (playlist.songs.none { FolderPlaylistAdapter.isManaged(it, treeUri) }) return@launch
+                folderPlaylistAdapter.adaptPlaylist(playlist)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                // 后台适配失败保留原有本地信息，状态仍可由下次刷新或手动「联网适配」恢复。
+            } finally {
+                adaptingPlaylists.remove(playlistId)
             }
         }
+    }
+
+    private fun maybeAutoAdapt(local: LocalPlaylist) {
+        val treeUri = FolderPlaylistMeta.treeUriOf(local.metadata) ?: return
+        if (local.metadata[FolderPlaylistMeta.KEY_LAST_SCAN_STATUS] == FolderPlaylistMeta.STATUS_EMPTY) return
+        if (!safFolderPermissions.hasPersistedRead(treeUri)) return
+        val status = local.metadata[FolderPlaylistMeta.KEY_ADAPT_STATUS]
+        val pending =
+            status == null ||
+                status == FolderPlaylistMeta.ADAPT_PENDING ||
+                status == FolderPlaylistMeta.ADAPT_RUNNING ||
+                status == FolderPlaylistMeta.ADAPT_FAILED
+        if (!pending) return
+        enqueueFolderAdaptation(local.id)
+    }
 
     private suspend fun scanFolder(
         treeUri: String,
@@ -709,15 +802,28 @@ class LegacyMusicAdapter(
                     .filterNot { it.kind == PlaylistKind.Liked || it.name.contains("喜欢的音乐") }
                     .map { it.toUi(PlaylistKindUi.Playlist) }
 
-            override suspend fun localPlaylists(): List<PlaylistUi> =
-                safe(emptyList()) { bridge.localPlaylists() }
-                    .sortedBy { it.order }
-                    .map { reconcileFolderPermission(it) }
-                    .map { local ->
-                        val ui = local.toUi()
-                        val cover = ui.coverUrl?.takeIf { it.isNotBlank() } ?: local.songs.firstOrNull()?.let(::coverHintFor)
-                        if (cover == null) ui else ui.copy(coverUrl = cover)
-                    }
+            override suspend fun localPlaylists(): List<PlaylistUi> {
+                val locals =
+                    safe(emptyList()) { bridge.localPlaylists() }
+                        .sortedBy { it.order }
+                        .map { reconcileFolderPermission(it) }
+                        .map { reconcileAdaptationState(it) }
+                locals.forEach(::maybeAutoAdapt)
+                return locals.map { local ->
+                    val ui = local.toUi()
+                    val cover = ui.coverUrl?.takeIf { it.isNotBlank() } ?: local.songs.firstOrNull()?.let(::coverHintFor)
+                    if (cover == null) ui else ui.copy(coverUrl = cover)
+                }
+            }
+
+            private suspend fun reconcileAdaptationState(local: LocalPlaylist): LocalPlaylist {
+                val status = local.metadata[FolderPlaylistMeta.KEY_ADAPT_STATUS] ?: return local
+                if (status != FolderPlaylistMeta.ADAPT_RUNNING) return local
+                if (adaptingPlaylists.contains(local.id)) return local
+                val metadata = local.metadata + (FolderPlaylistMeta.KEY_ADAPT_STATUS to FolderPlaylistMeta.ADAPT_PENDING)
+                safe(false) { bridge.updateLocalPlaylistMetadata(local.id, metadata) }
+                return local.copy(metadata = metadata)
+            }
 
             /**
              * 按系统当前持久授权核对文件夹歌单状态：授权被撤销时落盘 `permissionRevoked`，
@@ -842,7 +948,11 @@ class LegacyMusicAdapter(
                         }
                     DetailUi(
                         title = reconciled.name,
-                        subtitle = "${reconciled.songs.size} 首歌曲",
+                        subtitle =
+                            FolderPlaylistMeta.withAdaptStatus(
+                                "${reconciled.songs.size} 首歌曲",
+                                reconciled.metadata,
+                            ),
                         coverUrl =
                             reconciled.coverUrl?.takeIf { it.isNotBlank() }
                                 ?: reconciled.songs.firstOrNull()?.let(::coverHintFor),

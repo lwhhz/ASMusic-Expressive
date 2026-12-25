@@ -811,3 +811,29 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 扩展性：歌单动作由能力集合驱动，来源映射只声明能力；进度页完全由流程描述渲染；恢复动作支持跨流程跳转且参数由来源携带。
 - 局限：重新扫描与重新授权后的「联网适配」步骤仍为占位；SAF 播放链路未接入，因此授权缺失时歌曲虽列在歌单中但还不能被 ExoPlayer 跳过；真机持久授权、目录选择与重扫待 `e91fb0f` 验证。
 - 下一批：接入联网适配——抽取 `TrackMetadataMatcher` 与 `MetadataSourceRegistry`（先接网易云），以「文档 URI + size + lastModified」指纹缓存匹配结果，后台低并发批量适配并支持取消，只在高度可信时更新显示信息且保持 `platform=Local` / `sourceId` 不变，歌单详情与列表展示「适配中 / 已适配 / 部分未匹配」状态，并注册「联网适配」动作。
+## 30. 任务 2 批次 6：联网歌曲信息适配（2026-12-25）
+
+### 30.1 共享匹配器、来源注册表与指纹缓存
+- expressive-ui `port/FolderPlaylistMeta.kt`：新增 `KEY_TRACK_STAMPS`、`KEY_ADAPT_STATUS`、`KEY_ADAPT_TOTAL`、`KEY_ADAPT_MATCHED`、`KEY_ADAPT_UPDATED_AT` 与状态常量 `ADAPT_PENDING / ADAPT_RUNNING / ADAPT_COMPLETED / ADAPT_PARTIAL / ADAPT_UNMATCHED / ADAPT_FAILED`；`adaptStatusLabel()` 返回「待适配 / 适配中 / 已适配 / 部分未匹配 / 未匹配 / 适配失败」，`withAdaptStatus()` 在歌单列表与详情副标题追加状态；`ImportFlowIds` 新增 `FOLDER_ADAPT`。
+- expressive-ui `ExpressiveComposition`：`ADAPT_METADATA` 能力注册「联网适配」动作（`folder-adapt`，图标 `Search`，优先级 7），处理器调用 `startImportFlow(FOLDER_ADAPT, {playlistId})`；共享界面仍只按能力显隐，无来源分支。
+- 宿主 `TrackMetadataMatching.kt`：抽出共享 `TrackMetadataMatcher`，候选来自 `MetadataSourceRegistry`（`MetadataSource` 接口 + `NeteaseMetadataSource` 适配现有 `bridge.search`，后续 QQ / 酷狗按同一接口注册）；评分标题 60 / 歌手 30 / 时长 25；Live / Remix / 伴奏 / 现场 / 翻唱等版本标记不一致或时长差 > 20 秒直接拒配；单个来源失败继续聚合，全部失败才抛错。`LocalTrackMatcher` 保留既有在线封面匹配 API，评分与候选选择委托共享实现，旧测试保持通过。
+- `TrackFileFingerprint.of(documentUri, sizeBytes, lastModifiedMs)` 生成 SHA-256 指纹；`AdaptationMatchCache` 基于既有 `OnlineMatchStorage` 持久化匹配结果（长期）与未匹配负缓存（10 分钟 TTL，过期后视为未命中）；`TrackFileStamps` 以 JSON 对象保存歌单内每个文档 URI 的 `lastModified`。
+
+### 30.2 适配引擎与手动流程（androidApp）
+- 新增 `FolderPlaylistAdapter`：只处理当前持久授权树下的 `platform = Local` 受管歌曲，外来/在线歌曲原位保留；按指纹命中缓存直接复用，文件变化（URI / size / lastModified）自动重新匹配；低并发 2（`Semaphore`）；单曲匹配异常最多尝试 2 次（默认间隔 400ms），最终仍未匹配时返回原歌曲且不写负缓存；仅当得分 ≥ `ACCEPT_SCORE`（60）才更新歌名 / 歌手 / 专辑 / 封面，强制保留原 `id`、`platform = Local` 与文档 `sourceId`，不复制在线 id，绝不切换在线播放。运行前写入「适配中」元数据；结束后落盘 `adapted`（全部匹配或空）/ `partial`（部分匹配）/ `unmatched`（全未匹配）与总数 / 匹配数 / 更新时间并调用 `replacePlaylist` 写回；保存失败回写 `failed` 且返回 `saved = false`；协程取消时在 `NonCancellable` 中恢复 `pending` 后重抛。
+- 新增 `FolderPlaylistAdaptationFlow`（实现 `ImportFlowPort`，仅响应 `FOLDER_ADAPT`）：步骤为「准备本地曲目 / 联网匹配歌曲信息 / 写回歌单」，进度回调更新已完成数与匹配数；手动触发使用 `forceFreshMisses = true` 忽略未匹配负缓存重试；无受管歌曲给出「歌单里没有需要联网适配的文件夹歌曲」；歌单缺失、缺目录信息、加载异常、保存失败均返回可读失败结果与「重试」动作。
+
+### 30.3 宿主接线与自动后台适配（androidApp）
+- 新建歌单、重新扫描、重新授权开始落盘 `folderTrackStamps` 与初始 `pending / total / matched=0`（`FolderPlaylistImportFlow` 与 `FolderPlaylistMaintenanceFlow` 统一写入）。
+- `LegacyMusicAdapter`：抽出共享 `onlineMatchStorage`；新增 `metadataSourceRegistry`、`trackMetadataMatcher`、`adaptationMatchCache`、`folderPlaylistAdapter` 与 `folderAdaptationFlow`；`importsPort` 分发 `FOLDER_ADAPT`，并在创建 / 重扫 / 重新授权 `Completed` 且有歌单 id 时后台入队适配（手动适配完成后不重复触发）。`enqueueFolderAdaptation` 校验持久授权与受管歌曲后后台执行，`adaptingPlaylists` 并发集合防止重复入队并覆盖手动流程进行中的去重；异常吞掉但保留协程取消。
+- `localPlaylists()`：对未适配 / 待适配 / 适配中 / 失败的文件夹歌单（排除授权失效与空目录）在持久授权有效且存在受管歌曲时自动入队，以支持重启后续跑；对已不在适配集合中的 `adapting` 状态先对账回 `pending`，避免进程中断后永久卡在进行中；已适配 / 部分未匹配 / 未匹配不会自动重试。
+
+### 30.4 测试与验证
+- expressive-ui 新增 `FolderPlaylistMetaAdaptationTest`（3 项）覆盖全部状态标签、空总数 / 缺状态 / 未知状态返回 null、副标题拼接；`PlaylistManagementRobolectricTest` 新增 `folderPlaylistMenuStartsAdaptMetadataFlowWithPlaylistId`（1 项）并扩展现有文件夹菜单用例断言「联网适配」可见，点击后进入通用进度页并透传 `FOLDER_ADAPT` 与歌单 id。
+- 宿主新增 `TrackMetadataMatchingTest`（6 项：评分与版本 / 时长冲突拒配、来源聚合与单源 / 全失败、共享匹配器选优与不可匹配标题、指纹变化与缓存持久化 / 负缓存过期、stamps 编解码、网易云来源转换）；`FolderPlaylistAdapterTest`（6 项：仅适配受管歌曲并保留本地身份与外来歌曲、负缓存短路 / 手动强刷 / 文件变化重查、匹配异常重试 2 次不写负缓存、保存失败回写 `failed`、缺 treeUri、取消恢复 `pending`）；`FolderPlaylistAdaptationFlowTest`（4 项：步骤 / 进度 / 部分匹配消息、全部匹配消息、无受管歌曲、非法请求 / 加载异常 / 保存失败）。
+- 验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest` **134 项**（批次 5 后 130 → +4）；`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest` **258 项**（批次 5 后 242 → +16）全通过。仅单测，未构建 APK / 真机验证。
+
+### 30.5 自查评审与下一批
+- 扩展性：元数据来源通过 `MetadataSource` 注册表接入，后续增加 QQ / 酷狗只需实现来源接口；歌单动作仍由能力集合驱动；手动与自动适配共用同一 `FolderPlaylistAdapter` 与持久缓存。
+- 局限：当前仅接入网易云来源；重启后不会自动重试「未匹配」（保留负缓存 10 分钟，可由用户手动「联网适配」重试）；授权被撤销或空目录时无需适配；SAF 播放链路（`SharedMusic` / `LocalLibraryRepository`）仍未接入，真机 `e91fb0f` 上的持久授权、重扫、后台适配与播放验证留到任务 2 收尾批次。
+- 下一批：接入 SAF 播放链路——`SharedMusic.canPlayLocal` / `uriFor` 与 `LocalLibraryRepository.playbackUri` 使用持久授权校验文档 URI，ExoPlayer 遇到不可用文件给出提示并自动跳过到下一首，随后进行任务 2 真机验收与 APK 重构建。

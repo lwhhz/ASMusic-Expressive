@@ -114,6 +114,7 @@ internal class FolderPlaylistMaintenanceFlow(
                         removed = merge.merge.removedKeys.size,
                         skipped = skipped,
                         status = FolderPlaylistMeta.STATUS_EMPTY,
+                        stamps = TrackFileStamps.ofEntries(outcome.scan.entries),
                     )
             val saved = replacePlaylist(playlist.id, merge.songs, metadata)
             onUpdate(emptyScanUpdate(FolderMaintenanceTitles.RESCAN, skipped))
@@ -257,6 +258,7 @@ internal class FolderPlaylistMaintenanceFlow(
                     removed = merge.removedKeys.size,
                     skipped = skipped,
                     status = FolderPlaylistMeta.STATUS_OK,
+                    stamps = TrackFileStamps.ofEntries(outcome.scan.entries),
                 )
         val saved = replacePlaylist(playlist.id, merged.songs, metadata)
         if (!saved) {
@@ -390,6 +392,7 @@ internal class FolderPlaylistMaintenanceFlow(
         removed: Int,
         skipped: Int,
         status: String,
+        stamps: Map<String, Long> = emptyMap(),
     ): Map<String, String> =
         mapOf(
             FolderPlaylistMeta.KEY_TREE_URI to treeUri,
@@ -399,6 +402,10 @@ internal class FolderPlaylistMaintenanceFlow(
             FolderPlaylistMeta.KEY_SCAN_REMOVED to removed.toString(),
             FolderPlaylistMeta.KEY_SCAN_SKIPPED to skipped.toString(),
             FolderPlaylistMeta.KEY_LAST_SCAN_STATUS to status,
+            FolderPlaylistMeta.KEY_TRACK_STAMPS to TrackFileStamps.encode(stamps),
+            FolderPlaylistMeta.KEY_ADAPT_STATUS to FolderPlaylistMeta.ADAPT_PENDING,
+            FolderPlaylistMeta.KEY_ADAPT_TOTAL to total.toString(),
+            FolderPlaylistMeta.KEY_ADAPT_MATCHED to "0",
         )
 
     private suspend fun markStatus(

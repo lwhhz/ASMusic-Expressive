@@ -87,7 +87,7 @@ internal class LocalTrackMatcher(
         artist: String,
         durationMs: Long,
     ): OnlineTrackMatch? {
-        if (!isMatchableTitle(name)) return null
+        if (!TrackMetadataMatcher.isMatchableTitle(name)) return null
         val key = matchKey(name, artist, durationMs)
         cached(name, artist, durationMs)?.let { return it }
         val lastMiss = misses[key]
@@ -126,7 +126,7 @@ internal class LocalTrackMatcher(
         permits.withPermit {
             val title = name.trim()
             val artistText = artist.trim()
-            val query = if (isUnknownArtist(artistText)) title else "$title $artistText".trim()
+            val query = if (TrackMetadataMatcher.isUnknownArtist(artistText)) title else "$title $artistText".trim()
             for (q in listOf(query, title).distinct()) {
                 val result = runCatching { search(q) }.getOrNull() ?: continue
                 val best = pickBest(result.songs, title, artistText, durationMs)
@@ -136,17 +136,15 @@ internal class LocalTrackMatcher(
         }
 
     internal companion object {
-        private const val MISS_TTL_MS = 10 * 60_000L
-        private const val MIN_TITLE_SCORE = 34.0
-        private const val ACCEPT_SCORE = 60.0
+        private const val MISS_TTL_MS = TrackMetadataMatcher.MISS_TTL_MS
 
         fun matchKey(
             name: String,
             artist: String,
             durationMs: Long,
         ): String {
-            val title = normalize(name)
-            val artistKey = if (isUnknownArtist(artist)) "" else normalize(artist)
+            val title = TrackMetadataMatcher.normalize(name)
+            val artistKey = if (TrackMetadataMatcher.isUnknownArtist(artist)) "" else TrackMetadataMatcher.normalize(artist)
             val bucket = if (durationMs > 0L) durationMs / 5_000L else 0L
             return "$title|$artistKey|$bucket"
         }
@@ -157,33 +155,16 @@ internal class LocalTrackMatcher(
             artist: String,
             durationMs: Long,
         ): Song? {
-            var best: Song? = null
-            var bestScore = 0.0
-            var bestDiff = Long.MAX_VALUE
-            for (candidate in candidates) {
-                val score =
-                    matchScore(
-                        name = name,
-                        artist = artist,
-                        durationMs = durationMs,
-                        candidateName = candidate.name,
-                        candidateArtist = candidate.artist,
-                        candidateDurationMs = candidate.durationMs,
-                    )
-                if (score < ACCEPT_SCORE) continue
-                val diff =
-                    if (durationMs > 0L && candidate.durationMs > 0L) {
-                        abs(durationMs - candidate.durationMs)
-                    } else {
-                        0L
-                    }
-                if (score > bestScore || (score == bestScore && diff < bestDiff)) {
-                    best = candidate
-                    bestScore = score
-                    bestDiff = diff
-                }
-            }
-            return best
+            val best =
+                TrackMetadataMatcher.pickBest(
+                    candidates = candidates.map { it.toMetadataCandidate() },
+                    query = TrackMetadataQuery(name = name, artist = artist, durationMs = durationMs),
+                ) ?: return null
+            val candidate = best.candidate
+            return candidates.firstOrNull { song ->
+                song.platform == candidate.platform &&
+                    song.sourceId.ifBlank { song.id.toString() } == candidate.sourceId
+            } ?: candidate.toSong()
         }
 
         internal fun matchScore(
@@ -193,125 +174,15 @@ internal class LocalTrackMatcher(
             candidateName: String,
             candidateArtist: String,
             candidateDurationMs: Long,
-        ): Double {
-            val title = normalize(name)
-            val otherTitle = normalize(candidateName)
-            if (title.isBlank() || otherTitle.isBlank()) return 0.0
-            val titleScore =
-                when {
-                    title == otherTitle -> {
-                        60.0
-                    }
-
-                    title.contains(otherTitle) || otherTitle.contains(title) -> {
-                        val ratio = minOf(title.length, otherTitle.length).toFloat() / maxOf(title.length, otherTitle.length)
-                        52.0 * ratio
-                    }
-
-                    else -> {
-                        60.0 * dice(title, otherTitle)
-                    }
-                }
-            if (titleScore < MIN_TITLE_SCORE) return 0.0
-            val artistScore =
-                if (isUnknownArtist(artist)) {
-                    0.0
-                } else {
-                    val localArtist = normalize(artist)
-                    val candidateArtists =
-                        splitArtists(candidateArtist)
-                            .map(::normalize)
-                            .filter { it.isNotBlank() }
-                    when {
-                        candidateArtists.any { it == localArtist } -> {
-                            30.0
-                        }
-
-                        candidateArtists.any { it.contains(localArtist) || localArtist.contains(it) } -> {
-                            22.0
-                        }
-
-                        candidateArtists.isEmpty() -> {
-                            0.0
-                        }
-
-                        else -> {
-                            val bestDice = candidateArtists.maxOf { dice(localArtist, it) }
-                            -25.0 + 25.0 * bestDice
-                        }
-                    }
-                }
-            val durationScore =
-                if (durationMs <= 0L || candidateDurationMs <= 0L) {
-                    0.0
-                } else {
-                    when (abs(durationMs - candidateDurationMs)) {
-                        in 0..2_000 -> 25.0
-
-                        in 2_001..5_000 -> 18.0
-
-                        in 5_001..10_000 -> 8.0
-
-                        in 10_001..20_000 -> 0.0
-
-                        // 相差超过 20 秒多半是 Live / 翻唱版本，直接降到可信阈值以下。
-                        else -> -40.0
-                    }
-                }
-            return titleScore + artistScore + durationScore
-        }
-
-        private fun isMatchableTitle(name: String): Boolean = normalize(name).length >= 2
-
-        private fun isUnknownArtist(artist: String): Boolean {
-            val trimmed = artist.trim()
-            if (trimmed.isBlank()) return true
-            val normalized = normalize(trimmed)
-            return normalized.isBlank() ||
-                normalized == "未知艺人" ||
-                normalized == "未知歌手" ||
-                normalized == "unknown" ||
-                normalized == "unknownartist" ||
-                normalized == "variousartists"
-        }
-
-        private fun splitArtists(artist: String): List<String> =
-            artist
-                .split('/', '&', ',', '，', '、', ';', '；')
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-                .ifEmpty { listOf(artist) }
-
-        internal fun normalize(text: String): String =
-            buildString {
-                for (ch in text.lowercase()) {
-                    if (ch.isLetterOrDigit()) append(ch)
-                }
-            }
-
-        /** Sørensen–Dice coefficient over character bigrams; 1.0 for identical strings. */
-        internal fun dice(
-            a: String,
-            b: String,
-        ): Double {
-            if (a == b) return 1.0
-            if (a.length < 2 || b.length < 2) return 0.0
-            val left = HashMap<String, Int>()
-            for (i in 0 until a.length - 1) {
-                val gram = a.substring(i, i + 2)
-                left[gram] = (left[gram] ?: 0) + 1
-            }
-            var overlap = 0
-            for (i in 0 until b.length - 1) {
-                val gram = b.substring(i, i + 2)
-                val count = left[gram] ?: 0
-                if (count > 0) {
-                    overlap++
-                    left[gram] = count - 1
-                }
-            }
-            return 2.0 * overlap / ((a.length - 1) + (b.length - 1))
-        }
+        ): Double =
+            TrackMetadataMatcher.matchScore(
+                name = name,
+                artist = artist,
+                durationMs = durationMs,
+                candidateName = candidateName,
+                candidateArtist = candidateArtist,
+                candidateDurationMs = candidateDurationMs,
+            )
 
         private fun Song.toMatch(): OnlineTrackMatch =
             OnlineTrackMatch(

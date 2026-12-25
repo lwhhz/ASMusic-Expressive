@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Search
 import com.asmusic.expressive.ui.port.ImportFlowArguments
 import com.asmusic.expressive.ui.port.ImportFlowIds
 import com.asmusic.expressive.ui.port.PlaylistKindUi
@@ -275,6 +276,17 @@ private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppC
                         ),
                     )
                 }
+                if (PlaylistCapabilityIds.ADAPT_METADATA in target.capabilities) {
+                    add(
+                        PlaylistActionSpec(
+                            id = "folder-adapt",
+                            label = "联网适配",
+                            icon = Icons.Rounded.Search,
+                            priority = 7,
+                            contentDescription = "联网匹配歌曲的标题、歌手、专辑与封面",
+                        ),
+                    )
+                }
                 if (PlaylistCapabilityIds.REAUTHORIZE in target.capabilities) {
                     add(
                         PlaylistActionSpec(
@@ -322,6 +334,12 @@ private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppC
     playlistActions.registerHandler("folder-reauthorize") { target ->
         controller.startImportFlow(
             flowId = ImportFlowIds.FOLDER_REAUTH,
+            arguments = mapOf(ImportFlowArguments.PLAYLIST_ID to target.playlistId),
+        )
+    }
+    playlistActions.registerHandler("folder-adapt") { target ->
+        controller.startImportFlow(
+            flowId = ImportFlowIds.FOLDER_ADAPT,
             arguments = mapOf(ImportFlowArguments.PLAYLIST_ID to target.playlistId),
         )
     }

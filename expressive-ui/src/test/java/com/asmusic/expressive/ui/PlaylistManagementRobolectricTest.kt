@@ -233,11 +233,57 @@ class PlaylistManagementRobolectricTest {
         rule.onNodeWithContentDescription("歌单管理").performClick()
         waitForText("重新扫描")
         waitForText("重新授权")
+        waitForText("联网适配")
         rule.onNodeWithText("重新扫描").performClick()
 
         waitForText("重新扫描文件夹")
         waitForText("已重新扫描《Albums》：保留 2 首，新增 0 首，移除 0 首")
         assertEquals(ImportFlowIds.FOLDER_RESCAN, request?.flowId)
+        assertEquals("9002", request?.arguments?.get(ImportFlowArguments.PLAYLIST_ID))
+    }
+
+    @Test
+    fun folderPlaylistMenuStartsAdaptMetadataFlowWithPlaylistId() {
+        val seed = FakeMusicState()
+        val treeUri = "content://com.android.externalstorage.documents/tree/primary%3AMusic%2FAlbums"
+        seed.addLocalPlaylist(
+            name = "Albums",
+            originId = PlaylistOriginIds.FOLDER,
+            metadata = mapOf(FolderPlaylistMeta.KEY_TREE_URI to treeUri),
+            tracks = seed.tracks.take(2),
+        )
+        var request: ImportFlowRequest? = null
+        seed.importFlow =
+            ImportFlowPort { started, onUpdate ->
+                request = started
+                onUpdate(
+                    ImportFlowUpdate(
+                        title = "联网适配歌曲信息",
+                        steps = listOf(ImportStepUi("match", "联网匹配歌曲信息", ImportStepStateUi.Done, "已匹配 2/2 首")),
+                        done = 2,
+                        total = 2,
+                        detail = "适配完成",
+                    ),
+                )
+                ImportFlowResult(
+                    phase = ImportFlowPhaseUi.Completed,
+                    message = "已完成联网适配《Albums》：2/2 首匹配成功",
+                    actionLabel = "完成",
+                    playlistId = "9002",
+                )
+            }
+        mount(fakePorts(seed))
+        openLibrary()
+        scrollAndClick("Albums")
+        waitForText("2 首歌曲")
+
+        rule.onNodeWithContentDescription("歌单管理").performClick()
+        waitForText("联网适配")
+        rule.onNodeWithText("联网适配").performClick()
+
+        waitForText("联网适配歌曲信息")
+        waitForText("已完成联网适配《Albums》：2/2 首匹配成功")
+        assertEquals(ImportFlowIds.FOLDER_ADAPT, request?.flowId)
         assertEquals("9002", request?.arguments?.get(ImportFlowArguments.PLAYLIST_ID))
     }
 

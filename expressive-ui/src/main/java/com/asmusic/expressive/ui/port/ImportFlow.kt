@@ -58,6 +58,7 @@ object ImportFlowIds {
     const val FOLDER_PLAYLIST: String = "folder-playlist"
     const val FOLDER_RESCAN: String = "folder-rescan"
     const val FOLDER_REAUTH: String = "folder-reauthorize"
+    const val FOLDER_ADAPT: String = "folder-adapt"
 }
 
 /** 导入流程参数键：由来源贡献者与宿主处理器共同约定，界面只透传。 */

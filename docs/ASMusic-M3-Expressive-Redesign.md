@@ -1033,3 +1033,23 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 扩展性：分档策略（`PlatformQualityPolicy`）、错误分类 / 文案（`PlatformStreamPolicy`）与网络取流（`PlatformStreamResolver`）三层分离；取流器通过注入 `ensureReady` / `isLoggedIn` / `kugouAuth` / `firstPlayable` / `fetch` 适配假服务与并发探测，后续新增平台只需补策略分支与请求构造；状态层统一用 `StreamOutcome`，不把失败原因塞进字符串。
 - 局限：当前 QQ 账号非 VIP，真机只验证了 320 / 无损被上游 `104003` 拒绝后向 128 回退的真实路径，320 / flac 成功返回的高档位路径由假服务单测覆盖；酷狗免费曲虽 `status=1` 但各档位实际均返回 `qu128`，高会员档位成功路径同样由单测覆盖；真机音质由设置页「Wi‑Fi 音质」驱动，播放页手动音质切换入口在 expressive-ui 暂未找到调用点，留待后续确认。酷狗详情日志重复与既有编译告警不在本批范围。
 - 下一批：**4.4.4 全平台真机回归与文档收尾**（QQ / 酷狗 / 网易云搜索、详情、取流、登录态综合回归，版本与发布说明更新，按总文档 33.3 走 `1.4.0-pre.8-expressive` Release 流程）。
+
+## 38. 歌曲封面平台圆点与 1.4.0-pre.8-expressive Release（2026-12-25）
+
+### 38.1 歌曲封面平台圆点
+- **需求**：列表歌曲（不含播放页大封面）封面左下角与底部播放器歌曲封面左下角增加平台标识；QQ 用绿色、酷狗用蓝色；按用户补充要求**不要图标或字母，纯色圆点即可**。
+- **实现**：新增 `expressive-ui/.../components/PlatformCoverDot.kt`：
+  - `platformCoverDotStyle(platformId)` 纯函数映射：`tx` / `qq` → 绿色 `0xFF0E9F5B`、语义「QQ 音乐」；`kg` / `kugou` → 蓝色 `0xFF1479E8`、语义「酷狗音乐」；其余平台（网易云 `wy`、本地 `local` 等）返回 `null`，不渲染任何节点。色值取自平台品牌色相并略压暗，在浅色 / 深色封面与主题下保持清晰可辨。
+  - `PlatformCoverDot` 为 12dp `CircleShape` 纯色圆点，无文字、无图标、无点击行为，使用 `clearAndSetSemantics` 仅提供平台读屏语义，不增加触控目标，不影响列表行点击。
+  - 新增 `SongCover` 共用包装：保持 `CoverArt` 为封面本体，在左下角内缩 3dp 叠加 `PlatformCoverDot`。`TrackRow`（搜索结果、每日精选、歌单 / 专辑 / 歌手详情、播放队列等所有歌曲列表行）与 `ExpressiveApp` 的底部悬浮播放器 `MiniPlayerBar` 改用 `SongCover`；播放页大封面仍直接使用 `CoverArt`，不显示圆点，符合「不是播放页的」约定。
+- **测试**：新增 `PlatformCoverDotRobolectricTest`（3 项）：平台映射与色值（QQ 绿 / 酷狗蓝，其他平台为 null）；`TrackRow` 在 QQ / 酷狗显示对应圆点、网易云不显示；`ExpressiveApp` 底部播放器当前曲从 QQ 切到酷狗再切到网易云时，圆点语义随当前歌曲切换并在网易云时消失。
+- **验证**：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（25 套件 / **162 项**，0 失败；较 4.4.3 +1 套件 / +3 项）、`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest`（70 套件 / **410 项**，0 失败）全部通过；`:androidApp:assembleRelease` R8 + `lintVitalRelease` 通过（0 errors / 0 warnings）。
+- **自查评审**：圆点仅作为视觉 + 读屏标记，列表与底栏共用 `SongCover`，后续新增平台只需扩展 `platformCoverDotStyle` 一处映射；未引入新依赖，未触碰 `CoverArt` 既有形状与加载逻辑；播放页大封面与歌单 / 专辑封面不受影响。按用户要求未做真机功能测试，由用户自行验收。
+
+### 38.2 1.4.0-pre.8-expressive Release
+- **版本**：`versionCode` 88 → 89、`versionName` → `1.4.0-pre.8-expressive`（`README.md` 同步）。本版汇总 pre.7 之后的提交：4.4.0 真机接口探测与导入页键盘 / 最近搜索标签修复（`da2d2cf`、`e3f328b`）、4.4.1 QQ 登录搜索与酷狗 dfid / 登录态修复（`9b590a0`）、4.4.2 QQ / 酷狗搜索分组与详情补全及元数据匹配接入（`88c4482`）、4.4.3 QQ / 酷狗原生取流与分档回退（`fec92d1`），以及本批歌曲封面平台圆点（`b4607ef`）。
+- **跳过项**：按用户要求跳过 4.4.4 全平台真机回归，直接构建并发布本版，由用户自行在真机验收功能；4.4.4 剩余回归与后续任务待用户反馈后再继续。
+- **构建与产物**：`:androidApp:assembleRelease` 成功（R8 压缩优化 + `lintVitalRelease` 0 errors / 0 warnings），`zipalign -p 4` + Android 调试证书签名（证书 SHA-256 `7c81667e8bdc2adc769112a4a5728ed3ce2c6830820d417bee8d056881f4e3fa`，与 pre.6 / pre.7 一致，可直接覆盖安装）。`dist/ASMusic-1.4.0-pre.8-expressive-arm64.apk` 24,079,024 B、SHA-256 `520bab73cf37c0f2520e9145562d34bab20609825f1eec8f09d336f29087d2f8`；同步生成 `dist/ASMusic-1.4.0-pre.8-expressive-source.zip`、`dist/RELEASE_NOTES.md` 与 `dist/SHA256SUMS.txt`。
+- **真机推送**：Release APK 已通过 `adb -s 3B15AV00WL600000 install -r` 覆盖安装到 PLK110 真机并保留数据；确认 `versionCode=89`、`versionName=1.4.0-pre.8-expressive`。按用户要求未进行功能走查（未验证圆点显示、取流等），等待用户自行验收反馈。
+- **发布**：提交并推送 `origin main` 与 tag `v1.4.0-pre.8-expressive`，在 GitHub 创建 pre-release 并上传 APK、源码快照与 `SHA256SUMS.txt`（远端 digest 与本地一致）。
+- **后续**：等待用户真机验收反馈；如有问题优先修复并重新构建，否则继续 4.4.4 剩余收尾 / 下一阶段任务。

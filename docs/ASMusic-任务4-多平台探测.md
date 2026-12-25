@@ -157,3 +157,31 @@
 - **酷狗详情补充**：
   - `/artist/detail?id=9895911` 的 `long_intro` 为 `[]`、`intro` 为「周杰伦音乐集」，客户端需在 `long_intro` 为空时回退 `intro`；`/artist/albums`、`/artist/audios`、`/album/detail`、`/album/songs` 与 `/artist/detail` 一样均携带 `Authorization` 头调用。
   - 专辑曲目里的 `authors` 可能为单对象 `{author_id,author_name}` 而非数组；`base.album_audio_id` 为平台扩展 id，客户端写入 `Song.platformExtra` 兜底；`album_info.cover` 为 http 模板 URL，统一升 https 并替换 `{size}`。
+
+## 8. 4.4.3 取流与音质实施后回填（2026-12-25）
+
+### 8.1 QQ `/getMusicPlay`（`resType=full`）
+- **请求**：`GET /getMusicPlay?songmid=<mid>&mediaId=<file.media_mid 或 strMediaMid>&quality=<flac|320|128>&resType=full`；`mediaId` 必须与曲目 `file.media_mid` 一致（缺失时回退 `songmid`），否则上游返回 `result=104003` 或生成错误文件名。真机《Crystals》：`songmid=002JgdEz2GScan`、`mediaId=00339vHr3MPVw1`。
+- **响应**：`data.playUrl[<songmid>]` 含 `url` 与 `error`；`data.req_0.data.midurlinfo[0]` 含 `result`、`purl`、`filename` 等，`data.req_0.data.sip[]` 为 CDN 前缀数组（多个候选）。成功时 `result=0` 且 `purl` 非空（如 `M50000339vHr3MPVw1.mp3`），候选地址为 `sip + "/" + purl`；`playUrl[songmid].error` 在成功时为布尔 `false`，不能把 `false.toString()` 当作错误文案。`result=104003` 且 `purl` 为空、`error` 为「暂无播放链接」表示当前账号无权限或该档位不可用；`result=101404` / 含「不存在」「下架」表示媒体缺失。
+- **实测档位**：非 VIP 账号免费曲《Crystals》请求 `filename=["M500002JgdEz2GScan00339vHr3MPVw1.mp3"]`（128）成功；`M800002JgdEz2GScan00339vHr3MPVw1.mp3`（320）与 `F000002JgdEz2GScan00339vHr3MPVw1.flac`（flac）均 `result=104003`（无 `purl`）。刷新 token 后直连上游复核多首 `pay=0` 曲目均为 flac / 320 = `104003`、128 = `result=0` + `M500...` 文件名。`http://aqqmusic.tc.qq.com/...` 升 `https://` 后可正常 206 播放。客户端只允许 HTTPS，并按 `flac → 320 → 128` 逐档回退，实际生效档位写回 `currentQualityLevel`（本账号均落为 `standard`）。
+
+### 8.2 酷狗 `/song/url`
+- **请求**：`GET /song/url?hash=<hash>&album_audio_id=<platformExtra 纯数字或 0>&quality=<flac|320|128>`；登录 cookie 与 dfid 通过 `Authorization: token=...;userid=...;dfid=...`（无空格分号分隔）传递，**不能放进 URL 查询串**（访问日志只应出现 hash / album_audio_id / quality）。真机《学猫叫》（腾格尔）：`hash=28B69DC776814C2B2AD3BDFF66DEA346`、`album_audio_id=954245981`。
+- **响应**：成功为 `status=1`，`url` 与 `backupUrl` 为字符串数组（可能为空数组或单串，需兼容），客户端合并去重后逐个升级 HTTPS 并 3 秒预算内并发探测；`fsandroid.kugou.com`、`fsmobile.tx.kugou.com` 等主机 HTTPS 可返回 206。失败：`status=2` 或 `fail_process` 含 `pkg` / `buy` 表示无版权或无会员权限（未登录时优先提示先登录）；`error_code/errcode=152` 或 `errcode=20028` 表示登录失效 / 缺少验证（需重新登录或补 dfid）。URL 文件名中的 `qu128` 为实际 128k 标识，不能只看请求档位。
+- **实测档位**：登录态下免费曲《学猫叫》`quality=flac`、`quality=320`、`quality=128` 均 `status=1`，但返回的 URL 全部为 `..._qu128_...mp3`（如 `ap1005_us2578400043_df0qfbqr21ju780p0vnn3pnwn5_pi2_mx954245981_qu128_pa151369488_ct441300_s85766628.mp3`），因此三档实际都只能播 128，客户端按实际文件/档位上报 `standard`；另一免费探测曲《学猫叫(童声版)》（`hash=9BA6C1B2FFFCDE40194130FFF250D8E2`、`album_audio_id=252477673`）flac / 320 / 128 同样 `status=1`。
+- **`quality` 请求阶梯**：标准 / 较高只请求 `128`；高品质请求 `320 → 128`；无损及以上请求 `flac → 320 → 128`；仅 `status=1` 且探测到可播地址才算成功，否则向下回退；登录失效 / 未登录 / 媒体缺失 / 服务未就绪不再继续降低档位。
+
+### 8.3 真机四档回退实测（PLK110，`3B15AV00WL600000`）
+| 平台 / 曲目 | 请求档位（Wi‑Fi 音质） | 实际请求序列 | 最终 URL 实际档位 | 快照 `currentQualityLevel` |
+| --- | --- | --- | --- | --- |
+| QQ《Crystals》`8265605851496456091` | `standard` | `M500`（128） | 128 | `standard` |
+| QQ《Crystals》 | `exhigh` | `M800`（320）→ `M500`（128） | 128 | `standard` |
+| QQ《Crystals》 | `lossless` | `F000`（flac）→ `M800`（320）→ `M500`（128） | 128 | `standard` |
+| QQ《学猫叫（童声版）》`6438197594564481499` | `lossless` | flac → 320 → `M500001SRRGK2eJE8I.mp3` | 128 | `standard` |
+| 酷狗《学猫叫》（腾格尔）`9057574071064054646` | `lossless` | `quality=flac` → `320` → `128` | `qu128`（128） | `standard` |
+| 酷狗《学猫叫》（腾格尔） | `exhigh` | `quality=320` → `128` | `qu128`（128） | `standard` |
+| 酷狗《学猫叫》（腾格尔） | `standard` | `quality=128` | `qu128`（128） | `standard` |
+
+- 真机日志中酷狗取流 URL 均为 `hash/album_audio_id/quality`，无 `cookie/dfid/token`；QQ 与酷狗均未出现要求导入 JS 音源提示；应用进程 logcat 未见登录凭据或播放 URL 参数泄漏。
+- 验证使用的 10 分钟 URL 缓存以 `歌曲 id:请求档位` 为 key，缓存值保存 `url + 实际生效档位`；切档 / 清缓存后强制停止并重启保证 `cached=false`。账号确认 / 登出会清空内存取流缓存。
+- 当前账号限制：QQ 非 VIP，320 / 无损真实成功路径无法在真机出现；酷狗免费曲只返回 128。两家的高档位成功路径由 `PlatformStreamResolverTest` 假服务覆盖，真机回归只能确认“逐档向下回退 + 实际档位如实回写”。

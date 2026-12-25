@@ -31,7 +31,13 @@ class OfficialStreamPolicyTest {
         assertFalse(OfficialStreamPolicy.shouldFallbackToOfficial(MusicPlatform.Local))
 
         assertTrue(OfficialStreamPolicy.failureMessage(MusicPlatform.Netease).contains("官方接口"))
-        assertTrue(OfficialStreamPolicy.failureMessage(MusicPlatform.QQMusic).contains("JS 音源"))
+        val qqFailure = OfficialStreamPolicy.failureMessage(MusicPlatform.QQMusic)
+        assertTrue(qqFailure.contains("QQ 音乐"))
+        assertFalse(qqFailure.contains("JS 音源"))
+        val kugouFailure =
+            OfficialStreamPolicy.failureMessage(MusicPlatform.Kugou, StreamFailureReason.LoginExpired)
+        assertTrue(kugouFailure.contains("酷狗音乐登录已失效"))
+        assertFalse(kugouFailure.contains("JS 音源"))
     }
 
     @Test

@@ -32,14 +32,14 @@ internal class PlaybackQualitySwitcher(
     private val currentSong: () -> Song?,
     private val downloadedKeys: () -> Set<String>,
     private val defaultQuality: () -> String,
-    private val resolveStream: suspend (Song, String) -> ResolvedStream?,
+    private val resolveStream: suspend (Song, String) -> StreamOutcome,
     private val currentPositionMs: () -> Long,
     private val isPlaying: () -> Boolean,
     private val playUrl: (song: Song, url: String, quality: String, autoPlay: Boolean, startPositionMs: Long) -> Unit,
     private val applyResult: (qualityOverride: String?, quality: SongQuality, positionMs: Long, playing: Boolean) -> Unit,
     private val writeSnapshot: () -> Unit,
     private val toast: (String) -> Unit,
-    private val failureMessage: (MusicPlatform) -> String,
+    private val failureMessage: (MusicPlatform, StreamFailureReason?) -> String,
 ) {
     private var job: Job? = null
 
@@ -60,26 +60,27 @@ internal class PlaybackQualitySwitcher(
         val token = gate.begin()
         val newJob =
             scope.launch {
-                val resolved =
+                val outcome =
                     runCatching { resolveStream(song, requestedQuality) }
                         .onFailure { if (it is CancellationException) throw it }
                         .getOrNull()
                 if (!isActive || !gate.isCurrent(token)) return@launch
                 val current = currentSong()
                 if (current?.id != song.id || current.platform != song.platform) return@launch
-                if (resolved == null) {
+                val stream = outcome?.stream
+                if (stream == null) {
                     // Keep the old stream, override and position untouched on failure.
-                    toast(failureMessage(song.platform))
+                    toast(failureMessage(song.platform, outcome?.failure))
                     return@launch
                 }
                 val position = currentPositionMs().coerceAtLeast(0L)
                 val wasPlaying = isPlaying()
                 // Prepare the replacement stream at the same position and keep the
                 // old paused/playing state; a paused switch must not reset progress.
-                playUrl(song, resolved.url, requestedQuality, wasPlaying, position)
+                playUrl(song, stream.url, requestedQuality, wasPlaying, position)
                 applyResult(
                     level,
-                    SongQuality(AudioQuality.from(resolved.effectiveLevel)),
+                    SongQuality(AudioQuality.from(stream.effectiveLevel)),
                     position,
                     wasPlaying,
                 )

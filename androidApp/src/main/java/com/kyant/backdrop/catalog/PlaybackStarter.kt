@@ -71,9 +71,9 @@ internal class PlaybackStarter(
     private val localPlaybackUri: suspend (Song) -> String?,
     private val targetQuality: () -> String,
     private val beforeResolve: (Song) -> Unit,
-    private val resolveUrl: suspend (Song) -> String?,
+    private val resolveOutcome: suspend (Song) -> StreamOutcome,
     private val shouldWaitForCache: () -> Boolean,
-    private val failureMessage: (Song) -> String,
+    private val failureMessage: (Song, StreamFailureReason?) -> String,
     private val onPlaybackUnavailable: (String) -> Unit,
     private val onStreamPlayed: (Song) -> Unit = {},
     private val timingLog: (String) -> Unit,
@@ -131,14 +131,15 @@ internal class PlaybackStarter(
                     return@launch
                 }
                 val tResolveStart = now()
-                val url = withContext(Dispatchers.IO) { resolveUrl(song) }
+                val outcome = withContext(Dispatchers.IO) { resolveOutcome(song) }
+                val url = outcome.stream?.url
                 timingLog(
                     "start song=${song.id} resolve=${now() - tResolveStart}ms url=" +
                         "${if (url.isNullOrBlank()) "null" else "ok"}",
                 )
                 if (!isActive || token != currentToken()) return@launch
                 if (url.isNullOrBlank()) {
-                    onPlaybackUnavailable(failureMessage(song))
+                    onPlaybackUnavailable(failureMessage(song, outcome.failure))
                 } else {
                     if (shouldWaitForCache()) {
                         // Buffer the whole track first so progress never jumps because of

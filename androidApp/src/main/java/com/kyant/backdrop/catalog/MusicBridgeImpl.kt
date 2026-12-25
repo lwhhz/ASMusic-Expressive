@@ -343,7 +343,7 @@ class MusicBridgeImpl(
     )
 
     /** Resolved LX script URLs, valid for a short window to avoid re-running the script. */
-    private val scriptUrlCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+    private val scriptUrlCache = java.util.concurrent.ConcurrentHashMap<String, CachedStream>()
 
     /**
      * 脚本导入 / 持久化 / 启用删除都在 ScriptRepository 里；脚本变化时清掉解析缓存，
@@ -371,12 +371,13 @@ class MusicBridgeImpl(
                     val position = st.positionMs
                     scope.launch {
                         val tResolve = System.currentTimeMillis()
-                        val url = withContext(Dispatchers.IO) { resolveUrl(song) }
+                        val outcome = withContext(Dispatchers.IO) { resolveUrlOutcome(song) }
+                        val url = outcome.stream?.url
                         timingLog(
                             "resolve song=${song.id} ${System.currentTimeMillis() - tResolve}ms url=${if (url.isNullOrBlank()) "null" else "ok"}",
                         )
                         if (url.isNullOrBlank()) {
-                            showToast("重试失败：请检查网络或音源")
+                            showToast(OfficialStreamPolicy.failureMessage(song.platform, outcome.failure))
                         } else {
                             player.playUrl(song, url, quality)
                             player.seek(position)
@@ -991,9 +992,16 @@ class MusicBridgeImpl(
     private fun onPlatformConfirmed(
         platform: MusicPlatform,
         status: QrLoginStatus,
-    ) = platformAccountSession.onConfirmed(platform, status)
+    ) {
+        // 切换 / 确认平台账号后旧的签名 URL 不再保证有效，清掉取流缓存。
+        scriptUrlCache.clear()
+        platformAccountSession.onConfirmed(platform, status)
+    }
 
-    private fun onPlatformLogout(platform: MusicPlatform) = platformAccountSession.onLogout(platform)
+    private fun onPlatformLogout(platform: MusicPlatform) {
+        scriptUrlCache.clear()
+        platformAccountSession.onLogout(platform)
+    }
 
     // 恢复 / 序列化都在 AccountStore 里。
     private val accountStore = AccountStore(config)
@@ -1012,7 +1020,10 @@ class MusicBridgeImpl(
     private val neteaseAccountSession by lazy {
         NeteaseAccountSession(
             saveCookie = { value -> config.cookie = value },
-            clearCache = { cache.clearData() },
+            clearCache = {
+                cache.clearData()
+                scriptUrlCache.clear()
+            },
             fetchProfile = { api.profile() },
             setLoggedIn = { value -> st.loggedIn = value },
             setNickname = { value -> st.nickname = value },
@@ -1145,9 +1156,9 @@ class MusicBridgeImpl(
             localPlaybackUri = { song -> localPlaybackUri(song) },
             targetQuality = { targetQualityLevel() },
             beforeResolve = { song -> st.removeDownloadedKey(song.platformKey) },
-            resolveUrl = { song -> resolveUrl(song) },
+            resolveOutcome = { song -> resolveUrlOutcome(song) },
             shouldWaitForCache = { st.waitForCache },
-            failureMessage = { song -> OfficialStreamPolicy.failureMessage(song.platform) },
+            failureMessage = { song, reason -> OfficialStreamPolicy.failureMessage(song.platform, reason) },
             onPlaybackUnavailable = { message ->
                 st.playing = false
                 val failedSong = st.currentSong
@@ -1403,7 +1414,7 @@ class MusicBridgeImpl(
             currentSong = { st.currentSong },
             downloadedKeys = { st.downloadedSongKeys },
             defaultQuality = { defaultQualityLevel() },
-            resolveStream = { song, requested -> resolveStream(song, requested) },
+            resolveStream = { song, requested -> streamResolver.resolveOutcome(song, requested) },
             currentPositionMs = { st.positionMs },
             isPlaying = { st.playing },
             playUrl = { song, url, quality, autoPlay, startPositionMs ->
@@ -1417,7 +1428,7 @@ class MusicBridgeImpl(
             },
             writeSnapshot = { writeCurrentPlayback() },
             toast = { message -> showToast(message) },
-            failureMessage = { platform -> OfficialStreamPolicy.qualityFailureMessage(platform) },
+            failureMessage = { platform, reason -> OfficialStreamPolicy.qualityFailureMessage(platform, reason) },
         )
     }
 
@@ -1689,9 +1700,9 @@ class MusicBridgeImpl(
     private val playbackUrlResolver by lazy {
         PlaybackUrlResolver(
             targetQuality = { targetQualityLevel() },
-            resolveStream = { song, quality -> resolveStream(song, quality) },
+            resolveStream = { song, quality -> streamResolver.resolveOutcome(song, quality) },
             onQualityUnavailable = { st.currentQuality = null },
-            onScriptQuality = { level -> markScriptQuality(level) },
+            onResolvedQuality = { level -> markScriptQuality(level) },
         )
     }
 
@@ -1701,10 +1712,25 @@ class MusicBridgeImpl(
         qualityLevel: String? = null,
     ): String? = playbackUrlResolver.resolve(song, updatePlaybackQuality, qualityLevel)
 
+    private suspend fun resolveUrlOutcome(
+        song: Song,
+        updatePlaybackQuality: Boolean = true,
+        qualityLevel: String? = null,
+    ): StreamOutcome = playbackUrlResolver.resolveOutcome(song, updatePlaybackQuality, qualityLevel)
+
     /**
      * Pure stream resolution for [requestedQuality]. Does not mutate playback state;
      * callers decide whether the result is still current before applying it.
      */
+
+    private val platformStreamResolver by lazy {
+        PlatformStreamResolver(
+            ensureReady = { platform -> ensureMusicApiReady(platform) },
+            isLoggedIn = { platform -> platform in st.loggedInPlatforms },
+            kugouAuth = { kugouSession.cookieParam(config.cookieKg) },
+            firstPlayable = { candidates, budget -> streamProber.firstPlayable(candidates, budget) },
+        )
+    }
 
     private val streamResolver: StreamResolver by lazy {
         StreamResolver(
@@ -1720,13 +1746,9 @@ class MusicBridgeImpl(
                     ResolvedStream(stream.url, stream.level)
                 }
             },
+            platformStream = { song, quality -> platformStreamResolver.resolve(song, quality) },
         )
     }
-
-    private suspend fun resolveStream(
-        song: Song,
-        requestedQuality: String,
-    ): ResolvedStream? = streamResolver.resolve(song, requestedQuality)
 
     private val streamProber by lazy { StreamProber(probeHttp, CANDIDATE_PROBE_BUDGET_MS) }
 

@@ -11,11 +11,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Shared policy for the official Netease stream fallback.
+ * Shared policy for stream resolution priority and Netease official fallback.
  *
- * JS sources stay the first choice. When they are absent or fail, Netease
- * songs fall back to the official player/url endpoints, while other platforms
- * still require an enabled JS source.
+ * JS sources stay the first choice for Netease; when they are absent or fail,
+ * Netease songs fall back to the official player/url endpoints. QQ / Kugou use
+ * built-in platform resolution first and only fall back to JS sources when the
+ * user has enabled them; failure copy is reason-aware (see [PlatformStreamPolicy]).
  */
 internal object OfficialStreamPolicy {
     /** Total budget for one official stream resolution (all levels + legacy API). */
@@ -62,25 +63,39 @@ internal object OfficialStreamPolicy {
         }
     }
 
-    fun failureMessage(platform: MusicPlatform): String =
+    fun failureMessage(
+        platform: MusicPlatform,
+        reason: StreamFailureReason? = null,
+    ): String =
         when (platform) {
             MusicPlatform.Netease -> {
                 "无法播放：JS 音源与网易云官方接口均未返回可用地址"
             }
 
-            else -> {
-                "无法播放：请先导入并启用支持${platform.label}的 JS 音源"
+            MusicPlatform.QQMusic, MusicPlatform.Kugou -> {
+                PlatformStreamPolicy.failureMessage(platform, reason, switchingQuality = false)
+            }
+
+            MusicPlatform.Local -> {
+                "无法播放：本地文件不可用"
             }
         }
 
-    fun qualityFailureMessage(platform: MusicPlatform): String =
+    fun qualityFailureMessage(
+        platform: MusicPlatform,
+        reason: StreamFailureReason? = null,
+    ): String =
         when (platform) {
             MusicPlatform.Netease -> {
                 "无法解析当前音质：JS 音源与网易云官方接口均未返回可用地址"
             }
 
-            else -> {
-                "无法解析当前音质：请先导入并启用支持${platform.label}的 JS 音源"
+            MusicPlatform.QQMusic, MusicPlatform.Kugou -> {
+                PlatformStreamPolicy.failureMessage(platform, reason, switchingQuality = true)
+            }
+
+            MusicPlatform.Local -> {
+                "无法解析当前音质：本地文件使用保存时的音质"
             }
         }
 

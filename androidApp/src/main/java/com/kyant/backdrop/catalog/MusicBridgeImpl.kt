@@ -508,7 +508,8 @@ class MusicBridgeImpl(
         originId: String,
         metadata: Map<String, String>,
         songs: List<Song>,
-    ): LocalPlaylist? = localPlaylistRepo.createSourced(name, originId, metadata, songs)
+        coverUrl: String?,
+    ): LocalPlaylist? = localPlaylistRepo.createSourced(name, originId, metadata, songs, coverUrl)
 
     override suspend fun replaceLocalPlaylistSongs(
         id: String,

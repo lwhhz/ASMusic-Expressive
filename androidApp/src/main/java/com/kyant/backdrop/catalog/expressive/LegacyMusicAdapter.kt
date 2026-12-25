@@ -24,7 +24,13 @@ import com.asmusic.expressive.ui.port.ImportFlowArguments
 import com.asmusic.expressive.ui.port.ImportFlowIds
 import com.asmusic.expressive.ui.port.ImportFlowPhaseUi
 import com.asmusic.expressive.ui.port.ImportFlowPort
+import com.asmusic.expressive.ui.port.ImportFlowRequest
 import com.asmusic.expressive.ui.port.ImportFlowResult
+import com.asmusic.expressive.ui.port.ImportFlowSpec
+import com.asmusic.expressive.ui.port.ImportFlowUpdate
+import com.asmusic.expressive.ui.port.ImportInputRecognitionUi
+import com.asmusic.expressive.ui.port.ImportSaveRequestUi
+import com.asmusic.expressive.ui.port.InteractiveImportFlowPort
 import com.asmusic.expressive.ui.port.LibraryPort
 import com.asmusic.expressive.ui.port.LyricsPort
 import com.asmusic.expressive.ui.port.LyricsUi
@@ -157,7 +163,12 @@ class LegacyMusicAdapter(
     private val metadataSourceRegistry: MetadataSourceRegistry by lazy {
         MetadataSourceRegistry(
             listOf(
-                NeteaseMetadataSource { query -> bridge.search(query) },
+                NeteaseMetadataSource(
+                    searchProvider = { query -> bridge.search(query) },
+                    detailProvider = { sourceId ->
+                        sourceId.toLongOrNull()?.takeIf { it > 0L }?.let { id -> bridge.songDetail(id) }
+                    },
+                ),
             ),
         )
     }
@@ -169,6 +180,24 @@ class LegacyMusicAdapter(
     /** 歌单链接导入：真实 HTTP 传输、解析器注册表与网易云曲目加载器在此接线。 */
     internal val playlistLinkImportHost: PlaylistLinkImportHost by lazy {
         PlaylistLinkImportHost(bridge)
+    }
+
+    /** 链接导入主流程：解析 → 批量匹配 → 结果确认 → 保存为带来源元数据的本地歌单。 */
+    private val playlistLinkImportFlow: PlaylistLinkImportFlow by lazy {
+        PlaylistLinkImportFlow(
+            identify = playlistLinkImportHost::identify,
+            resolve = playlistLinkImportHost::resolve,
+            matcher = PlaylistTrackBatchMatcher(trackMetadataMatcher),
+            createPlaylist = { name, coverUrl, originId, metadata, songs ->
+                bridge.createSourcedLocalPlaylist(
+                    name = name,
+                    originId = originId,
+                    metadata = metadata,
+                    songs = songs,
+                    coverUrl = coverUrl,
+                )
+            },
+        )
     }
 
     private val adaptationMatchCache: AdaptationMatchCache by lazy {
@@ -235,39 +264,57 @@ class LegacyMusicAdapter(
     }
 
     private val importsPort: ImportFlowPort =
-        ImportFlowPort { request, onUpdate ->
-            val result =
-                when (request.flowId) {
-                    ImportFlowIds.FOLDER_PLAYLIST -> {
-                        folderImportFlow.runImportFlow(request, onUpdate)
-                    }
+        object : ImportFlowPort, InteractiveImportFlowPort {
+            override fun flowSpecFor(request: ImportFlowRequest): ImportFlowSpec? = playlistLinkImportFlow.flowSpecFor(request)
 
-                    ImportFlowIds.FOLDER_RESCAN, ImportFlowIds.FOLDER_REAUTH -> {
-                        folderMaintenanceFlow.runImportFlow(request, onUpdate)
-                    }
+            override suspend fun inspectInput(
+                request: ImportFlowRequest,
+                text: String,
+            ): ImportInputRecognitionUi = playlistLinkImportFlow.inspectInput(request, text)
 
-                    ImportFlowIds.FOLDER_ADAPT -> {
-                        val playlistId = request.arguments[ImportFlowArguments.PLAYLIST_ID].orEmpty()
-                        if (playlistId.isNotBlank()) adaptingPlaylists.add(playlistId)
-                        try {
-                            folderAdaptationFlow.runImportFlow(request, onUpdate)
-                        } finally {
-                            if (playlistId.isNotBlank()) adaptingPlaylists.remove(playlistId)
+            override suspend fun saveImportResult(request: ImportSaveRequestUi): ImportFlowResult =
+                playlistLinkImportFlow.saveImportResult(request)
+
+            override suspend fun runImportFlow(
+                request: ImportFlowRequest,
+                onUpdate: (ImportFlowUpdate) -> Unit,
+            ): ImportFlowResult {
+                if (request.flowId == ImportFlowIds.PLAYLIST_LINK_IMPORT) {
+                    return playlistLinkImportFlow.runImportFlow(request, onUpdate)
+                }
+                val result =
+                    when (request.flowId) {
+                        ImportFlowIds.FOLDER_PLAYLIST -> {
+                            folderImportFlow.runImportFlow(request, onUpdate)
+                        }
+
+                        ImportFlowIds.FOLDER_RESCAN, ImportFlowIds.FOLDER_REAUTH -> {
+                            folderMaintenanceFlow.runImportFlow(request, onUpdate)
+                        }
+
+                        ImportFlowIds.FOLDER_ADAPT -> {
+                            val playlistId = request.arguments[ImportFlowArguments.PLAYLIST_ID].orEmpty()
+                            if (playlistId.isNotBlank()) adaptingPlaylists.add(playlistId)
+                            try {
+                                folderAdaptationFlow.runImportFlow(request, onUpdate)
+                            } finally {
+                                if (playlistId.isNotBlank()) adaptingPlaylists.remove(playlistId)
+                            }
+                        }
+
+                        else -> {
+                            ImportFlowResult(
+                                phase = ImportFlowPhaseUi.Failed,
+                                message = "当前版本不支持此操作",
+                                actionLabel = null,
+                            )
                         }
                     }
-
-                    else -> {
-                        ImportFlowResult(
-                            phase = ImportFlowPhaseUi.Failed,
-                            message = "当前版本不支持此操作",
-                            actionLabel = null,
-                        )
-                    }
+                if (result.phase == ImportFlowPhaseUi.Completed && request.flowId != ImportFlowIds.FOLDER_ADAPT) {
+                    result.playlistId?.let(::enqueueFolderAdaptation)
                 }
-            if (result.phase == ImportFlowPhaseUi.Completed && request.flowId != ImportFlowIds.FOLDER_ADAPT) {
-                result.playlistId?.let(::enqueueFolderAdaptation)
+                return result
             }
-            result
         }
 
     /** 扫描 / 重扫 / 重新授权完成后在后台自动联网适配；不阻塞进度页返回与播放。 */

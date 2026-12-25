@@ -626,12 +626,13 @@ interface MusicBridge {
 
     suspend fun createLocalPlaylist(name: String): LocalPlaylist? = null
 
-    /** 创建带来源的本地歌单（文件夹、导入等）：保存来源标识、元数据与初始歌曲列表。 */
+    /** 创建带来源的本地歌单（文件夹、导入等）：保存来源标识、元数据与初始歌曲列表；[coverUrl] 为空时回退首曲封面。 */
     suspend fun createSourcedLocalPlaylist(
         name: String,
         originId: String,
         metadata: Map<String, String>,
         songs: List<Song>,
+        coverUrl: String? = null,
     ): LocalPlaylist? = null
 
     /** 整体替换本地歌单歌曲（重扫 / 导入用）；[metadata] 非空时同时替换来源元数据。 */

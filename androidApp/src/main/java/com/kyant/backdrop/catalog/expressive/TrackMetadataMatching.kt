@@ -202,13 +202,23 @@ internal class MetadataSourceRegistry(
     }
 }
 
-/** 网易云元数据来源：复用现有搜索入口，把搜索结果转换成统一候选。 */
+/** 网易云元数据来源：复用现有搜索入口，把搜索结果转换成统一候选；源 ID 可走歌曲详情直连。 */
 internal class NeteaseMetadataSource(
+    private val detailProvider: suspend (String) -> Song? = { null },
     private val searchProvider: suspend (String) -> SearchResults,
 ) : MetadataSource {
     override val platform: MusicPlatform = MusicPlatform.Netease
 
     override suspend fun search(query: String): List<TrackMetadataCandidate> = searchProvider(query).songs.map { it.toMetadataCandidate() }
+
+    override suspend fun lookupBySourceId(sourceId: String): TrackMetadataCandidate? {
+        val clean = sourceId.trim()
+        if (clean.isEmpty()) return null
+        val song = detailProvider(clean) ?: return null
+        if (song.platform != MusicPlatform.Netease) return null
+        val candidate = song.toMetadataCandidate()
+        return candidate.takeIf { it.sourceId == clean }
+    }
 }
 
 internal data class TrackCandidateScore(

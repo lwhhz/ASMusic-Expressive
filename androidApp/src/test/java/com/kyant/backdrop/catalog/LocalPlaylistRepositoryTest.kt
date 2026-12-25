@@ -176,6 +176,41 @@ class LocalPlaylistRepositoryTest {
         }
 
     @Test
+    fun sourcedPlaylistCoverPrefersExplicitCoverAndFallsBackToFirstSong() =
+        runBlocking {
+            val repo = repo()
+            val imported =
+                repo.createSourced(
+                    name = "导入歌单",
+                    originId = LocalPlaylistOrigin.IMPORTED,
+                    metadata = mapOf("importSourceUrl" to "https://music.163.com/playlist?id=123"),
+                    songs = listOf(song(1L).copy(coverUrl = "https://img.example/song.jpg")),
+                    coverUrl = "https://img.example/playlist.jpg",
+                )!!
+            assertEquals(LocalPlaylistOrigin.IMPORTED, imported.originId)
+            assertEquals("https://img.example/playlist.jpg", imported.coverUrl)
+
+            val fallback =
+                repo.createSourced(
+                    name = "首曲封面",
+                    originId = LocalPlaylistOrigin.IMPORTED,
+                    metadata = emptyMap(),
+                    songs = listOf(song(2L).copy(coverUrl = "https://img.example/first.jpg")),
+                )!!
+            assertEquals("https://img.example/first.jpg", fallback.coverUrl)
+
+            val blankCover =
+                repo.createSourced(
+                    name = "空白封面",
+                    originId = LocalPlaylistOrigin.IMPORTED,
+                    metadata = emptyMap(),
+                    songs = listOf(song(3L).copy(coverUrl = "https://img.example/fallback.jpg")),
+                    coverUrl = "   ",
+                )!!
+            assertEquals("https://img.example/fallback.jpg", blankCover.coverUrl)
+        }
+
+    @Test
     fun replaceSongsAndUpdateMetadataPersistAndKeepOrigin() =
         runBlocking {
             val repo = repo()

@@ -54,13 +54,15 @@ internal class LocalPlaylistRepository(
 
     /**
      * 创建带来源的本地歌单（文件夹、导入等）。
-     * 名称为空或来源为空返回 null；[songs] 按 [platformKey] 去重保序，[metadata] 过滤空键空值。
+     * 名称为空或来源为空返回 null；[songs] 按 [platformKey] 去重保序，[metadata] 过滤空键空值；
+     * 封面优先使用显式传入的 [coverUrl]，否则回退首曲封面。
      */
     suspend fun createSourced(
         name: String,
         originId: String,
         metadata: Map<String, String>,
         songs: List<Song>,
+        coverUrl: String? = null,
     ): LocalPlaylist? =
         withContext(Dispatchers.IO) {
             val cleanName = name.trim()
@@ -74,7 +76,7 @@ internal class LocalPlaylistRepository(
                     LocalPlaylist(
                         id = nextPlaylistId(list, now),
                         name = cleanName,
-                        coverUrl = normalizedSongs.firstOrNull()?.coverUrl,
+                        coverUrl = coverUrl?.trim()?.takeIf { it.isNotEmpty() } ?: normalizedSongs.firstOrNull()?.coverUrl,
                         songs = normalizedSongs,
                         createdAt = now,
                         order = (list.maxOfOrNull { it.order } ?: -1) + 1,

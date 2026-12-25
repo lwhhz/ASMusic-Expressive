@@ -1,5 +1,6 @@
 package com.kyant.backdrop.catalog
 
+import com.asmusic.expressive.ui.port.FolderPlaylistMeta
 import com.kyant.backdrop.catalog.appstore.music.LocalPlaylist
 import com.kyant.backdrop.catalog.appstore.music.LocalPlaylistOrigin
 import com.kyant.backdrop.catalog.appstore.music.MusicPlatform
@@ -76,21 +77,26 @@ class LocalPlaylistRepositoryTest {
 
             assertTrue(repo.addSongs(created.id, tracks))
             // 同一首（platformKey 相同）只写一次。
-            assertEquals(listOf("wy:1", "wy:2"), repo.list().single().songs.map { it.platformKey })
+            val saved = repo.list().single()
+            assertEquals(listOf("wy:1", "wy:2"), saved.songs.map { it.platformKey })
 
             assertTrue(repo.removeSongs(created.id, setOf("wy:1")))
-            assertEquals(listOf("wy:2"), repo.list().single().songs.map { it.platformKey })
+            val afterRemove = repo.list().single()
+            assertEquals(listOf("wy:2"), afterRemove.songs.map { it.platformKey })
 
             assertTrue(repo.rename(created.id, "  已命名 "))
-            assertEquals("已命名", repo.list().single().name)
+            val renamed = repo.list().single()
+            assertEquals("已命名", renamed.name)
 
             val reopened = repo()
-            assertEquals("已命名", reopened.list().single().name)
-            assertEquals(listOf("wy:2"), reopened.list().single().songs.map { it.platformKey })
+            val reopenedPlaylist = reopened.list().single()
+            assertEquals("已命名", reopenedPlaylist.name)
+            assertEquals(listOf("wy:2"), reopenedPlaylist.songs.map { it.platformKey })
 
             assertTrue(reopened.delete(created.id))
             assertTrue(reopened.list().isEmpty())
-            assertTrue(LocalPlaylistStore(root, ::jvmRename).load(null).isEmpty())
+            val reloaded = LocalPlaylistStore(root, ::jvmRename).load(null)
+            assertTrue(reloaded.isEmpty())
 
             assertFalse(reopened.rename("missing", "新名字"))
             assertFalse(reopened.delete("missing"))
@@ -129,5 +135,95 @@ class LocalPlaylistRepositoryTest {
 
             assertNull(repo.create("失败歌单"))
             assertTrue(state.localPlaylists.isEmpty())
+        }
+
+    @Test
+    fun createSourcedPlaylistStoresOriginMetadataAndDedupedSongs() =
+        runBlocking {
+            val state = MusicState()
+            val repo = repo(state)
+            val treeUri = "content://com.android.externalstorage.documents/tree/primary%3AMusic"
+
+            assertNull(repo.createSourced("  ", LocalPlaylistOrigin.FOLDER, mapOf("a" to "b"), emptyList()))
+            assertNull(repo.createSourced("文件夹歌单", "  ", mapOf("a" to "b"), emptyList()))
+
+            val created =
+                repo.createSourced(
+                    name = "  设备音乐  ",
+                    originId = LocalPlaylistOrigin.FOLDER,
+                    metadata =
+                        mapOf(
+                            FolderPlaylistMeta.KEY_TREE_URI to treeUri,
+                            "  " to "ignored",
+                            "blankValue" to "   ",
+                        ),
+                    songs = listOf(song(1L), song(2L), song(1L)),
+                )
+            assertNotNull(created)
+            created!!
+            assertEquals("设备音乐", created.name)
+            assertEquals(LocalPlaylistOrigin.FOLDER, created.originId)
+            assertEquals(mapOf(FolderPlaylistMeta.KEY_TREE_URI to treeUri), created.metadata)
+            assertEquals(listOf("wy:1", "wy:2"), created.songs.map { it.platformKey })
+            assertEquals(0, created.order)
+
+            val manual = repo.create("手动歌单")!!
+            assertEquals(1, manual.order)
+            assertEquals(LocalPlaylistOrigin.MANUAL, manual.originId)
+
+            val reloaded = LocalPlaylistStore(root, ::jvmRename).load(null)
+            assertEquals(listOf(created, manual), reloaded)
+        }
+
+    @Test
+    fun replaceSongsAndUpdateMetadataPersistAndKeepOrigin() =
+        runBlocking {
+            val repo = repo()
+            val treeUri = "content://com.android.externalstorage.documents/tree/primary%3AMusic"
+            val created =
+                repo.createSourced(
+                    name = "设备音乐",
+                    originId = LocalPlaylistOrigin.FOLDER,
+                    metadata = mapOf(FolderPlaylistMeta.KEY_TREE_URI to treeUri),
+                    songs = listOf(song(1L), song(2L)),
+                )!!
+            val scannedMetadata =
+                mapOf(
+                    FolderPlaylistMeta.KEY_TREE_URI to treeUri,
+                    FolderPlaylistMeta.KEY_LAST_SCAN_AT to "1700000000000",
+                    FolderPlaylistMeta.KEY_SCAN_TOTAL to "2",
+                    FolderPlaylistMeta.KEY_SCAN_ADDED to "1",
+                    FolderPlaylistMeta.KEY_SCAN_REMOVED to "1",
+                    FolderPlaylistMeta.KEY_SCAN_SKIPPED to "0",
+                    FolderPlaylistMeta.KEY_LAST_SCAN_STATUS to FolderPlaylistMeta.STATUS_OK,
+                )
+
+            assertTrue(repo.replaceSongs(created.id, listOf(song(2L), song(3L), song(2L)), scannedMetadata))
+            val reopened = repo()
+            val updated = reopened.list().single()
+            assertEquals(created.id, updated.id)
+            assertEquals(LocalPlaylistOrigin.FOLDER, updated.originId)
+            assertEquals(listOf("wy:2", "wy:3"), updated.songs.map { it.platformKey })
+            assertEquals(scannedMetadata, updated.metadata)
+
+            val revoked =
+                mapOf(
+                    FolderPlaylistMeta.KEY_TREE_URI to treeUri,
+                    FolderPlaylistMeta.KEY_LAST_SCAN_STATUS to FolderPlaylistMeta.STATUS_PERMISSION_REVOKED,
+                )
+            assertTrue(reopened.updateMetadata(created.id, revoked))
+            val afterRevoke = repo().list().single()
+            assertEquals(revoked, afterRevoke.metadata)
+            assertEquals(listOf("wy:2", "wy:3"), afterRevoke.songs.map { it.platformKey })
+
+            // 不传 metadata 时保留原元数据；歌曲清空时封面一并清空。
+            assertTrue(reopened.replaceSongs(created.id, emptyList()))
+            val cleared = repo().list().single()
+            assertEquals(revoked, cleared.metadata)
+            assertTrue(cleared.songs.isEmpty())
+            assertNull(cleared.coverUrl)
+
+            assertFalse(reopened.replaceSongs("missing", listOf(song(1L)), scannedMetadata))
+            assertFalse(reopened.updateMetadata("missing", scannedMetadata))
         }
 }

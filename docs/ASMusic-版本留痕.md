@@ -82,3 +82,7 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 10. 任务 2 批次 2 留痕
 
 - 2026-12-25：任务 2 批次 2 完成——新增 `SafTreeUris`（SAF 树归属纯字符串校验）与 `SafTreeUrisTest`（2 项）；宿主侧新增 `SafFolderTreeReader`（SAF `DocumentsContract` 查询子项）、`FolderTrackMapper` / `FolderTagReader` / `AndroidFolderTagReader`（`MediaMetadataRetriever` 标签读取与文件名回退、`platform = Local` + 文档 URI 身份）、`FolderPlaylistScanner`（扫描 → 标签 → 歌曲，带阶段/数量进度回调），并补 `FolderTrackMapperTest`（3 项）与 `FolderPlaylistScannerTest`（2 项）。验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（115 项）、`:androidApp:testDebugUnitTest`（226 项）全通过，详见 Redesign 文档第 26 节。尚未接入持久授权、端口/仓库、界面与 SAF 播放。
+
+## 11. 任务 2 批次 3 留痕
+
+- 2026-12-25：任务 2 批次 3 完成——`LocalPlaylistRepository` / `MusicBridge` / `LibraryPort` 新增带来源歌单创建（`createSourced` / `createSourcedLocalPlaylist`）、整体替换歌曲（`replaceSongs` / `replaceLocalPlaylistSongs` / `replaceLocalPlaylistTracks`）与元数据更新（`updateMetadata` / `updateLocalPlaylistMetadata`），`LegacyMusicAdapter` 与 `FakeMusicPorts` 同步实现；新增纯逻辑 `FolderRescanMergePlanner`（保留仍在文件与用户顺序、新文件追加末尾、消失移除、非文件夹歌曲原位保留）与 `FolderRescanMergeTest`（4 项），补 `FakeMusicPortsLocalPlaylistTest`（+1）与 `LocalPlaylistRepositoryTest`（+2），并清理存量 ktlint 违规。验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（120 项）、`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest`（228 项）全通过，详见 Redesign 文档第 27 节。尚未接入持久授权、创建入口、进度页与 SAF 播放。

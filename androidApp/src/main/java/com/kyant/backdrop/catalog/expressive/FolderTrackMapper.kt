@@ -50,7 +50,9 @@ internal object FolderTrackMapper {
 
     /** 解析标签里的曲目号文本，如 `3/12`、`03`；无效或非正数返回 null。 */
     fun parseTrackNumber(raw: String?): Int? {
-        val head = raw?.trim()?.substringBefore('/')?.trim().orEmpty()
+        val trimmed = raw?.trim()
+        val beforeSlash = trimmed?.substringBefore('/')
+        val head = beforeSlash?.trim().orEmpty()
         if (head.isEmpty() || head.any { !it.isDigit() }) return null
         return head.toIntOrNull()?.takeIf { it > 0 }
     }

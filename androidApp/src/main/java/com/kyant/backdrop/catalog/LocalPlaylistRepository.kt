@@ -1,6 +1,7 @@
 package com.kyant.backdrop.catalog
 
 import com.kyant.backdrop.catalog.appstore.music.LocalPlaylist
+import com.kyant.backdrop.catalog.appstore.music.LocalPlaylistOrigin
 import com.kyant.backdrop.catalog.appstore.music.MusicState
 import com.kyant.backdrop.catalog.appstore.music.Song
 import com.kyant.backdrop.catalog.appstore.music.platformKey
@@ -44,23 +45,84 @@ internal class LocalPlaylistRepository(
     }
 
     suspend fun create(name: String): LocalPlaylist? =
+        createSourced(
+            name = name,
+            originId = LocalPlaylistOrigin.MANUAL,
+            metadata = emptyMap(),
+            songs = emptyList(),
+        )
+
+    /**
+     * 创建带来源的本地歌单（文件夹、导入等）。
+     * 名称为空或来源为空返回 null；[songs] 按 [platformKey] 去重保序，[metadata] 过滤空键空值。
+     */
+    suspend fun createSourced(
+        name: String,
+        originId: String,
+        metadata: Map<String, String>,
+        songs: List<Song>,
+    ): LocalPlaylist? =
         withContext(Dispatchers.IO) {
-            val clean = name.trim()
-            if (clean.isBlank()) return@withContext null
+            val cleanName = name.trim()
+            val cleanOrigin = originId.trim()
+            if (cleanName.isBlank() || cleanOrigin.isBlank()) return@withContext null
             mutex.withLock {
                 val list = ensureLoadedLocked()
                 val now = System.currentTimeMillis()
-                var id = "local-" + now.toString(36)
-                var suffix = 1
-                while (list.any { it.id == id }) id = "local-" + now.toString(36) + "-" + suffix++
+                val normalizedSongs = normalizeSongs(songs)
                 val created =
                     LocalPlaylist(
-                        id = id,
-                        name = clean,
+                        id = nextPlaylistId(list, now),
+                        name = cleanName,
+                        coverUrl = normalizedSongs.firstOrNull()?.coverUrl,
+                        songs = normalizedSongs,
                         createdAt = now,
                         order = (list.maxOfOrNull { it.order } ?: -1) + 1,
+                        originId = cleanOrigin,
+                        metadata = normalizeMetadata(metadata),
                     )
                 if (persistLocked(list + created)) created else null
+            }
+        }
+
+    /** 整体替换歌曲列表（重扫 / 导入用）；[metadata] 非空时同时替换来源元数据，来源标识保持不变。 */
+    suspend fun replaceSongs(
+        id: String,
+        songs: List<Song>,
+        metadata: Map<String, String>? = null,
+    ): Boolean =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val list = ensureLoadedLocked()
+                if (list.none { it.id == id }) return@withLock false
+                val normalized = normalizeSongs(songs)
+                persistLocked(
+                    list.map { p ->
+                        if (p.id == id) {
+                            p.copy(
+                                songs = normalized,
+                                coverUrl = normalized.firstOrNull()?.coverUrl,
+                                metadata = if (metadata != null) normalizeMetadata(metadata) else p.metadata,
+                            )
+                        } else {
+                            p
+                        }
+                    },
+                )
+            }
+        }
+
+    /** 只替换来源元数据（授权失效、扫描统计等），不修改歌曲、封面与顺序。 */
+    suspend fun updateMetadata(
+        id: String,
+        metadata: Map<String, String>,
+    ): Boolean =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val list = ensureLoadedLocked()
+                if (list.none { it.id == id }) return@withLock false
+                val normalized = normalizeMetadata(metadata)
+                persistLocked(list.map { if (it.id == id) it.copy(metadata = normalized) else it })
             }
         }
 
@@ -173,6 +235,34 @@ internal class LocalPlaylistRepository(
             ?.any { it.platformKey == song.platformKey } == true
 
     private suspend fun loadFromDisk(): List<LocalPlaylist> = store.load(runCatching { legacyJson() }.getOrNull())
+
+    private fun nextPlaylistId(
+        list: List<LocalPlaylist>,
+        now: Long,
+    ): String {
+        val base = "local-" + now.toString(36)
+        var id = base
+        var suffix = 1
+        while (list.any { it.id == id }) id = "$base-${suffix++}"
+        return id
+    }
+
+    private fun normalizeSongs(songs: List<Song>): List<Song> {
+        val seen = HashSet<String>()
+        return songs.mapNotNull { song ->
+            if (seen.add(song.platformKey)) song.copy(variants = emptyList()) else null
+        }
+    }
+
+    private fun normalizeMetadata(metadata: Map<String, String>): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        metadata.forEach { (key, value) ->
+            val cleanKey = key.trim()
+            val cleanValue = value.trim()
+            if (cleanKey.isNotEmpty() && cleanValue.isNotEmpty()) out[cleanKey] = cleanValue
+        }
+        return out
+    }
 
     /** 调用方必须已持有 [mutex]。 */
     private suspend fun ensureLoadedLocked(): List<LocalPlaylist> {

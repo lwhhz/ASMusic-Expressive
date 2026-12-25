@@ -626,6 +626,27 @@ interface MusicBridge {
 
     suspend fun createLocalPlaylist(name: String): LocalPlaylist? = null
 
+    /** 创建带来源的本地歌单（文件夹、导入等）：保存来源标识、元数据与初始歌曲列表。 */
+    suspend fun createSourcedLocalPlaylist(
+        name: String,
+        originId: String,
+        metadata: Map<String, String>,
+        songs: List<Song>,
+    ): LocalPlaylist? = null
+
+    /** 整体替换本地歌单歌曲（重扫 / 导入用）；[metadata] 非空时同时替换来源元数据。 */
+    suspend fun replaceLocalPlaylistSongs(
+        id: String,
+        songs: List<Song>,
+        metadata: Map<String, String>? = null,
+    ): Boolean = false
+
+    /** 只更新本地歌单来源元数据（授权失效、扫描统计等）。 */
+    suspend fun updateLocalPlaylistMetadata(
+        id: String,
+        metadata: Map<String, String>,
+    ): Boolean = false
+
     suspend fun renameLocalPlaylist(
         id: String,
         name: String,

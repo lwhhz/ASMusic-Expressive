@@ -627,16 +627,40 @@ class LegacyMusicAdapter(
                         if (cover == null) ui else ui.copy(coverUrl = cover)
                     }
 
-            override suspend fun createLocalPlaylist(name: String): PlaylistUi? =
-                safe(null) { bridge.createLocalPlaylist(name)?.toUi() }
+            override suspend fun createLocalPlaylist(name: String): PlaylistUi? = safe(null) { bridge.createLocalPlaylist(name)?.toUi() }
+
+            override suspend fun createSourcedLocalPlaylist(
+                name: String,
+                originId: String,
+                metadata: Map<String, String>,
+                tracks: List<TrackUi>,
+            ): PlaylistUi? {
+                val songs = tracks.mapNotNull(::songOf)
+                if (songs.size != tracks.size) return null
+                return safe(null) { bridge.createSourcedLocalPlaylist(name, originId, metadata, songs)?.toUi() }
+            }
+
+            override suspend fun replaceLocalPlaylistTracks(
+                playlistId: String,
+                tracks: List<TrackUi>,
+                metadata: Map<String, String>?,
+            ): Boolean {
+                val songs = tracks.mapNotNull(::songOf)
+                if (songs.size != tracks.size) return false
+                return safe(false) { bridge.replaceLocalPlaylistSongs(playlistId, songs, metadata) }
+            }
+
+            override suspend fun updateLocalPlaylistMetadata(
+                playlistId: String,
+                metadata: Map<String, String>,
+            ): Boolean = safe(false) { bridge.updateLocalPlaylistMetadata(playlistId, metadata) }
 
             override suspend fun renameLocalPlaylist(
                 playlistId: String,
                 name: String,
             ): Boolean = safe(false) { bridge.renameLocalPlaylist(playlistId, name) }
 
-            override suspend fun deleteLocalPlaylist(playlistId: String): Boolean =
-                safe(false) { bridge.deleteLocalPlaylist(playlistId) }
+            override suspend fun deleteLocalPlaylist(playlistId: String): Boolean = safe(false) { bridge.deleteLocalPlaylist(playlistId) }
 
             override suspend fun addTracksToLocalPlaylist(
                 playlistId: String,

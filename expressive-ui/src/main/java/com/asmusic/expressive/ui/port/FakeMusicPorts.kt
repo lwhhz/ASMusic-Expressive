@@ -147,7 +147,7 @@ class FakeLocalPlaylist(
     var name: String,
     var coverUrl: String? = null,
     val originId: String = PlaylistOriginIds.MANUAL,
-    val metadata: Map<String, String> = emptyMap(),
+    var metadata: Map<String, String> = emptyMap(),
     val tracks: MutableList<TrackUi> = mutableListOf(),
 ) {
     fun toUi(): PlaylistUi =
@@ -481,6 +481,48 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
                 val ordered = orderedIds.mapNotNull { byId[it] } + current.filterNot { it.id in wanted }
                 seed.localPlaylists.clear()
                 seed.localPlaylists += ordered
+                return true
+            }
+
+            override suspend fun createSourcedLocalPlaylist(
+                name: String,
+                originId: String,
+                metadata: Map<String, String>,
+                tracks: List<TrackUi>,
+            ): PlaylistUi? {
+                val cleanName = name.trim()
+                val cleanOrigin = originId.trim()
+                if (cleanName.isEmpty() || cleanOrigin.isEmpty()) return null
+                val created =
+                    seed.addLocalPlaylist(
+                        name = cleanName,
+                        originId = cleanOrigin,
+                        metadata = cleanLocalPlaylistMetadata(metadata),
+                        tracks = tracks.distinctBy { it.key },
+                    )
+                return created.toUi()
+            }
+
+            override suspend fun replaceLocalPlaylistTracks(
+                playlistId: String,
+                tracks: List<TrackUi>,
+                metadata: Map<String, String>?,
+            ): Boolean {
+                val local = seed.localPlaylists.firstOrNull { it.id == playlistId } ?: return false
+                val replacement = tracks.distinctBy { it.key }
+                local.tracks.clear()
+                local.tracks += replacement
+                if (metadata != null) local.metadata = cleanLocalPlaylistMetadata(metadata)
+                if (local.coverUrl == null) local.coverUrl = replacement.firstOrNull()?.coverUrl
+                return true
+            }
+
+            override suspend fun updateLocalPlaylistMetadata(
+                playlistId: String,
+                metadata: Map<String, String>,
+            ): Boolean {
+                val local = seed.localPlaylists.firstOrNull { it.id == playlistId } ?: return false
+                local.metadata = cleanLocalPlaylistMetadata(metadata)
                 return true
             }
 
@@ -838,4 +880,14 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
         }
 
     return MusicPorts(player, catalog, library, lyrics, comments, accounts, settings, scripts, artwork)
+}
+
+private fun cleanLocalPlaylistMetadata(metadata: Map<String, String>): Map<String, String> {
+    val out = LinkedHashMap<String, String>()
+    metadata.forEach { (key, value) ->
+        val cleanKey = key.trim()
+        val cleanValue = value.trim()
+        if (cleanKey.isNotEmpty() && cleanValue.isNotEmpty()) out[cleanKey] = cleanValue
+    }
+    return out
 }

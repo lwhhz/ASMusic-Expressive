@@ -735,3 +735,24 @@ classic 已废弃，不再作为性能或体验对照基线。
 ### 26.4 自查评审与下一批
 - 局限：尚未实现持久授权（`takePersistableUriPermission`）、端口 / 仓库创建文件夹歌单、界面入口与 SAF 播放链路；`SafTreeUris` 已为播放校验准备。
 - 下一批：文件夹歌单持久化与重扫合并——`LocalPlaylistRepository` / `MusicBridge` / `LibraryPort` 支持创建来源为文件夹的歌单、整体替换歌曲与更新扫描元数据，并补纯逻辑重扫合并（保留仍在文件与用户顺序、新文件追加末尾、消失移除）。
+
+## 27. 任务 2 批次 3：文件夹歌单持久化与重扫合并（2026-12-25）
+
+### 27.1 持久化（仓库 / 桥接 / 端口）
+- `LocalPlaylistRepository`：新增 `createSourced(name, originId, metadata, songs)`（名称或来源为空返回 null；歌曲按 `platformKey` 去重保序并清空 variants；元数据过滤空键空值；封面取首曲；沿用时间戳 id 与 order 递增），`create(name)` 改为委托 `createSourced(MANUAL, ...)`；新增 `replaceSongs(id, songs, metadata?)` 整体替换歌曲并可选替换来源元数据（`originId` 不变、封面跟随首曲、歌曲清空时封面清空），以及 `updateMetadata(id, metadata)` 只更新元数据。
+- `MusicBridge` / `MusicBridgeImpl`：新增 `createSourcedLocalPlaylist` / `replaceLocalPlaylistSongs` / `updateLocalPlaylistMetadata` 并转发仓库。
+- `LibraryPort`：新增 `createSourcedLocalPlaylist(name, originId, metadata, tracks)`、`replaceLocalPlaylistTracks(playlistId, tracks, metadata?)`、`updateLocalPlaylistMetadata(playlistId, metadata)`（默认空实现）；`LegacyMusicAdapter` 通过 `songOf` 还原歌曲（任一 `TrackUi` 无法还原即返回 null / false，避免静默丢歌）后转发 `MusicBridge`；`FakeMusicPorts` 同步在内存实现（`FakeLocalPlaylist.metadata` 可变、歌曲去重、元数据清洗）。
+
+### 27.2 重扫合并纯逻辑
+- `folder/FolderRescanMerge.kt`：`FolderRescanMergePlanner.merge(existingKeys, scannedKeys, isManaged)` 返回 `FolderRescanMerge(orderedKeys, keptKeys, addedKeys, removedKeys)`。只管理 `isManaged` 判定为文件夹来源的条目：保留仍在文件与用户原顺序、新扫描到（按扫描顺序）追加末尾、消失的移除；不属于该文件夹的歌曲（在线歌曲、MediaStore 本地歌曲、其他 tree 的本地歌曲）保持原位置不动。
+
+### 27.3 测试与验证
+- 新增 `FolderRescanMergeTest` 4 项（expressive-ui）：混合顺序保留 / 追加 / 移除；全部替换；未管理本地歌曲保留 + 重复扫描去重；空扫描移除受管歌曲。
+- `FakeMusicPortsLocalPlaylistTest` +1：创建带来源歌单（空名 / 空来源拒绝、元数据清洗、歌曲去重、origin / metadata 透传）、整体替换（更新元数据、去重）、只更新元数据、缺失歌单返回 false。
+- `LocalPlaylistRepositoryTest` +2：`createSourced` 校验 / 去重 / 清洗 / 排序与重载；`replaceSongs` / `updateMetadata` 跨实例持久化、保留 origin、不传 metadata 保留原值、歌曲清空清空封面、缺失 id 返回 false；同时修复该测试文件、`LegacyMusicAdapter` 与 `FolderTrackMapper` 的存量 ktlint 违规。
+- 验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary` 通过；`:expressive-ui:testDebugUnitTest` **120 项**（批次 2 后 115 → +5）；`:androidApp:ktlintCheck` 与 `:androidApp:testDebugUnitTest` **228 项**（批次 2 后 226 → +2）全通过。仅单测，未构建 APK / 真机验证。
+
+### 27.4 自查评审与下一批
+- 端口只新增通用“带来源歌单”能力，不含文件夹专用分支，任务 3 导入歌单可复用 `createSourcedLocalPlaylist` 与 `replaceLocalPlaylistTracks`；重扫合并为纯逻辑，生产调用时由调用方传入 `isManaged`（按 treeUri 判定文档归属，下一批实现）。
+- 局限：尚未接入持久授权 / 目录选择器、创建入口与进度页、SAF 播放链路。
+- 下一批：文件夹创建流程入口——`SafFolderPermissions`（持久授权读取 / 查询 / 释放）、`PlaylistCreationProvider` 注册“从文件夹创建”、目录选择结果与 `FolderPlaylistScanner` 对接（扫描后创建带来源歌单或重扫合并替换），并补对应测试。

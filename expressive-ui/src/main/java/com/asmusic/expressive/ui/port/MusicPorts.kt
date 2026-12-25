@@ -559,6 +559,27 @@ interface LibraryPort {
 
     /** 重排本地歌单顺序；[orderedIds] 未列出的歌单保持原相对顺序排在最后，不受支持或写盘失败返回 false。 */
     suspend fun reorderLocalPlaylists(orderedIds: List<String>): Boolean = false
+
+    /** 创建带来源的本地歌单（文件夹、导入等）；名称为空、来源为空或不受支持时返回 null。 */
+    suspend fun createSourcedLocalPlaylist(
+        name: String,
+        originId: String,
+        metadata: Map<String, String>,
+        tracks: List<TrackUi>,
+    ): PlaylistUi? = null
+
+    /** 整体替换本地歌单歌曲（重扫用），顺序即 [tracks] 顺序；[metadata] 非空时同时替换来源元数据。 */
+    suspend fun replaceLocalPlaylistTracks(
+        playlistId: String,
+        tracks: List<TrackUi>,
+        metadata: Map<String, String>? = null,
+    ): Boolean = false
+
+    /** 只更新本地歌单来源元数据（授权失效、扫描统计等）；不修改歌曲或顺序。 */
+    suspend fun updateLocalPlaylistMetadata(
+        playlistId: String,
+        metadata: Map<String, String>,
+    ): Boolean = false
     // endregion
 }
 

@@ -179,3 +179,7 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 31. 心动挂件跟随现实重力倾斜（未升版）
 
 - 2026-12-25：`HeartPendant.kt` 接入 `TYPE_GRAVITY`（回退加速度计）传感器与低通滤波，按屏幕旋转把传感器数据重映射为屏幕坐标系的重力方向，限幅 ±78°；动态有效重力 42%–100%，平衡点随重力方向/强度实时计算，挂件静置时随现实机身倾斜摆动，平放时收紧，传感器变化超阈值唤醒物理循环、平衡后停止；生命周期绑定注册/解绑。徽章随摆角旋转加深（0.45 倍、限幅 32°）。`:expressive-ui:ktlintCheck`、挂件回归单测与 `:androidApp:assembleDebug` 通过，按用户要求直接推真机自验，未升版。详见 Redesign 文档第 51 节。
+
+## 32. 每日精选随机按键对齐播放键高度与播放键自适应宽度（未升版）
+
+- 2026-12-25：每日精选卡片随机按钮改为 48dp 与播放键同高（图标 22dp）；播放键使用 `weight(1f)` 自适应行内剩余宽度，按钮间距 12dp，窄宽堆叠阈值提高到 148dp，避免大按钮过近或重叠。`:expressive-ui:ktlintCheck` 与 `:androidApp:assembleDebug` 通过，直接覆盖安装到 PLK110 自验，未升版。详见 Redesign 文档第 52 节。

@@ -365,6 +365,9 @@ private fun LazyListScope.playlistGridRows(
 }
 
 private val HeroCardShape = RoundedCornerShape(32.dp)
+private val HeroActionHeight = 48.dp
+private val HeroActionSpacing = 12.dp
+private val HeroRowMinWidth = 148.dp
 private val FanCardShape = RoundedCornerShape(14.dp)
 private val FanSlotAngles = listOf(-22f, -11f, 0f, 11f, 22f)
 private val FanSlotOffsetXDp = listOf(-82f, -41f, 0f, 41f, 82f)
@@ -527,7 +530,7 @@ private fun HeroCard(
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val horizontalPadding = if (compact) 8.dp else 16.dp
             val verticalPadding = if (compact) 12.dp else 16.dp
-            val stackActions = maxWidth - horizontalPadding * 2 < 120.dp
+            val stackActions = maxWidth - horizontalPadding * 2 < HeroRowMinWidth
             val coverMaxWidth = if (compact) 280.dp else 300.dp
             Column(
                 modifier =
@@ -576,7 +579,10 @@ private fun HeroCard(
                 )
                 Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
                 if (stackActions) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         HeroPrimaryButton(
                             label = primaryLabel,
                             icon = primaryIcon,
@@ -594,7 +600,11 @@ private fun HeroCard(
                         )
                     }
                 } else {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(HeroActionSpacing),
+                    ) {
                         HeroPrimaryButton(
                             label = primaryLabel,
                             icon = primaryIcon,
@@ -653,9 +663,9 @@ private fun HeroPrimaryButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 48.dp),
+        modifier = modifier.heightIn(min = HeroActionHeight),
         shape = CircleShape,
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
         colors =
             ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
@@ -694,7 +704,7 @@ private fun HeroSecondaryButton(
     FilledTonalIconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier,
+        modifier = modifier.size(HeroActionHeight),
         shape = CircleShape,
         colors =
             IconButtonDefaults.filledTonalIconButtonColors(
@@ -707,7 +717,7 @@ private fun HeroSecondaryButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(22.dp),
         )
     }
 }

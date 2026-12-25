@@ -1202,3 +1202,9 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 方向与强度：将屏幕重力方向限制在相对屏幕向下 ±78° 内（避免倒置/极端角度把挂件甩出顶部），并随屏幕平面投影强度在 42%–100% 之间调节有效重力；机身接近水平时方向平滑回正到屏幕向下、有效重力降到最低，避免方向抖动。
 - 物理与动画：重力加速度改为动态向量 `g * strength * (dirX, dirY)`；平衡位置与绳长随重力实时计算（`rest + g*strength/stiffness`），静置时挂件和绳子按重力方向倾斜，平放时绳子略收短。传感器回调仅在方向和强度变化超过阈值（1.5° / 0.03）且未拖动、未在模拟时唤醒帧循环；模拟接近动态平衡点后停止并吸附到当前重力的平衡位置，省电。徽章旋转跟随绳摆角系数 0.28→0.45、限幅 24°→32°，倾斜更明显。注册/反注册绑定 `Lifecycle` 的 `ON_RESUME` / `ON_PAUSE`，挂件离开组合时自动解绑。
 - 验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:testDebugUnitTest --tests "...pendantPullOpensHeartModePageAndCloseDismissesIt"`、`:androidApp:assembleDebug` 通过；按用户习惯直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。
+
+## 52. 每日精选随机按键对齐播放键高度与播放键自适应宽度（未升版，2026-12-25）
+
+- `HomeScreen.kt`：`HeroCard` 抽离 `HeroActionHeight = 48.dp`、`HeroActionSpacing = 12.dp`、`HeroRowMinWidth = 148.dp`。每日精选的随机按钮（`HeroSecondaryButton`）显式设为 48dp 圆形容器、图标 20→22dp，与播放主按钮高度一致；播放主按钮保持 `heightIn(min = 48.dp)` 并把横向内边距调至 12dp。
+- 防重叠/过近：操作行 `Row` 改为 `fillMaxWidth()`，播放键使用 `Modifier.weight(1f)` 自适应剩余长度、文本单行省略；随机按钮固定 48dp，按钮间距由 8dp 调至 12dp；窄宽堆叠阈值由 120dp 提高到 148dp，堆叠时播放键占满行宽、随机按钮居中，避免紧贴或挤压。
+- 验证：`:expressive-ui:ktlintCheck`、`:androidApp:assembleDebug` 通过；按用户要求直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。

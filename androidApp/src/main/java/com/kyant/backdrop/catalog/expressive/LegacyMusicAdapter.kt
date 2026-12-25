@@ -166,6 +166,11 @@ class LegacyMusicAdapter(
         TrackMetadataMatcher(metadataSourceRegistry, searchPermits = 2)
     }
 
+    /** 歌单链接导入：真实 HTTP 传输、解析器注册表与网易云曲目加载器在此接线。 */
+    internal val playlistLinkImportHost: PlaylistLinkImportHost by lazy {
+        PlaylistLinkImportHost(bridge)
+    }
+
     private val adaptationMatchCache: AdaptationMatchCache by lazy {
         AdaptationMatchCache(onlineMatchStorage)
     }

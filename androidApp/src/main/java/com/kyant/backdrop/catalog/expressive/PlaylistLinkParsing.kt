@@ -179,6 +179,9 @@ internal data class PlaylistHttpResponse(
     fun header(name: String): String? = headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
 }
 
+/** 传输层读取响应体超过上限时抛出；由 [PlaylistHttpClient] 转换为 [PlaylistFetchFailure.ResponseTooLarge]。 */
+internal class PlaylistResponseTooLargeException : Exception()
+
 /** 可注入的 HTTP 传输：实现方不得自动跟随重定向，也不得附带本机平台 cookie。 */
 internal fun interface PlaylistHttpTransport {
     suspend fun execute(request: PlaylistHttpRequest): PlaylistHttpResponse
@@ -263,6 +266,12 @@ internal class PlaylistHttpClient(
                     )
                 } catch (cancellation: CancellationException) {
                     throw cancellation
+                } catch (_: PlaylistResponseTooLargeException) {
+                    return PlaylistFetchResult.Failure(PlaylistFetchFailure.ResponseTooLarge, "歌单内容过大，暂不支持导入")
+                } catch (_: java.net.SocketTimeoutException) {
+                    return PlaylistFetchResult.Failure(PlaylistFetchFailure.Network, "网络请求超时，请稍后重试")
+                } catch (_: java.io.InterruptedIOException) {
+                    return PlaylistFetchResult.Failure(PlaylistFetchFailure.Network, "网络请求超时，请稍后重试")
                 } catch (_: Throwable) {
                     return PlaylistFetchResult.Failure(PlaylistFetchFailure.Network, "网络请求失败，请检查网络后重试")
                 }

@@ -1,8 +1,11 @@
 package com.asmusic.expressive.ui
 
 import com.asmusic.expressive.ui.port.FakeMusicState
+import com.asmusic.expressive.ui.port.ImportFlowArguments
+import com.asmusic.expressive.ui.port.ImportFlowIds
 import com.asmusic.expressive.ui.port.ImportFlowPhaseUi
 import com.asmusic.expressive.ui.port.ImportFlowPort
+import com.asmusic.expressive.ui.port.ImportFlowRequest
 import com.asmusic.expressive.ui.port.ImportFlowResult
 import com.asmusic.expressive.ui.port.ImportFlowUpdate
 import com.asmusic.expressive.ui.port.ImportStepStateUi
@@ -30,8 +33,8 @@ class ImportFlowControllerTest {
     @Test
     fun importFlowShowsUpdatesAndCompletedResultOnProgressRoute() {
         seed.importFlow =
-            ImportFlowPort { flowId, onUpdate ->
-                assertEquals("folder-playlist", flowId)
+            ImportFlowPort { request, onUpdate ->
+                assertEquals("folder-playlist", request.flowId)
                 onUpdate(
                     ImportFlowUpdate(
                         title = "从文件夹创建本地歌单",
@@ -103,6 +106,43 @@ class ImportFlowControllerTest {
         assertEquals(ImportFlowPhaseUi.Completed, retriedState.importProgress?.phase)
         assertEquals(1, retriedState.backStack.size)
         assertEquals(AppRoute.ImportProgress("folder-playlist"), retriedState.backStack.last())
+    }
+
+    @Test
+    fun permissionResultCanRedirectRecoveryActionToAnotherFlowWithArguments() {
+        val requests = mutableListOf<ImportFlowRequest>()
+        seed.importFlow =
+            ImportFlowPort { request, _ ->
+                requests += request
+                ImportFlowResult(
+                    phase = ImportFlowPhaseUi.PermissionRequired,
+                    message = "文件夹授权已失效",
+                    actionLabel = "重新选择文件夹",
+                    actionFlowId = ImportFlowIds.FOLDER_REAUTH,
+                    actionArguments = mapOf(ImportFlowArguments.PLAYLIST_ID to "9001"),
+                )
+            }
+
+        controller.startImportFlow(ImportFlowIds.FOLDER_RESCAN, mapOf(ImportFlowArguments.PLAYLIST_ID to "9001"))
+        val authorization = controller.state.value.importProgress
+        assertEquals(ImportFlowIds.FOLDER_RESCAN, authorization?.flowId)
+        assertEquals("9001", authorization?.arguments?.get(ImportFlowArguments.PLAYLIST_ID))
+        assertEquals(ImportFlowIds.FOLDER_REAUTH, authorization?.actionFlowId)
+
+        controller.performImportAction()
+        val second = requests.last()
+        assertEquals(ImportFlowIds.FOLDER_REAUTH, second.flowId)
+        assertEquals("9001", second.arguments[ImportFlowArguments.PLAYLIST_ID])
+        assertEquals(2, requests.size)
+        val state = controller.state.value
+        val expectedRoute =
+            AppRoute.ImportProgress(
+                flowId = ImportFlowIds.FOLDER_REAUTH,
+                arguments = mapOf(ImportFlowArguments.PLAYLIST_ID to "9001"),
+            )
+        assertEquals(expectedRoute, state.backStack.last())
+        assertEquals(1, state.backStack.size)
+        assertEquals(ImportFlowPhaseUi.PermissionRequired, state.importProgress?.phase)
     }
 
     @Test

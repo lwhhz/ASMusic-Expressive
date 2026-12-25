@@ -43,6 +43,7 @@ internal fun PlaylistUi.toPlaylistActionTarget(): PlaylistActionTarget =
         playlistId = sourceId,
         title = title,
         originId = originId,
+        capabilities = capabilities,
         isLocal = kind == PlaylistKindUi.Local,
     )
 

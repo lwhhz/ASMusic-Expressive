@@ -783,3 +783,31 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 扩展性：共享页无文件夹来源分支；创建入口、步骤与结果均由注册表与流程描述提供，后续链接导入可复用 `ImportFlowPort` 与 `ImportProgressScreen`。
 - 局限：联网适配步骤仅占位；授权仅覆盖首次创建，重扫 / 重新授权 / 歌单动作与 SAF 播放链路尚未实现；真机持久授权需在 `e91fb0f` 上验证。
 - 下一批：歌单详情通过 `PlaylistActionRegistry` 增加「重新扫描 / 联网适配 / 重新授权」（来源能力驱动），重扫复用 `FolderRescanMergePlanner` 与 `replaceLocalPlaylistTracks`，并落盘扫描统计与授权失效状态；随后接入 SAF 播放与在线适配。
+## 29. 任务 2 批次 5：来源能力驱动的歌单动作与文件夹重扫 / 重新授权（2026-12-25）
+
+### 29.1 来源能力与歌单动作（expressive-ui）
+- 新增 `registry/PlaylistCapabilityIds.kt`：`RESCAN`、`REAUTHORIZE`、`ADAPT_METADATA` 三个能力标识，动作贡献者只按能力显隐，不读取来源枚举。
+- `PlaylistUi` 新增 `capabilities: Set<String> = emptySet()`，`PlaylistUi.toPlaylistActionTarget()` 透传到 `PlaylistActionTarget.capabilities`；`folder/FolderPlaylistCapabilities.fromMetadata(metadata)` 在元数据含文件树 URI 时声明三项能力，宿主 `LegacyMusicMapping` 与 `FakeMusicPorts` 均通过它填充。
+- `ExpressiveComposition.registerDefaultPlaylistActions`：`RESCAN` 能力 → 「重新扫描」（`Refresh`，`folder-rescan` 处理器调用 `startImportFlow(FOLDER_RESCAN, {playlistId})`）；`REAUTHORIZE` 能力 → 「重新授权」（`FolderOpen`，`folder-reauthorize` 处理器调用 `startImportFlow(FOLDER_REAUTH, {playlistId})`）；共享界面无 `origin == folder` 分支。`ADAPT_METADATA` 已声明能力，动作与真实适配引擎在下一批一起接入，避免出现不可用占位按钮。
+- 通用导入端口升级：`ImportFlowRequest(flowId, arguments)` 取代裸 `flowId` 参数，`ImportFlowIds` 新增 `FOLDER_RESCAN` / `FOLDER_REAUTH`，`ImportFlowArguments.PLAYLIST_ID` 约定歌单参数；`ImportFlowResult` 新增 `actionFlowId` / `actionArguments`，权限失败可由重扫直接转向重新授权流程。
+- `AppController`：`AppRoute.ImportProgress(flowId, arguments)` 与 `ImportProgressScreenState` 保存参数；`startImportFlow(flowId, arguments)` 透传请求，完成态写回动作字段；`performImportAction()` 优先按 `actionFlowId` 与 `actionArguments` 恢复，否则按当前流程与参数重试；取消 / 返回清理逻辑保持不变。
+- `ImportProgressScreen`：顶栏标题跟随来源推送的 `title`，结果标题改为中性文案（已完成 / 没有找到音频 / 需要重新授权 / 操作未完成 / 已取消），供导入、重扫、重新授权复用。
+
+### 29.2 重扫与重新授权流程（androidApp）
+- 新增 `FolderPlaylistMaintenanceFlow`（实现 `ImportFlowPort`）：
+  - **重新扫描**：校验歌单、`treeUri` 与持久读取授权；缺少授权时落盘 `permissionRevoked` 并返回 `PermissionRequired`，恢复动作指向 `FOLDER_REAUTH` 并携带歌单 id。扫描通过 `FolderPlaylistScanner` 进行，步骤为「扫描文件 / 读取标签 / 联网适配（待适配占位）」。合并调用 `FolderRescanMergePlanner`：旧歌单中仍存在且位于当前持久授权树下的本地歌曲按用户顺序保留（更新为最新标签），新文件追加末尾，消失文件移除；在线歌曲等外来歌曲原位保留。落盘 `folderLastScanAt / folderScanTotal / folderScanAdded / folderScanRemoved / folderScanSkipped / folderLastScanStatus`；扫描异常落盘 `failed` 并返回可重试失败。空文件夹保留歌单（仅保留外来歌曲）并标记 `empty`，结果给出「重新选择文件夹」。
+  - **重新授权**：重新调用 `OpenDocumentTree`；取消 / 拒绝授权 / 文件夹选择失败分别返回可恢复终态；选中目录通过 `SafTreeUris.isTreeUri` 与持久授权校验后扫描，成功则更新 `treeUri`、歌曲与扫描统计并释放旧目录授权（新旧不同时）；空文件夹、取消、拒绝授权或扫描异常不修改原歌单、不释放旧授权。歌单名称保持用户命名不变。
+- `LegacyMusicAdapter`：抽出 `scanFolder` 共用扫描器；新增 `folderMaintenanceFlow` 与 `importsPort` 组合端口，按 `flowId` 分发到 `FolderPlaylistImportFlow` 或 `FolderPlaylistMaintenanceFlow`，未知流程返回不支持。
+- 授权失效对账：`localPlaylists()` 通过 `reconcileFolderPermission` 核对系统当前持久授权，授权被撤销时落盘 `permissionRevoked`，重新授予后恢复 `ok`（状态未变化时不写盘）；`localPlaylistTracks()` 在持久授权缺失时返回提示「文件夹授权已失效，歌曲暂时不可用；请在歌单菜单中点击『重新授权』」。
+
+### 29.3 测试与验证
+- `ImportFlowControllerTest` 新增 `permissionResultCanRedirectRecoveryActionToAnotherFlowWithArguments`，并把请求 / 重试断言迁移到 `ImportFlowRequest` 语义。
+- `FolderPlaylistCapabilitiesTest`（2 项）：含 `treeUri` 声明三项能力，空 / 空白元数据无能力。
+- `PlaylistManagementRobolectricTest.folderPlaylistMenuShowsCapabilityActionsAndStartsRescanFlowWithArguments`（1 项）：带文件夹元数据的本地歌单在详情菜单出现「重新扫描」「重新授权」，点击「重新扫描」进入通用进度页并透传 `FOLDER_RESCAN` 与歌单 id。
+- 宿主 `FolderPlaylistMaintenanceFlowTest`（7 项）：重扫保留顺序 / 追加 / 移除 / 外来歌曲保留 / 统计落盘；授权失效标记并转向重新授权；空重扫移除受管歌曲并保留外来歌曲；扫描失败落盘 `failed`；重新授权新目录更新 `treeUri` / 歌曲统计并释放旧授权；取消、拒绝与空目录不改歌单；缺参 / 歌单不存在 / 未知流程提示。
+- 验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest` **130 项**（批次 4 后 126 → +4）；`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest` **242 项**（批次 4 后 235 → +7）全通过。仅单测，未构建 APK / 真机验证。
+
+### 29.4 自查评审与下一批
+- 扩展性：歌单动作由能力集合驱动，来源映射只声明能力；进度页完全由流程描述渲染；恢复动作支持跨流程跳转且参数由来源携带。
+- 局限：重新扫描与重新授权后的「联网适配」步骤仍为占位；SAF 播放链路未接入，因此授权缺失时歌曲虽列在歌单中但还不能被 ExoPlayer 跳过；真机持久授权、目录选择与重扫待 `e91fb0f` 验证。
+- 下一批：接入联网适配——抽取 `TrackMetadataMatcher` 与 `MetadataSourceRegistry`（先接网易云），以「文档 URI + size + lastModified」指纹缓存匹配结果，后台低并发批量适配并支持取消，只在高度可信时更新显示信息且保持 `platform=Local` / `sourceId` 不变，歌单详情与列表展示「适配中 / 已适配 / 部分未匹配」状态，并注册「联网适配」动作。

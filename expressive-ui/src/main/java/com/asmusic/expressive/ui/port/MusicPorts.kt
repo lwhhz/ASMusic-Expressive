@@ -102,6 +102,8 @@ data class PlaylistUi(
     val originId: String = "",
     /** 来源自定义元数据（文件夹 URI、导入链接等）；界面不解析，只传递给对应来源能力贡献者。 */
     val metadata: Map<String, String> = emptyMap(),
+    /** 来源能力集合（如重扫、重新授权、联网适配）；由来源映射填写，界面只据此向注册表查询动作。 */
+    val capabilities: Set<String> = emptySet(),
 )
 
 @Immutable

@@ -5,6 +5,7 @@ import com.asmusic.expressive.ui.port.FolderPlaylistMeta
 import com.asmusic.expressive.ui.port.ImportFlowIds
 import com.asmusic.expressive.ui.port.ImportFlowPhaseUi
 import com.asmusic.expressive.ui.port.ImportFlowPort
+import com.asmusic.expressive.ui.port.ImportFlowRequest
 import com.asmusic.expressive.ui.port.ImportFlowResult
 import com.asmusic.expressive.ui.port.ImportFlowUpdate
 import com.asmusic.expressive.ui.port.ImportStepStateUi
@@ -41,6 +42,31 @@ internal fun folderPlaylistMetadata(
  * 文件夹歌单导入流程：调起系统目录选择器 → 校验持久授权 → 递归扫描并读取标签 →
  * 通过歌曲端口创建带来源元数据的本地歌单。步骤文案由本流程推送，通用进度页不识别文件夹。
  */
+internal fun folderFlowUpdate(
+    title: String,
+    scanState: ImportStepStateUi,
+    scanDetail: String = "",
+    tagsState: ImportStepStateUi,
+    tagsDetail: String = "",
+    adaptState: ImportStepStateUi,
+    adaptDetail: String = "",
+    detail: String,
+    done: Int = 0,
+    total: Int = 0,
+): ImportFlowUpdate =
+    ImportFlowUpdate(
+        title = title,
+        steps =
+            listOf(
+                ImportStepUi(FolderImportSteps.SCAN, "扫描文件", scanState, scanDetail),
+                ImportStepUi(FolderImportSteps.TAGS, "读取标签", tagsState, tagsDetail),
+                ImportStepUi(FolderImportSteps.ADAPT, "联网适配", adaptState, adaptDetail),
+            ),
+        done = done,
+        total = total,
+        detail = detail,
+    )
+
 internal class FolderPlaylistImportFlow(
     private val picker: suspend () -> FolderPickResult,
     private val hasPersistedRead: (String) -> Boolean,
@@ -49,10 +75,10 @@ internal class FolderPlaylistImportFlow(
     private val now: () -> Long = System::currentTimeMillis,
 ) : ImportFlowPort {
     override suspend fun runImportFlow(
-        flowId: String,
+        request: ImportFlowRequest,
         onUpdate: (ImportFlowUpdate) -> Unit,
     ): ImportFlowResult {
-        if (flowId != ImportFlowIds.FOLDER_PLAYLIST) {
+        if (request.flowId != ImportFlowIds.FOLDER_PLAYLIST) {
             return ImportFlowResult(ImportFlowPhaseUi.Failed, "当前版本不支持此导入方式", actionLabel = null)
         }
         onUpdate(
@@ -239,17 +265,17 @@ internal class FolderPlaylistImportFlow(
         done: Int = 0,
         total: Int = 0,
     ): ImportFlowUpdate =
-        ImportFlowUpdate(
+        folderFlowUpdate(
             title = FolderImportSteps.TITLE,
-            steps =
-                listOf(
-                    ImportStepUi(FolderImportSteps.SCAN, "扫描文件", scanState, scanDetail),
-                    ImportStepUi(FolderImportSteps.TAGS, "读取标签", tagsState, tagsDetail),
-                    ImportStepUi(FolderImportSteps.ADAPT, "联网适配", adaptState, adaptDetail),
-                ),
+            scanState = scanState,
+            scanDetail = scanDetail,
+            tagsState = tagsState,
+            tagsDetail = tagsDetail,
+            adaptState = adaptState,
+            adaptDetail = adaptDetail,
+            detail = detail,
             done = done,
             total = total,
-            detail = detail,
         )
 
     private fun emptyScanDetail(skipped: Int): String = if (skipped > 0) "没有发现支持的音频文件，已跳过 $skipped 项" else "没有发现支持的音频文件"

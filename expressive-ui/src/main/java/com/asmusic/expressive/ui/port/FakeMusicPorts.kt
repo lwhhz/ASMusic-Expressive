@@ -2,6 +2,7 @@ package com.asmusic.expressive.ui.port
 
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.graphics.ImageBitmap
+import com.asmusic.expressive.ui.folder.FolderPlaylistCapabilities
 import com.asmusic.expressive.ui.registry.PlaylistOriginIds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -182,6 +183,7 @@ class FakeLocalPlaylist(
             sourceId = id,
             originId = originId,
             metadata = metadata,
+            capabilities = FolderPlaylistCapabilities.fromMetadata(metadata),
         )
 }
 
@@ -908,7 +910,7 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
         settings = settings,
         scripts = scripts,
         artwork = artwork,
-        imports = ImportFlowPort { flowId, onUpdate -> seed.importFlow.runImportFlow(flowId, onUpdate) },
+        imports = ImportFlowPort { request, onUpdate -> seed.importFlow.runImportFlow(request, onUpdate) },
     )
 }
 

@@ -47,20 +47,38 @@ data class ImportFlowResult(
     val message: String,
     val actionLabel: String? = null,
     val playlistId: String? = null,
+    /** 非空时恢复动作改为启动该流程；否则按当前流程与参数重新开始。 */
+    val actionFlowId: String? = null,
+    /** 恢复动作的参数；空时沿用当前流程参数。 */
+    val actionArguments: Map<String, String> = emptyMap(),
 )
 
 /** 导入流程标识：注册表贡献者与宿主处理器共同使用，界面不解析这些值。 */
 object ImportFlowIds {
     const val FOLDER_PLAYLIST: String = "folder-playlist"
+    const val FOLDER_RESCAN: String = "folder-rescan"
+    const val FOLDER_REAUTH: String = "folder-reauthorize"
 }
 
+/** 导入流程参数键：由来源贡献者与宿主处理器共同约定，界面只透传。 */
+object ImportFlowArguments {
+    const val PLAYLIST_ID: String = "playlistId"
+}
+
+/** 一次导入 / 重扫请求：流程 id 与来源自定义参数；参数不参与界面判断。 */
+@Immutable
+data class ImportFlowRequest(
+    val flowId: String,
+    val arguments: Map<String, String> = emptyMap(),
+)
+
 /**
- * 通用导入流程端口：宿主按 [flowId] 执行目录选择、扫描、导入等流程，
+ * 通用导入流程端口：宿主按 [ImportFlowRequest.flowId] 执行目录选择、扫描、重扫、导入等流程，
  * 通过 [onUpdate] 汇报步骤与数量，并在完成 / 空结果 / 权限失败 / 失败 / 取消时返回结果。
  */
 fun interface ImportFlowPort {
     suspend fun runImportFlow(
-        flowId: String,
+        request: ImportFlowRequest,
         onUpdate: (ImportFlowUpdate) -> Unit,
     ): ImportFlowResult
 

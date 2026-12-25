@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.asmusic.expressive.ui.port.ArtistUi
 import com.asmusic.expressive.ui.port.DownloadQualityUi
 import com.asmusic.expressive.ui.port.ImportFlowPhaseUi
+import com.asmusic.expressive.ui.port.ImportFlowRequest
 import com.asmusic.expressive.ui.port.ImportFlowResult
 import com.asmusic.expressive.ui.port.ImportStepUi
 import com.asmusic.expressive.ui.port.PlaybackProgress
@@ -62,9 +63,10 @@ sealed interface AppRoute {
 
     data object Scripts : AppRoute
 
-    /** 通用导入进度页：流程 id 对应宿主注册的导入处理器，页面只渲染控制器里的进度状态。 */
+    /** 通用导入进度页：流程 id 与参数由控制器透传给宿主处理器，页面只渲染进度状态。 */
     data class ImportProgress(
         val flowId: String,
+        val arguments: Map<String, String> = emptyMap(),
     ) : AppRoute
 }
 
@@ -121,6 +123,7 @@ data class TrackPlaylistPickerState(
 @Immutable
 data class ImportProgressScreenState(
     val flowId: String,
+    val arguments: Map<String, String> = emptyMap(),
     val title: String = "正在准备",
     val steps: List<ImportStepUi> = emptyList(),
     val done: Int = 0,
@@ -130,6 +133,8 @@ data class ImportProgressScreenState(
     val message: String = "",
     val actionLabel: String? = null,
     val playlistId: String? = null,
+    val actionFlowId: String? = null,
+    val actionArguments: Map<String, String> = emptyMap(),
 )
 
 @Immutable
@@ -434,22 +439,33 @@ class AppController(
 
     // region 通用导入流程
 
-    /** 启动已注册的导入流程：进入通用进度页并持续接收来源推送的步骤、数量与终态。 */
-    fun startImportFlow(flowId: String) {
+    /** 启动已注册的导入 / 重扫流程：进入通用进度页并持续接收来源推送的步骤、数量与终态。 */
+    fun startImportFlow(
+        flowId: String,
+        arguments: Map<String, String> = emptyMap(),
+    ) {
         val active = current.importProgress
-        if (importJob?.isActive == true && active?.flowId == flowId && active.phase == ImportFlowPhaseUi.Running) return
+        if (
+            importJob?.isActive == true &&
+            active?.flowId == flowId &&
+            active.arguments == arguments &&
+            active.phase == ImportFlowPhaseUi.Running
+        ) {
+            return
+        }
         importJob?.cancel()
+        val request = ImportFlowRequest(flowId = flowId, arguments = arguments)
         _state.update { state ->
             val top = state.backStack.lastOrNull()
             val stack =
                 if (top is AppRoute.ImportProgress) {
-                    state.backStack.dropLast(1) + AppRoute.ImportProgress(flowId)
+                    state.backStack.dropLast(1) + AppRoute.ImportProgress(flowId, arguments)
                 } else {
-                    state.backStack + AppRoute.ImportProgress(flowId)
+                    state.backStack + AppRoute.ImportProgress(flowId, arguments)
                 }
             state.copy(
                 backStack = stack,
-                importProgress = ImportProgressScreenState(flowId = flowId),
+                importProgress = ImportProgressScreenState(flowId = flowId, arguments = arguments),
                 message = null,
             )
         }
@@ -457,10 +473,12 @@ class AppController(
             scope.launch {
                 val result =
                     try {
-                        ports.imports.runImportFlow(flowId) { update ->
+                        ports.imports.runImportFlow(request) { update ->
                             _state.update { state ->
                                 val pending = state.importProgress ?: return@update state
-                                if (pending.flowId != flowId || pending.phase != ImportFlowPhaseUi.Running) return@update state
+                                if (pending.flowId != flowId || pending.phase != ImportFlowPhaseUi.Running) {
+                                    return@update state
+                                }
                                 state.copy(
                                     importProgress =
                                         pending.copy(
@@ -492,6 +510,8 @@ class AppController(
                                 message = result.message,
                                 actionLabel = result.actionLabel,
                                 playlistId = result.playlistId,
+                                actionFlowId = result.actionFlowId,
+                                actionArguments = result.actionArguments,
                             ),
                     )
                 }
@@ -518,7 +538,7 @@ class AppController(
         }
     }
 
-    /** 导入结果页的主按钮：完成则返回；其余终态按来源给出的动作重新启动同一流程。 */
+    /** 导入结果页的主按钮：完成则返回；其余终态按来源给出的动作或当前流程重新开始。 */
     fun performImportAction() {
         val pending = current.importProgress ?: return
         if (pending.phase == ImportFlowPhaseUi.Running) return
@@ -526,7 +546,15 @@ class AppController(
             dismissImportFlow()
             return
         }
-        if (pending.actionLabel != null) startImportFlow(pending.flowId)
+        if (pending.actionLabel == null) return
+        val nextFlow = pending.actionFlowId ?: pending.flowId
+        val nextArguments =
+            if (pending.actionFlowId != null && pending.actionArguments.isNotEmpty()) {
+                pending.actionArguments
+            } else {
+                pending.arguments
+            }
+        startImportFlow(nextFlow, nextArguments)
     }
 
     /** 离开导入进度页并清理流程状态。 */

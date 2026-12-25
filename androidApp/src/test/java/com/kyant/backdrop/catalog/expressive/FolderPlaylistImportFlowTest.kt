@@ -5,6 +5,7 @@ import com.asmusic.expressive.ui.folder.FolderScanResult
 import com.asmusic.expressive.ui.port.FolderPlaylistMeta
 import com.asmusic.expressive.ui.port.ImportFlowIds
 import com.asmusic.expressive.ui.port.ImportFlowPhaseUi
+import com.asmusic.expressive.ui.port.ImportFlowRequest
 import com.asmusic.expressive.ui.port.ImportFlowUpdate
 import com.asmusic.expressive.ui.port.ImportStepStateUi
 import com.kyant.backdrop.catalog.appstore.music.LocalPlaylist
@@ -46,7 +47,7 @@ class FolderPlaylistImportFlowTest {
                     now = { 1_700_000_000_000L },
                 )
 
-            val result = flow.runImportFlow(ImportFlowIds.FOLDER_PLAYLIST) { updates += it }
+            val result = flow.runImportFlow(ImportFlowRequest(ImportFlowIds.FOLDER_PLAYLIST)) { updates += it }
 
             assertEquals(ImportFlowPhaseUi.Completed, result.phase)
             assertEquals("完成", result.actionLabel)
@@ -88,7 +89,7 @@ class FolderPlaylistImportFlowTest {
                     },
                 )
 
-            val result = flow.runImportFlow(ImportFlowIds.FOLDER_PLAYLIST) {}
+            val result = flow.runImportFlow(ImportFlowRequest(ImportFlowIds.FOLDER_PLAYLIST)) {}
 
             assertEquals(ImportFlowPhaseUi.Empty, result.phase)
             assertEquals("重新选择文件夹", result.actionLabel)
@@ -112,7 +113,7 @@ class FolderPlaylistImportFlowTest {
                     createPlaylist = { _, _, _ -> null },
                 )
 
-            val result = flow.runImportFlow(ImportFlowIds.FOLDER_PLAYLIST) {}
+            val result = flow.runImportFlow(ImportFlowRequest(ImportFlowIds.FOLDER_PLAYLIST)) {}
 
             assertEquals(ImportFlowPhaseUi.PermissionRequired, result.phase)
             assertEquals("重新选择文件夹", result.actionLabel)
@@ -128,7 +129,7 @@ class FolderPlaylistImportFlowTest {
                     hasPersistedRead = { true },
                     scan = { _, _ -> outcome(emptyList()) },
                     createPlaylist = { _, _, _ -> null },
-                ).runImportFlow(ImportFlowIds.FOLDER_PLAYLIST) {}
+                ).runImportFlow(ImportFlowRequest(ImportFlowIds.FOLDER_PLAYLIST)) {}
             assertEquals(ImportFlowPhaseUi.Cancelled, cancelled.phase)
             assertEquals("重新选择文件夹", cancelled.actionLabel)
 
@@ -138,7 +139,7 @@ class FolderPlaylistImportFlowTest {
                     hasPersistedRead = { true },
                     scan = { _, _ -> error("读取失败") },
                     createPlaylist = { _, _, _ -> null },
-                ).runImportFlow(ImportFlowIds.FOLDER_PLAYLIST) {}
+                ).runImportFlow(ImportFlowRequest(ImportFlowIds.FOLDER_PLAYLIST)) {}
             assertEquals(ImportFlowPhaseUi.Failed, failed.phase)
             assertEquals("重试", failed.actionLabel)
             assertTrue(failed.message.contains("读取失败"))
@@ -157,7 +158,7 @@ class FolderPlaylistImportFlowTest {
                         outcome(emptyList())
                     },
                     createPlaylist = { _, _, _ -> null },
-                ).runImportFlow("other") {}
+                ).runImportFlow(ImportFlowRequest("other")) {}
             assertEquals(ImportFlowPhaseUi.Failed, unsupported.phase)
             assertNull(unsupported.actionLabel)
             assertEquals(0, scanCalls)
@@ -168,7 +169,7 @@ class FolderPlaylistImportFlowTest {
                     hasPersistedRead = { true },
                     scan = { _, _ -> outcome(songs = listOf(localSong("a"))) },
                     createPlaylist = { _, _, _ -> null },
-                ).runImportFlow(ImportFlowIds.FOLDER_PLAYLIST) {}
+                ).runImportFlow(ImportFlowRequest(ImportFlowIds.FOLDER_PLAYLIST)) {}
             assertEquals(ImportFlowPhaseUi.Failed, createFailed.phase)
             assertEquals("重试", createFailed.actionLabel)
             assertFalse(createFailed.message.contains("Albums"))

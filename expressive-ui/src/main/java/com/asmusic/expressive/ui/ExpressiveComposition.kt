@@ -7,13 +7,16 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import com.asmusic.expressive.ui.port.ImportFlowArguments
 import com.asmusic.expressive.ui.port.ImportFlowIds
 import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.registry.BadgeSpec
 import com.asmusic.expressive.ui.registry.BadgeTone
 import com.asmusic.expressive.ui.registry.ExpressiveRegistries
 import com.asmusic.expressive.ui.registry.PlaylistActionSpec
+import com.asmusic.expressive.ui.registry.PlaylistCapabilityIds
 import com.asmusic.expressive.ui.registry.PlaylistCreationEntry
 import com.asmusic.expressive.ui.registry.PlaylistOriginIds
 import com.asmusic.expressive.ui.registry.TrackActionSpec
@@ -226,7 +229,7 @@ private fun ExpressiveRegistries.registerDefaultPlaylistCreation(controller: App
     }
 }
 
-/** 默认歌单管理动作：本地歌单支持重命名、在本地歌单中上移 / 下移与删除；在线歌单由能力决定，不在此返回。 */
+/** 默认歌单管理动作：本地歌单支持重命名、在本地歌单中上移 / 下移与删除；来源能力驱动重扫 / 重新授权。 */
 private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppController) {
     playlistActions.register { target ->
         if (!target.isLocal) {
@@ -241,6 +244,17 @@ private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppC
                         priority = 10,
                     ),
                 )
+                if (PlaylistCapabilityIds.RESCAN in target.capabilities) {
+                    add(
+                        PlaylistActionSpec(
+                            id = "folder-rescan",
+                            label = "重新扫描",
+                            icon = Icons.Rounded.Refresh,
+                            priority = 9,
+                            contentDescription = "重新扫描文件夹并更新歌单",
+                        ),
+                    )
+                }
                 if (target.orderIndex > 0) {
                     add(
                         PlaylistActionSpec(
@@ -258,6 +272,17 @@ private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppC
                             label = "下移歌单",
                             icon = Icons.Rounded.KeyboardArrowDown,
                             priority = 7,
+                        ),
+                    )
+                }
+                if (PlaylistCapabilityIds.REAUTHORIZE in target.capabilities) {
+                    add(
+                        PlaylistActionSpec(
+                            id = "folder-reauthorize",
+                            label = "重新授权",
+                            icon = Icons.Rounded.FolderOpen,
+                            priority = 6,
+                            contentDescription = "重新选择并授权文件夹",
                         ),
                     )
                 }
@@ -288,6 +313,18 @@ private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppC
     }
     playlistActions.registerHandler("move-up") { target -> controller.moveLocalPlaylist(target.playlistId, offset = -1) }
     playlistActions.registerHandler("move-down") { target -> controller.moveLocalPlaylist(target.playlistId, offset = 1) }
+    playlistActions.registerHandler("folder-rescan") { target ->
+        controller.startImportFlow(
+            flowId = ImportFlowIds.FOLDER_RESCAN,
+            arguments = mapOf(ImportFlowArguments.PLAYLIST_ID to target.playlistId),
+        )
+    }
+    playlistActions.registerHandler("folder-reauthorize") { target ->
+        controller.startImportFlow(
+            flowId = ImportFlowIds.FOLDER_REAUTH,
+            arguments = mapOf(ImportFlowArguments.PLAYLIST_ID to target.playlistId),
+        )
+    }
     playlistActions.registerHandler("delete") { target ->
         controller.deleteLocalPlaylist(target.playlistId, target.title)
     }

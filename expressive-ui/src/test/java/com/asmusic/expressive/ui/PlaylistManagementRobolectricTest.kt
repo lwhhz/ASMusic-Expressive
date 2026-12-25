@@ -17,9 +17,12 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.asmusic.expressive.ui.port.FakeMusicState
+import com.asmusic.expressive.ui.port.FolderPlaylistMeta
+import com.asmusic.expressive.ui.port.ImportFlowArguments
 import com.asmusic.expressive.ui.port.ImportFlowIds
 import com.asmusic.expressive.ui.port.ImportFlowPhaseUi
 import com.asmusic.expressive.ui.port.ImportFlowPort
+import com.asmusic.expressive.ui.port.ImportFlowRequest
 import com.asmusic.expressive.ui.port.ImportFlowResult
 import com.asmusic.expressive.ui.port.ImportFlowUpdate
 import com.asmusic.expressive.ui.port.ImportStepStateUi
@@ -30,6 +33,7 @@ import com.asmusic.expressive.ui.registry.BadgeSpec
 import com.asmusic.expressive.ui.registry.BadgeTone
 import com.asmusic.expressive.ui.registry.ExpressiveRegistries
 import com.asmusic.expressive.ui.registry.PlaylistCreationEntry
+import com.asmusic.expressive.ui.registry.PlaylistOriginIds
 import com.asmusic.expressive.ui.registry.TrackActionSpec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -152,8 +156,8 @@ class PlaylistManagementRobolectricTest {
     fun folderCreationEntryRunsImportFlowAndShowsGenericProgressScreen() {
         val seed = FakeMusicState()
         seed.importFlow =
-            ImportFlowPort { flowId, onUpdate ->
-                assertEquals(ImportFlowIds.FOLDER_PLAYLIST, flowId)
+            ImportFlowPort { request, onUpdate ->
+                assertEquals(ImportFlowIds.FOLDER_PLAYLIST, request.flowId)
                 onUpdate(
                     ImportFlowUpdate(
                         title = "从文件夹创建本地歌单",
@@ -189,6 +193,52 @@ class PlaylistManagementRobolectricTest {
         rule.onNodeWithText("完成").performClick()
         waitForText("我的歌单")
         assertTrue(rule.onAllNodesWithText("导入步骤").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun folderPlaylistMenuShowsCapabilityActionsAndStartsRescanFlowWithArguments() {
+        val seed = FakeMusicState()
+        val treeUri = "content://com.android.externalstorage.documents/tree/primary%3AMusic%2FAlbums"
+        seed.addLocalPlaylist(
+            name = "Albums",
+            originId = PlaylistOriginIds.FOLDER,
+            metadata = mapOf(FolderPlaylistMeta.KEY_TREE_URI to treeUri),
+            tracks = seed.tracks.take(2),
+        )
+        var request: ImportFlowRequest? = null
+        seed.importFlow =
+            ImportFlowPort { started, onUpdate ->
+                request = started
+                onUpdate(
+                    ImportFlowUpdate(
+                        title = "重新扫描文件夹",
+                        steps = listOf(ImportStepUi("scan", "扫描文件", ImportStepStateUi.Done, "发现 2 首音频")),
+                        done = 2,
+                        total = 2,
+                        detail = "扫描完成",
+                    ),
+                )
+                ImportFlowResult(
+                    phase = ImportFlowPhaseUi.Completed,
+                    message = "已重新扫描《Albums》：保留 2 首，新增 0 首，移除 0 首",
+                    actionLabel = "完成",
+                    playlistId = "9002",
+                )
+            }
+        mount(fakePorts(seed))
+        openLibrary()
+        scrollAndClick("Albums")
+        waitForText("2 首歌曲")
+
+        rule.onNodeWithContentDescription("歌单管理").performClick()
+        waitForText("重新扫描")
+        waitForText("重新授权")
+        rule.onNodeWithText("重新扫描").performClick()
+
+        waitForText("重新扫描文件夹")
+        waitForText("已重新扫描《Albums》：保留 2 首，新增 0 首，移除 0 首")
+        assertEquals(ImportFlowIds.FOLDER_RESCAN, request?.flowId)
+        assertEquals("9002", request?.arguments?.get(ImportFlowArguments.PLAYLIST_ID))
     }
 
     @Test

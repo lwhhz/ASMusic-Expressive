@@ -60,8 +60,9 @@ fun ImportProgressScreen(
     state: AppUiState,
 ) {
     val progress = state.importProgress?.takeIf { it.flowId == route.flowId }
+    val topTitle = progress?.title?.takeIf { it.isNotBlank() } ?: "导入歌单"
     Column(Modifier.fillMaxSize()) {
-        DetailTopBar(title = "导入歌单", onBack = controller::dismissImportFlow)
+        DetailTopBar(title = topTitle, onBack = controller::dismissImportFlow)
         if (progress == null) {
             EmptyBlock(
                 title = "导入已结束",
@@ -305,10 +306,10 @@ private fun ImportResultCard(
 
 private fun importResultTitle(phase: ImportFlowPhaseUi): String =
     when (phase) {
-        ImportFlowPhaseUi.Completed -> "导入完成"
+        ImportFlowPhaseUi.Completed -> "已完成"
         ImportFlowPhaseUi.Empty -> "没有找到音频"
         ImportFlowPhaseUi.PermissionRequired -> "需要重新授权"
-        ImportFlowPhaseUi.Failed -> "导入失败"
+        ImportFlowPhaseUi.Failed -> "操作未完成"
         ImportFlowPhaseUi.Cancelled -> "已取消"
-        ImportFlowPhaseUi.Running -> "正在导入"
+        ImportFlowPhaseUi.Running -> "正在处理"
     }

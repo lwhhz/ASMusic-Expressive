@@ -19,7 +19,11 @@ import com.asmusic.expressive.ui.port.CommentsPort
 import com.asmusic.expressive.ui.port.CoverColorModeUi
 import com.asmusic.expressive.ui.port.DetailUi
 import com.asmusic.expressive.ui.port.DownloadQualityUi
+import com.asmusic.expressive.ui.port.FolderPlaylistMeta
+import com.asmusic.expressive.ui.port.ImportFlowIds
+import com.asmusic.expressive.ui.port.ImportFlowPhaseUi
 import com.asmusic.expressive.ui.port.ImportFlowPort
+import com.asmusic.expressive.ui.port.ImportFlowResult
 import com.asmusic.expressive.ui.port.LibraryPort
 import com.asmusic.expressive.ui.port.LyricsPort
 import com.asmusic.expressive.ui.port.LyricsUi
@@ -145,13 +149,7 @@ class LegacyMusicAdapter(
         FolderPlaylistImportFlow(
             picker = { pickFolderTree() },
             hasPersistedRead = safFolderPermissions::hasPersistedRead,
-            scan = { treeUri, onProgress ->
-                FolderPlaylistScanner(
-                    reader = SafFolderTreeReader(appContext),
-                    tagReader = AndroidFolderTagReader(appContext),
-                    onProgress = onProgress,
-                ).scan(treeUri)
-            },
+            scan = ::scanFolder,
             createPlaylist = { name, metadata, songs ->
                 bridge.createSourcedLocalPlaylist(
                     name = name,
@@ -162,6 +160,55 @@ class LegacyMusicAdapter(
             },
         )
     }
+
+    private val folderMaintenanceFlow: ImportFlowPort by lazy {
+        FolderPlaylistMaintenanceFlow(
+            loadPlaylist = { playlistId ->
+                safe(null) { bridge.localPlaylists().firstOrNull { it.id == playlistId } }
+            },
+            picker = { pickFolderTree() },
+            hasPersistedRead = safFolderPermissions::hasPersistedRead,
+            scan = ::scanFolder,
+            replacePlaylist = { playlistId, songs, metadata ->
+                bridge.replaceLocalPlaylistSongs(playlistId, songs, metadata)
+            },
+            updateMetadata = { playlistId, metadata ->
+                bridge.updateLocalPlaylistMetadata(playlistId, metadata)
+            },
+            releasePermission = safFolderPermissions::release,
+        )
+    }
+
+    private val importsPort: ImportFlowPort =
+        ImportFlowPort { request, onUpdate ->
+            when (request.flowId) {
+                ImportFlowIds.FOLDER_PLAYLIST -> {
+                    folderImportFlow.runImportFlow(request, onUpdate)
+                }
+
+                ImportFlowIds.FOLDER_RESCAN, ImportFlowIds.FOLDER_REAUTH -> {
+                    folderMaintenanceFlow.runImportFlow(request, onUpdate)
+                }
+
+                else -> {
+                    ImportFlowResult(
+                        phase = ImportFlowPhaseUi.Failed,
+                        message = "当前版本不支持此操作",
+                        actionLabel = null,
+                    )
+                }
+            }
+        }
+
+    private suspend fun scanFolder(
+        treeUri: String,
+        onProgress: suspend (FolderScanProgress) -> Unit,
+    ): FolderScanOutcome =
+        FolderPlaylistScanner(
+            reader = SafFolderTreeReader(appContext),
+            tagReader = AndroidFolderTagReader(appContext),
+            onProgress = onProgress,
+        ).scan(treeUri)
 
     private suspend fun pickFolderTree(): FolderPickResult =
         suspendCancellableCoroutine { continuation ->
@@ -208,7 +255,7 @@ class LegacyMusicAdapter(
             scripts = scriptsPort,
             artwork = artworkPort,
             audio = audioPort,
-            imports = folderImportFlow,
+            imports = importsPort,
         )
     }
 
@@ -665,11 +712,32 @@ class LegacyMusicAdapter(
             override suspend fun localPlaylists(): List<PlaylistUi> =
                 safe(emptyList()) { bridge.localPlaylists() }
                     .sortedBy { it.order }
+                    .map { reconcileFolderPermission(it) }
                     .map { local ->
                         val ui = local.toUi()
                         val cover = ui.coverUrl?.takeIf { it.isNotBlank() } ?: local.songs.firstOrNull()?.let(::coverHintFor)
                         if (cover == null) ui else ui.copy(coverUrl = cover)
                     }
+
+            /**
+             * 按系统当前持久授权核对文件夹歌单状态：授权被撤销时落盘 `permissionRevoked`，
+             * 用户重新授予后恢复 `ok`；非文件夹歌单或状态未变时不写盘。
+             */
+            private suspend fun reconcileFolderPermission(local: LocalPlaylist): LocalPlaylist {
+                val treeUri = FolderPlaylistMeta.treeUriOf(local.metadata) ?: return local
+                val readable = safFolderPermissions.hasPersistedRead(treeUri)
+                val current = local.metadata[FolderPlaylistMeta.KEY_LAST_SCAN_STATUS]
+                val target =
+                    when {
+                        !readable -> FolderPlaylistMeta.STATUS_PERMISSION_REVOKED
+                        current == FolderPlaylistMeta.STATUS_PERMISSION_REVOKED -> FolderPlaylistMeta.STATUS_OK
+                        else -> return local
+                    }
+                if (target == current) return local
+                val metadata = local.metadata + (FolderPlaylistMeta.KEY_LAST_SCAN_STATUS to target)
+                safe(false) { bridge.updateLocalPlaylistMetadata(local.id, metadata) }
+                return local.copy(metadata = metadata)
+            }
 
             override suspend fun createLocalPlaylist(name: String): PlaylistUi? = safe(null) { bridge.createLocalPlaylist(name)?.toUi() }
 
@@ -764,11 +832,22 @@ class LegacyMusicAdapter(
                         warning = "本地歌单不存在或已被删除",
                     )
                 } else {
+                    val reconciled = reconcileFolderPermission(local)
+                    val treeUri = FolderPlaylistMeta.treeUriOf(reconciled.metadata)
+                    val warning =
+                        if (treeUri != null && !safFolderPermissions.hasPersistedRead(treeUri)) {
+                            "文件夹授权已失效，歌曲暂时不可用；请在歌单菜单中点击「重新授权」"
+                        } else {
+                            null
+                        }
                     DetailUi(
-                        title = local.name,
-                        subtitle = "${local.songs.size} 首歌曲",
-                        coverUrl = local.coverUrl?.takeIf { it.isNotBlank() } ?: local.songs.firstOrNull()?.let(::coverHintFor),
-                        tracks = local.songs.map { it.toUi() },
+                        title = reconciled.name,
+                        subtitle = "${reconciled.songs.size} 首歌曲",
+                        coverUrl =
+                            reconciled.coverUrl?.takeIf { it.isNotBlank() }
+                                ?: reconciled.songs.firstOrNull()?.let(::coverHintFor),
+                        tracks = reconciled.songs.map { it.toUi() },
+                        warning = warning,
                     )
                 }
             }

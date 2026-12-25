@@ -1,5 +1,6 @@
 package com.kyant.backdrop.catalog.expressive
 
+import com.asmusic.expressive.ui.folder.FolderPlaylistCapabilities
 import com.asmusic.expressive.ui.port.ArtistUi
 import com.asmusic.expressive.ui.port.LyricLineUi
 import com.asmusic.expressive.ui.port.LyricWordUi
@@ -141,6 +142,7 @@ internal fun LocalPlaylist.toExpressivePlaylist(): PlaylistUi {
         sourceId = id,
         originId = originId,
         metadata = metadata,
+        capabilities = FolderPlaylistCapabilities.fromMetadata(metadata),
     )
 }
 

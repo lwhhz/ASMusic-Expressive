@@ -691,3 +691,25 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 任务 1 验收的“新建、改名、加歌、移出、重排、删除”均已具备界面、控制器与端口；重排采用可访问的“上移 / 下移”菜单项而非拖拽（拖拽可作为后续增强）。歌单顺序在本地歌单详情的管理菜单中调整，与重命名、删除共用同一菜单。
 - 加歌去重（按 `TrackUi.key` 跳过已有歌曲）、未列出项后置排序与 repository 写盘逻辑一致；旧 JSON 迁移、原子写入失败不改内存已由批次 3 单测覆盖。
 - 本批只做单元测试与 Robolectric 验证，未重新构建 / 安装 Release APK。
+
+## 25. 任务 2 批次 1：文件夹歌单元数据约定与递归扫描纯逻辑（2026-12-25）
+
+### 25.1 元数据约定
+- 新增 `port/FolderPlaylistMeta.kt`：定义文件夹来源写入 `PlaylistUi.metadata` / `LocalPlaylist.metadata` 的键（`folderTreeUri`、`folderLastScanAt`、`folderScanTotal` / `folderScanAdded` / `folderScanRemoved` / `folderScanSkipped`、`folderLastScanStatus`）与状态值（`ok` / `empty` / `permissionRevoked` / `failed`），提供 `treeUriOf` 与 `isPermissionRevoked`。沿用 `LocalPlaylistStore` 已支持的 `meta` JSON 字段持久化，不改数据模型，旧数据保持兼容。
+- 共享界面后续只通过来源能力 / 注册表判断文件夹歌单动作，不直接比较 `origin`。
+
+### 25.2 递归扫描纯逻辑（与 Android 解耦，可纯 JVM 测试）
+- `folder/FolderDocuments.kt`：`FolderDocument`（文档 id、URI、显示名、MIME、大小、修改时间、是否目录）与 `FolderTreeReader`（`listChildren(treeUri, directoryDocumentId)`，null 表示树根；生产实现留待下一批接 SAF `DocumentsContract.buildChildDocumentsUriUsingTree`）。
+- `folder/FolderAudioTypes`：支持 MIME 以 `audio/` 开头，或扩展名白名单（mp3、flac、m4a、aac、ogg、oga、opus、wav、amr、wma、ape）。
+- `folder/TrackFileNameParser`：解析「01 - 歌手 - 歌名」「02 - 歌名」「歌手 - 歌名」「03.歌名」「(05) 歌名」「[06] 歌名」「01 - 歌手 - 歌名 - Live」等；无法判断时整段词干作标题；剥离扩展名只认 ASCII 字母数字，避免把「03.海边的频率」误当扩展名。
+- `folder/FolderAudioScanner`：广度递归目录（默认上限深度 8、条目 5000、音频 2000，超出置 `truncated`），不可读目录计入 `skippedUnreadable` 并继续，非音频计入 `skippedNonAudio`，音频按「相对目录自然序 → 曲目号（缺省排后）→ 文件名自然序」排序；协程取消会立即抛出。
+- `NaturalOrder`：数字段按数值比较（CD2 < CD10、2 < 10），字母忽略大小写，稳定兜底。
+
+### 25.3 测试与验证
+- 新增 `FolderAudioScannerTest` 5 项：递归过滤与排序及字段解析；深度上限截断；条目数 / 音频数上限；不可读目录跳过并汇报；文件名解析 10 组样例。
+- 新增 `FolderPlaylistMetaTest` 1 项：文件树 URI 与授权失效状态读取。
+- 验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary` 通过；`:expressive-ui:testDebugUnitTest` **113 项**（批次 6 后 107 → +6）；`:androidApp:testDebugUnitTest` **221 项**全通过。仅单测，未构建 APK / 真机验证。
+
+### 25.4 自查评审与下一批
+- 纯逻辑不依赖 Android，放在 expressive-ui 供宿主适配层后续复用；不包含来源枚举分支。
+- 局限：目前只有纯逻辑与元数据键，尚未接入 SAF 树读取、标签读取与界面；`FolderTreeReader` 的 SAF 实现、`takePersistableUriPermission` 与扫描编排在下一批。

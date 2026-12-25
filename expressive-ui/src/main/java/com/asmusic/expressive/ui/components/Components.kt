@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -107,6 +108,9 @@ import com.asmusic.expressive.ui.port.PlayModeUi
 import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.port.TrackUi
 import com.asmusic.expressive.ui.registry.BadgeSpec
+import com.asmusic.expressive.ui.registry.LocalExpressiveRegistries
+import com.asmusic.expressive.ui.registry.LocalTrackActionLauncher
+import com.asmusic.expressive.ui.registry.TrackActionContext
 import kotlinx.coroutines.delay
 
 /**
@@ -501,6 +505,7 @@ fun TrackRow(
     isPlaying: Boolean = false,
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    localPlaylistId: String? = null,
 ) {
     val clickModifier =
         if (onClick != null) {
@@ -593,6 +598,28 @@ fun TrackRow(
                 color = supportingColor,
                 modifier = Modifier.padding(start = AppSpacing.xs),
             )
+        }
+        // 「更多」按钮完全由 TrackActionRegistry 的贡献决定：没有动作或没有弹层入口时不占位。
+        val actionLauncher = LocalTrackActionLauncher.current
+        val actionContext = TrackActionContext(track = track, localPlaylistId = localPlaylistId)
+        val rowActions =
+            if (actionLauncher != null) {
+                LocalExpressiveRegistries.current.trackActions.actionsFor(actionContext)
+            } else {
+                emptyList()
+            }
+        if (rowActions.isNotEmpty() && actionLauncher != null) {
+            IconButton(
+                onClick = { actionLauncher(actionContext) },
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "更多操作：${track.title}",
+                    tint = supportingColor,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
     }
 }

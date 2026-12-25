@@ -611,3 +611,55 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 真机安装（PLK110，序列号 `3B15AV00WL600000`，Android 17 / API 37，1080×2354，override density 480）：`adb install -r` 覆盖已装 Debug 包并保留用户数据，`dumpsys package` 确认 `versionCode=86`、`versionName=1.4.0-pre.5-expressive`；冷启动进入首页，当前播放歌曲与用户数据正常，logcat 无 `FATAL EXCEPTION`。
 - Release 复测：横屏（`user_rotation=1`）再回竖屏后底部导航水平范围恢复 `(48, 1031)`；上滑播放器拖动起始帧像素测量左下/右下底角内缩曲线对称一致（`k=0` 为 31/34、`k=12` 为 9/9、`k=32` 为 0/0），与 12dp 小圆角理论曲线（36px 半径）吻合，松手后回弹收起正常。
 - 推送：`expressive` 分支已通过本地代理推送到 `origin`（`https://github.com/lwhhz/ASMusic.git`），推送前远端位于 `20a0cfb`，与本地无分叉。
+
+## 23. 任务 1：本地歌单统一管理（扩展注册表 + 本地歌单入口，2026-12-25）
+
+### 23.1 背景与范围
+按阶段计划「任务 1：本地歌单功能（归入“我的歌单”并显示“本地”标识）」分 5 个小批次推进：先落地扩展注册表框架，再把本地歌单并入“我的歌单”、补齐新建/重命名/删除/加歌/移出，并让 `TrackRow` 的歌曲动作弹层与详情页标题/tag 完全由注册表驱动。
+
+### 23.2 批次 1：扩展注册表（commit a255ef4）
+- `expressive-ui/.../registry/` 新增：`BadgeRegistry`（`BadgeTone` / `BadgeSpec` / `BadgeSubject` / `BadgeProvider`）、`TrackActionRegistry`（`TrackActionContext(track, localPlaylistId)` / `TrackActionSpec` / `TrackActionProvider`）、`PlaylistCreationRegistry`（`PlaylistCreationContext(localPlaylists)` / `PlaylistCreationEntry` / `PlaylistCreationProvider`）、`PlaylistActionRegistry`（`PlaylistActionTarget(playlistId, title, originId, capabilities, isLocal)` / `PlaylistActionSpec` / `PlaylistActionProvider`）、`LibrarySectionRegistry`、`DestinationRegistry`、`PlaylistOpenRegistry`、`ExpressiveRegistries`（`destinations / librarySections / playlistCreation / playlistActions / playlistOpen / trackActions / badges`，`LocalExpressiveRegistries`、`LocalTrackActionLauncher`）与 `PlaylistOriginIds`（ONLINE / MANUAL / FOLDER / IMPORTED）。
+- 合并规则：同一 id 保留 priority 更高者，结果按 priority 降序、id 升序；空白 id / label 丢弃；未声明、被禁用或无处理器的动作 `perform` 返回 false。
+
+### 23.3 批次 2：组合根与徽标（commit 0254345）
+- 新增 `ExpressiveComposition.kt` 作为组合根：`buildExpressiveRegistries(controller)` 注册默认目的地（`registerDefaultDestinations`，11 个 `AppRoute`）、默认音乐库分区（歌单 / 最近 / 本地 / 下载）、默认徽标、默认创建入口、默认歌单动作与默认歌曲动作，以及歌单打开规则。
+- `ExpressiveApp` 新增 `registries` 参数并通过 `CompositionLocalProvider` 提供 `LocalExpressiveRegistries` 与 `LocalTrackActionLauncher`；`LibraryScreen` 退化为只渲染壳层。
+- 新增 `components/Badges.kt`：`ExpressiveBadge` / `ExpressiveBadgeRow`，用 `clearAndSetSemantics` 设置 `contentDescription`，可访问性读作整句而非逐字。
+- `AppController` 增加 `ConfirmDialogState` / `confirmAction` / `dismissConfirmDialog` / `confirmConfirmDialog` 与 `requestLocalPermission`。
+
+### 23.4 批次 3：数据模型与端口（commit b346777）
+- `LocalPlaylist` 向后兼容扩展 `originId`（默认 `manual`，未知来源原样保留）与 `metadata`；`LocalPlaylistStore` / `LocalPlaylistRepository` 支持读写旧 JSON 与 `.bak` 恢复。
+- `MusicPorts` 的 `LibraryPort` 新增 5 个带默认实现的本地歌单 CRUD 方法（`createLocalPlaylist` / `renameLocalPlaylist` / `deleteLocalPlaylist` / `addTracksToLocalPlaylist` / `removeTracksFromLocalPlaylist`）；`PlaylistUi` 增加 `originId` / `metadata`；`LegacyMusicAdapter`、`LegacyMusicMapping` 负责映射；`FakeMusicPorts` 预置本地歌单 id `9001`「本地收藏」（`originId=manual`，初始 3 首）。
+- 单测：`LocalPlaylistStoreTest`、`LocalPlaylistRepositoryTest`、`FakeMusicPortsLocalPlaylistTest`、`LegacyMusicMappingTest`。
+
+### 23.5 批次 4：歌单管理入口（commit 983de3b）
+- 端口签名统一为 `playlistId: String`；`PlaylistActionSpec` 新增 `confirmationConfirmLabel`；`LibrarySectionScope` 持有 `registries`。
+- `AppController` 新增 `PlaylistCreationDialogState`、`TextInputDialogState` 与 `openPlaylistCreation / dismissPlaylistCreation / requestTextInput / dismissTextInput / submitTextInput / createLocalPlaylist / renameLocalPlaylist / deleteLocalPlaylist`（空名称保持弹窗并提示“名称不能为空”；删除栈顶本地歌单详情时先出栈再刷新）。
+- 新增 `components/Dialogs.kt`：`PlaylistCreationDialog`（`AlertDialog`，按 `PlaylistCreationRegistry.entriesFor` 渲染入口）与 `TextInputDialog`（应用内遮罩层：主窗口内 `Box` + scrim + `Surface(extraLarge)` + `OutlinedTextField` + `BackHandler`）。偏差说明：计划写的是 `AlertDialog + OutlinedTextField`，但 Robolectric 下在 Dialog 窗口内放 `OutlinedTextField` 会 `AppNotIdleException`（60s 挂起），因此改为同窗口遮罩层；自动聚焦、取消关闭、空白校验留在弹窗并提示“名称不能为空”的交互不变。
+- 新增 `screens/PlaylistManagement.kt`：`PlaylistUi.toBadgeSubject()` / `toPlaylistActionTarget()`、`PlaylistActionsMenu`（48dp `MoreVert`，`contentDescription="歌单管理"`，destructive 用 error 色）与 `triggerPlaylistAction`（有确认文案时走 `controller.confirmAction`）。
+- `LibrarySections.kt`：“我的歌单”合并网易云歌单 + 本地歌单，头部 `SectionHeader("我的歌单", actionLabel="新建 / 添加")`；本地歌单卡片带“本地”徽标；本地 Tab 移除本地歌单网格，只保留权限卡 / 本地歌曲 / 空态；`playlistGrid` 增加 `badgesFor` 槽位。
+- `DetailScreens.kt`：`DetailBody` 增加 `actions` 槽位，本地歌单详情接入 `PlaylistActionsMenu`。
+- 修复 Snackbar 竞态：删除 `ExpressiveApp` 中 `LaunchedEffect(state.tab, state.backStack.size) { currentSnackbarData?.dismiss() }`，改为在 `AppController` 的 `selectTab / push / replaceTop / back` 清空 `message`，避免“删除歌单 → 返回 → 新提示被同帧取消”。
+
+### 23.6 批次 5：歌曲动作弹层与歌单详情统一
+- `AppController` 新增 `TrackActionSheetState`、`TrackPlaylistPickerState` 与 `openTrackActions / dismissTrackActions / openAddToPlaylist / dismissTrackPlaylistPicker / addTrackToLocalPlaylist / requestCreatePlaylistForTrack / createLocalPlaylistWithTrack / removeTrackFromLocalPlaylist`：成功提示“已添加到歌单《X》”“已创建并添加到歌单《X》”“已从歌单移除《X》”，失败提示“读取本地歌单失败，请稍后重试”“添加到歌单失败，请稍后重试”“创建歌单失败，请稍后重试”“移出歌单失败，请稍后重试”。
+- `PlaylistOpenRegistry`：共享 `LibrarySections` 不再写 `if (playlist.kind == PlaylistKindUi.Local) push(LocalPlaylistDetail) else push(PlaylistDetail)`，统一调用 `registries.playlistOpen.open(playlist)`；默认匹配规则在 `ExpressiveComposition.registerDefaultPlaylistOpenRules` 注册（本地 → `LocalPlaylistDetail`，兜底 → `PlaylistDetail`）。
+- 默认歌曲动作（`ExpressiveComposition.registerDefaultTrackActions`）：任意歌曲都可“添加到歌单”（`PlaylistAdd`，priority 10）；`localPlaylistId != null` 时追加“从当前歌单移除”（`RemoveCircleOutline`，priority 5，非 destructive，避免误解为删除文件）；处理器分别调用 `controller.openAddToPlaylist` 与 `removeTrackFromLocalPlaylist`。
+- `Components.kt` 的 `TrackRow` 新增 `localPlaylistId: String? = null`，读取 `LocalTrackActionLauncher` 与 `TrackActionRegistry.actionsFor`：有动作且有入口时在行尾显示 48dp“更多”按钮（`contentDescription="更多操作：<歌名>"`），否则不占位。
+- 新增 `screens/TrackActionSheets.kt`：`TrackActionSheet`（`ModalBottomSheet(skipPartiallyExpanded = true)` + `LazyColumn`，标题“歌曲操作”，动作列表完全来自注册表；点击后 `onDismiss()` 再 `registry.perform`，支持 `enabled` / `destructive` / `icon`）；`TrackPlaylistPickerSheet`（标题“添加到歌单”，首项“新建歌单并添加”，随后列出 `localPlaylists` 的名称与“N 首歌曲·仅保存在本机”；空态提示“还没有本地歌单，可以先新建一个；本地歌单只保存在本机。”）。`ExpressiveApp` 在组合根提供稳定的 `LocalTrackActionLauncher`，并在 `AppShell` 渲染两个弹层。
+- `DetailScreens.kt`：`DetailHero` 与 `DetailBody` 增加 `badges: List<BadgeSpec>` 槽位与 `localPlaylistId: String?` 透传；本地歌单详情顶栏改为统一标题“歌单”，标题下展示注册表生成的“本地”徽标；“本地歌单”不再作为写死文案出现在详情标题中。
+
+### 23.7 自查评审（批次 5 收尾）
+- 扩展性验收：只注册一个假的 `TrackActionSpec`、`BadgeSpec` 与 `PlaylistCreationEntry`，公共歌单页 / 卡片 / 歌曲行无需改动即可显示并响应（`fakeBadgeAndCreationEntryShowUpAndRespondWithoutChangingPublicPages`、`fakeTrackActionIsListedInSheetAndRespondsWithoutChangingSharedPages`）。
+- 共享界面硬分支检查：`LibrarySections` 的歌单点击分支已移入 `PlaylistOpenRegistry`；`DetailScreens` 不再按本地/在线写死标题；`TrackRow` 不感知具体动作，只读注册表与 launcher。
+- 偏差与遗留：
+  1. `TextInputDialog` 为应用内遮罩层而非 `AlertDialog`（Robolectric 兼容，原因见 23.5）；错误提示当前走 Snackbar“名称不能为空”，未在字段下方显示 `errorText`，后续可评估在不破坏测试的前提下补齐。
+  2. 本地歌单“排序 / 重排”UI 与端口尚未接入（`LocalPlaylistRepository` 已有 `reorder` / `reorderPlaylists`，`MusicBridge` 已有 `reorderLocalPlaylist(s)`），任务 1 验收中的“重排”留待下一小批次。
+  3. “从当前歌单移除”不做 destructive 配色，且只移出歌单、不删除下载与本地文件。
+- ktlint 经验：`chain-method-continuation` 会把“同行链式调用 + lambda / 可空链”判为违规，遇到时拆成局部变量或换行；`const val` 必须 `SCREAMING_SNAKE_CASE`；新文件必须有末尾换行。
+
+### 23.8 自动化验证
+- `:expressive-ui:ktlintCheck` 通过；`:expressive-ui:verifyExpressiveBoundary` 通过。
+- `:expressive-ui:testDebugUnitTest`：**102 项**全通过（批次 4 后 95 项 → +7：`PlaylistManagementRobolectricTest` 4→8、`AppControllerTest` 13→15、`ExtensionRegistriesTest` 5→6）。
+- `:androidApp:testDebugUnitTest`：**221 项**全通过。
+- 本批只做单元测试与 Robolectric 验证，未重新构建/安装 Release APK。

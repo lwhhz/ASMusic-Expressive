@@ -1,5 +1,7 @@
 package com.asmusic.expressive.ui.registry
 
+import com.asmusic.expressive.ui.port.PlaylistKindUi
+import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.port.TrackUi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -128,6 +130,29 @@ class ExtensionRegistriesTest {
         assertTrue(registry.perform("rescan", folder))
         assertEquals(listOf(manual, folder), invoked)
         assertEquals("删除后不可恢复", registry.actionsFor(folder).first { it.id == "delete" }.confirmationMessage)
+    }
+
+    @Test
+    fun playlistOpenRegistryPicksFirstMatchingRuleAndReportsUnhandled() {
+        val registry = PlaylistOpenRegistry()
+        val opened = mutableListOf<String>()
+        registry.register(
+            matches = { playlist -> playlist.kind == PlaylistKindUi.Local },
+            open = { playlist -> opened += "local:${playlist.title}" },
+        )
+        registry.register(
+            matches = { true },
+            open = { playlist -> opened += "detail:${playlist.title}" },
+        )
+
+        val local = PlaylistUi(id = 1, title = "本地收藏", kind = PlaylistKindUi.Local, stableKey = "local:1")
+        val online = PlaylistUi(id = 2, title = "每日推荐", stableKey = "playlist:2")
+        assertTrue(registry.open(local))
+        assertTrue(registry.open(online))
+        assertEquals(listOf("local:本地收藏", "detail:每日推荐"), opened)
+
+        val empty = PlaylistOpenRegistry()
+        assertFalse(empty.open(local))
     }
 
     @Test

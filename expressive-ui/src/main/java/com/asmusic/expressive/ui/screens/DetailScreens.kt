@@ -49,6 +49,7 @@ import com.asmusic.expressive.ui.components.CoverArt
 import com.asmusic.expressive.ui.components.DetailTopBar
 import com.asmusic.expressive.ui.components.EmptyBlock
 import com.asmusic.expressive.ui.components.ErrorBlock
+import com.asmusic.expressive.ui.components.ExpressiveBadgeRow
 import com.asmusic.expressive.ui.components.LoadingBlock
 import com.asmusic.expressive.ui.components.PlaylistCard
 import com.asmusic.expressive.ui.components.SectionHeader
@@ -61,6 +62,7 @@ import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.port.ArtistUi
 import com.asmusic.expressive.ui.port.DetailUi
 import com.asmusic.expressive.ui.port.PlaylistUi
+import com.asmusic.expressive.ui.registry.BadgeSpec
 import com.asmusic.expressive.ui.registry.LocalExpressiveRegistries
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -103,6 +105,7 @@ fun LocalPlaylistDetailScreen(
         rememberLoad("local-playlist", route.playlist.stableKey, state.refreshToken) {
             controller.ports.library.localPlaylistTracks(route.playlist)
         }
+    val badges = remember(route.playlist) { registries.badges.badgesFor(route.playlist.toBadgeSubject()) }
     // 重命名后路由上仍带着旧标题，管理动作优先使用详情加载到的最新标题。
     val targetTitle =
         when (load) {
@@ -125,11 +128,13 @@ fun LocalPlaylistDetailScreen(
             }
         }
     DetailBody(
-        topTitle = "本地歌单",
+        topTitle = "歌单",
         load = load,
         controller = controller,
         state = state,
         actions = topActions,
+        badges = badges,
+        localPlaylistId = route.playlist.sourceId,
     )
 }
 
@@ -212,6 +217,8 @@ private fun DetailBody(
     circularArt: Boolean = false,
     albums: List<PlaylistUi> = emptyList(),
     actions: (@Composable RowScope.() -> Unit)? = null,
+    badges: List<BadgeSpec> = emptyList(),
+    localPlaylistId: String? = null,
 ) {
     Column(Modifier.fillMaxSize()) {
         DetailTopBar(title = topTitle, onBack = controller::back, actions = actions)
@@ -253,6 +260,7 @@ private fun DetailBody(
                                         },
                                     modifier = Modifier.padding(horizontal = AppSpacing.md),
                                     stackActions = true,
+                                    badges = badges,
                                 )
                             }
                             LazyColumn(
@@ -260,7 +268,7 @@ private fun DetailBody(
                                 contentPadding = PaddingValues(top = AppSpacing.sm, bottom = 140.dp + LocalBottomOverlayInset.current),
                                 verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
                             ) {
-                                detailSupplementalItems(detail, albums, controller, state)
+                                detailSupplementalItems(detail, albums, controller, state, localPlaylistId)
                             }
                         }
                     } else {
@@ -277,9 +285,10 @@ private fun DetailBody(
                                     coverSize = 188.dp,
                                     titleStyle = MaterialTheme.typography.headlineMediumEmphasized,
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md),
+                                    badges = badges,
                                 )
                             }
-                            detailSupplementalItems(detail, albums, controller, state)
+                            detailSupplementalItems(detail, albums, controller, state, localPlaylistId)
                         }
                     }
                 }
@@ -298,6 +307,7 @@ private fun DetailHero(
     titleStyle: TextStyle,
     modifier: Modifier = Modifier,
     stackActions: Boolean = false,
+    badges: List<BadgeSpec> = emptyList(),
 ) {
     Column(
         modifier = modifier,
@@ -324,6 +334,10 @@ private fun DetailHero(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+        if (badges.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            ExpressiveBadgeRow(specs = badges)
+        }
         if (detail.subtitle.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             Text(
@@ -430,6 +444,7 @@ private fun LazyListScope.detailSupplementalItems(
     albums: List<PlaylistUi>,
     controller: AppController,
     state: AppUiState,
+    localPlaylistId: String? = null,
 ) {
     if (!detail.warning.isNullOrBlank()) {
         item(key = "warning") {
@@ -473,6 +488,7 @@ private fun LazyListScope.detailSupplementalItems(
                 isCurrent = current,
                 isPlaying = current && state.player.isPlaying,
                 onClick = { controller.playFrom(detail.tracks, track) },
+                localPlaylistId = localPlaylistId,
             )
         }
     }

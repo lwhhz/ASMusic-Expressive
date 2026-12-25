@@ -1,14 +1,18 @@
 package com.asmusic.expressive.ui
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.registry.BadgeSpec
 import com.asmusic.expressive.ui.registry.BadgeTone
 import com.asmusic.expressive.ui.registry.ExpressiveRegistries
 import com.asmusic.expressive.ui.registry.PlaylistActionSpec
 import com.asmusic.expressive.ui.registry.PlaylistCreationEntry
 import com.asmusic.expressive.ui.registry.PlaylistOriginIds
+import com.asmusic.expressive.ui.registry.TrackActionSpec
 import com.asmusic.expressive.ui.screens.AccountsScreen
 import com.asmusic.expressive.ui.screens.AlbumDetailScreen
 import com.asmusic.expressive.ui.screens.ArtistDetailScreen
@@ -34,9 +38,11 @@ internal fun buildExpressiveRegistries(controller: AppController): ExpressiveReg
     ExpressiveRegistries().apply {
         registerDefaultDestinations()
         registerDefaultLibrarySections(librarySections)
+        registerDefaultPlaylistOpenRules(controller)
         registerDefaultBadges()
         registerDefaultPlaylistCreation(controller)
         registerDefaultPlaylistActions(controller)
+        registerDefaultTrackActions(controller)
     }
 
 private fun ExpressiveRegistries.registerDefaultDestinations() {
@@ -59,6 +65,49 @@ private fun ExpressiveRegistries.registerDefaultDestinations() {
     destinations.register<AppRoute.Stats> { _, controller, state -> StatsScreen(controller, state) }
     destinations.register<AppRoute.SelfCheck> { _, controller, state -> SelfCheckScreen(controller, state) }
     destinations.register<AppRoute.Scripts> { _, controller, _ -> ScriptsScreen(controller) }
+}
+
+/** 歌单卡片打开规则：本地歌单进入本地歌单详情，其余歌单进入通用歌单详情；共享列表页不判断类型。 */
+private fun ExpressiveRegistries.registerDefaultPlaylistOpenRules(controller: AppController) {
+    playlistOpen.register(
+        matches = { playlist -> playlist.kind == PlaylistKindUi.Local },
+        open = { playlist -> controller.push(AppRoute.LocalPlaylistDetail(playlist)) },
+    )
+    playlistOpen.register(
+        matches = { true },
+        open = { playlist -> controller.push(AppRoute.PlaylistDetail(playlist)) },
+    )
+}
+
+/** 默认歌曲动作：任意歌曲可「添加到歌单」，位于本地歌单详情时可「从当前歌单移除」。 */
+private fun ExpressiveRegistries.registerDefaultTrackActions(controller: AppController) {
+    trackActions.register { context ->
+        buildList {
+            add(
+                TrackActionSpec(
+                    id = "add-to-playlist",
+                    label = "添加到歌单",
+                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    priority = 10,
+                ),
+            )
+            if (context.localPlaylistId != null) {
+                add(
+                    TrackActionSpec(
+                        id = "remove-from-playlist",
+                        label = "从当前歌单移除",
+                        icon = Icons.Rounded.RemoveCircleOutline,
+                        priority = 5,
+                    ),
+                )
+            }
+        }
+    }
+    trackActions.registerHandler("add-to-playlist") { context -> controller.openAddToPlaylist(context.track) }
+    trackActions.registerHandler("remove-from-playlist") { context ->
+        val playlistId = context.localPlaylistId ?: return@registerHandler
+        controller.removeTrackFromLocalPlaylist(playlistId, context.track)
+    }
 }
 
 /** 默认来源 / 本地标签：歌单卡片与详情只读 [BadgeSubject]，新增来源只需追加贡献者。 */

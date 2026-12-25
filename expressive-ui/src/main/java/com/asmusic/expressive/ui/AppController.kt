@@ -9,6 +9,7 @@ import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.port.TrackUi
 import com.asmusic.expressive.ui.port.UiPreferences
 import com.asmusic.expressive.ui.port.defaultDownloadQualities
+import com.asmusic.expressive.ui.registry.TrackActionContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -94,6 +95,19 @@ data class TextInputDialogState(
     val onConfirm: (String) -> Unit,
 )
 
+/** 歌曲「更多」动作弹层状态：记录触发弹层的歌曲与当前所在本地歌单。 */
+@Immutable
+data class TrackActionSheetState(
+    val context: TrackActionContext,
+)
+
+/** 「添加到歌单」选择弹层状态：已从端口读取完成的本地歌单列表。 */
+@Immutable
+data class TrackPlaylistPickerState(
+    val track: TrackUi,
+    val localPlaylists: List<PlaylistUi>,
+)
+
 @Immutable
 data class AppUiState(
     val tab: AppTab = AppTab.Home,
@@ -109,6 +123,8 @@ data class AppUiState(
     val confirmDialog: ConfirmDialogState? = null,
     val playlistCreation: PlaylistCreationDialogState? = null,
     val textInputDialog: TextInputDialogState? = null,
+    val trackActionSheet: TrackActionSheetState? = null,
+    val trackPlaylistPicker: TrackPlaylistPickerState? = null,
 )
 
 /**
@@ -462,6 +478,105 @@ class AppController(
             }
             refresh()
             showMessage("已删除歌单《$title》")
+        }
+    }
+    // endregion
+
+    // region 歌曲动作与本地歌单加歌
+
+    fun openTrackActions(context: TrackActionContext) {
+        _state.update { it.copy(trackActionSheet = TrackActionSheetState(context)) }
+    }
+
+    fun dismissTrackActions() {
+        _state.update { it.copy(trackActionSheet = null) }
+    }
+
+    /** 打开「添加到歌单」：读取本地歌单列表后展示选择弹层。 */
+    fun openAddToPlaylist(track: TrackUi) {
+        scope.launch {
+            val playlists = runCatching { ports.library.localPlaylists() }.getOrNull()
+            if (playlists == null) {
+                showMessage("读取本地歌单失败，请稍后重试")
+                return@launch
+            }
+            _state.update { it.copy(trackActionSheet = null, trackPlaylistPicker = TrackPlaylistPickerState(track, playlists)) }
+        }
+    }
+
+    fun dismissTrackPlaylistPicker() {
+        _state.update { it.copy(trackPlaylistPicker = null) }
+    }
+
+    fun addTrackToLocalPlaylist(
+        playlistId: String,
+        playlistTitle: String,
+        track: TrackUi,
+    ) {
+        scope.launch {
+            val ok = runCatching { ports.library.addTracksToLocalPlaylist(playlistId, listOf(track)) }.getOrDefault(false)
+            if (!ok) {
+                showMessage("添加到歌单失败，请稍后重试")
+                return@launch
+            }
+            _state.update { it.copy(trackPlaylistPicker = null) }
+            refresh()
+            showMessage("已添加到歌单《$playlistTitle》")
+        }
+    }
+
+    /** 选择弹层里的「新建歌单并添加」：收起选择弹层并打开名称输入，创建后把当前歌曲加入新歌单。 */
+    fun requestCreatePlaylistForTrack(track: TrackUi) {
+        _state.update { it.copy(trackPlaylistPicker = null) }
+        requestTextInput(
+            TextInputDialogState(
+                title = "新建歌单",
+                label = "歌单名称",
+                confirmLabel = "创建并添加",
+                onConfirm = { name -> createLocalPlaylistWithTrack(name, track) },
+            ),
+        )
+    }
+
+    fun createLocalPlaylistWithTrack(
+        name: String,
+        track: TrackUi,
+    ) {
+        scope.launch {
+            val created = runCatching { ports.library.createLocalPlaylist(name) }.getOrNull()
+            if (created == null) {
+                showMessage("创建歌单失败，请稍后重试")
+                return@launch
+            }
+            val added =
+                runCatching { ports.library.addTracksToLocalPlaylist(created.sourceId, listOf(track)) }
+                    .getOrDefault(false)
+            refresh()
+            showMessage(
+                if (added) {
+                    "已创建并添加到歌单《${created.title}》"
+                } else {
+                    "已创建歌单《${created.title}》，但添加歌曲失败"
+                },
+            )
+        }
+    }
+
+    /** 从当前本地歌单移除歌曲：只移出歌单，不删除下载与本地文件。 */
+    fun removeTrackFromLocalPlaylist(
+        playlistId: String,
+        track: TrackUi,
+    ) {
+        scope.launch {
+            val ok =
+                runCatching { ports.library.removeTracksFromLocalPlaylist(playlistId, setOf(track.key)) }
+                    .getOrDefault(false)
+            if (ok) {
+                refresh()
+                showMessage("已从歌单移除《${track.title}》")
+            } else {
+                showMessage("移出歌单失败，请稍后重试")
+            }
         }
     }
     // endregion

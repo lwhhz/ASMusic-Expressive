@@ -3,6 +3,7 @@ package com.asmusic.expressive.ui
 import com.asmusic.expressive.ui.port.FakeMusicState
 import com.asmusic.expressive.ui.port.PlayModeUi
 import com.asmusic.expressive.ui.port.fakePorts
+import com.asmusic.expressive.ui.registry.TrackActionContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -208,5 +209,54 @@ class AppControllerTest {
         assertTrue(seed.removedDownloadedKeys.contains(track.key))
         assertEquals(tokenBefore + 1, controller.state.value.refreshToken)
         assertEquals("已删除《${track.title}》的下载", controller.state.value.message)
+    }
+
+    @Test
+    fun trackActionSheetOpensPlaylistPickerAndReportsMessages() {
+        val track = seed.tracks.first()
+        val context = TrackActionContext(track = track, localPlaylistId = "9001")
+        controller.openTrackActions(context)
+        val openedSheet = controller.state.value.trackActionSheet
+        assertEquals(context, openedSheet?.context)
+
+        controller.openAddToPlaylist(track)
+        assertNull(controller.state.value.trackActionSheet)
+        val picker = controller.state.value.trackPlaylistPicker
+        assertNotNull(picker)
+        val pickerPlaylists = picker?.localPlaylists.orEmpty()
+        val pickerTitles = pickerPlaylists.map { it.title }
+        assertEquals(listOf("本地收藏"), pickerTitles)
+
+        val added = seed.tracks[3]
+        controller.addTrackToLocalPlaylist(playlistId = "9001", playlistTitle = "本地收藏", track = added)
+        assertNull(controller.state.value.trackPlaylistPicker)
+        val tracksAfterAdd = seed.localPlaylists.single().tracks
+        assertTrue(tracksAfterAdd.any { it.key == added.key })
+        assertEquals("已添加到歌单《本地收藏》", controller.state.value.message)
+
+        controller.openTrackActions(context)
+        controller.dismissTrackActions()
+        assertNull(controller.state.value.trackActionSheet)
+
+        controller.removeTrackFromLocalPlaylist(playlistId = "9001", track = added)
+        val tracksAfterRemove = seed.localPlaylists.single().tracks
+        assertFalse(tracksAfterRemove.any { it.key == added.key })
+        assertEquals("已从歌单移除《${added.title}》", controller.state.value.message)
+    }
+
+    @Test
+    fun requestCreatePlaylistForTrackCreatesPlaylistWithTrackAfterNameSubmit() {
+        val track = seed.tracks[3]
+        controller.openAddToPlaylist(track)
+        assertNotNull(controller.state.value.trackPlaylistPicker)
+
+        controller.requestCreatePlaylistForTrack(track)
+        assertNull(controller.state.value.trackPlaylistPicker)
+        assertNotNull(controller.state.value.textInputDialog)
+
+        controller.submitTextInput("夜跑")
+        val created = seed.localPlaylists.first { it.name == "夜跑" }
+        assertEquals(listOf(track.key), created.tracks.map { it.key })
+        assertEquals("已创建并添加到歌单《夜跑》", controller.state.value.message)
     }
 }

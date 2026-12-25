@@ -14,6 +14,7 @@ class ExpressiveRegistries {
     val librarySections = LibrarySectionRegistry()
     val playlistCreation = PlaylistCreationRegistry()
     val playlistActions = PlaylistActionRegistry()
+    val playlistOpen = PlaylistOpenRegistry()
     val trackActions = TrackActionRegistry()
     val badges = BadgeRegistry()
 }
@@ -25,3 +26,9 @@ private val EmptyRegistries = ExpressiveRegistries()
  * 未提供时（Preview 等）返回空的注册表，页面不会因为缺少扩展注册而崩溃。
  */
 val LocalExpressiveRegistries = staticCompositionLocalOf { EmptyRegistries }
+
+/**
+ * 打开歌曲「更多」动作弹层的入口，由 `ExpressiveApp` 在组合根提供。
+ * `TrackRow` 只读取动作描述并在点击「更多」时调用；未提供时（Preview 等）不显示「更多」按钮。
+ */
+val LocalTrackActionLauncher = staticCompositionLocalOf<((TrackActionContext) -> Unit)?> { null }

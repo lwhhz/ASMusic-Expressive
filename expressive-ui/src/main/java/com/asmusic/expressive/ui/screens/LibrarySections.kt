@@ -40,7 +40,6 @@ import com.asmusic.expressive.ui.components.TrackRow
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.toExpressiveShape
-import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.registry.BadgeSpec
 import com.asmusic.expressive.ui.registry.LibrarySectionRegistry
@@ -104,11 +103,8 @@ private fun LazyListScope.playlistsSection(scope: LibrarySectionScope) {
             columns = scope.columns,
             badgesFor = { playlist -> badges.badgesFor(playlist.toBadgeSubject()) },
         ) { playlist ->
-            if (playlist.kind == PlaylistKindUi.Local) {
-                controller.push(AppRoute.LocalPlaylistDetail(playlist))
-            } else {
-                controller.push(AppRoute.PlaylistDetail(playlist))
-            }
+            // 打开方式由注册表规则决定，列表页不判断歌单类型或来源。
+            scope.registries.playlistOpen.open(playlist)
         }
     }
 }

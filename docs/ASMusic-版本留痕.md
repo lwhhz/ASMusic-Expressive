@@ -67,3 +67,9 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 - **无远端**：磁盘损坏即丢失全部历史。建议至少定期 `git bundle create` 备份到另一块盘，或建私有远端。
 - **证据不在仓库里**：`artifacts/` 只在磁盘上；如果换机器或清理磁盘，阶段 0–3 的截图与原始抓取会丢失。重要证据建议另存。
 - 仓库含 47 MB 二进制，`git clone` 会比纯源码慢；如需瘦身见第 6 节。
+
+## 8. ASMusic_Expressive 独立工程（GitHub 发布与任务 1 留痕）
+
+- 2026-12-25：`ASMusic_Expressive` 独立工程推送至 <https://github.com/lwhhz/ASMusic-Expressive>（`main` 初始提交 `c97ab98`，tag `v1.4.0-pre.5-expressive`，Release 附 APK、`source.zip` 与 `SHA256SUMS.txt`；`git push` 走本地代理 `127.0.0.1:7897`）。
+- 任务 1 批次 1–4 已提交并推送：`a255ef4`（扩展注册表）、`0254345`（组合根与徽标）、`b346777`（数据模型与端口）、`983de3b`（歌单管理入口）；批次 5（歌曲动作弹层与歌单详情统一，含文档）随后提交。设计、偏差与自查评审见 [ASMusic-M3-Expressive-Redesign.md](<ASMusic-M3-Expressive-Redesign.md>) 第 23 节。
+- 推进约定：严格小批次，每批完成代码 → ktlint / 边界校验 / expressive-ui 单测 / androidApp 单测 → 汇报 → `git commit` → 带代理 `git push`，等用户说“继续”再进入下一批。任务 1 遗留“本地歌单重排”UI 与端口为下一批。

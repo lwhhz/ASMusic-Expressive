@@ -137,6 +137,8 @@ import com.asmusic.expressive.ui.port.MotionModeUi
 import com.asmusic.expressive.ui.port.MusicPorts
 import com.asmusic.expressive.ui.registry.ExpressiveRegistries
 import com.asmusic.expressive.ui.registry.LocalExpressiveRegistries
+import com.asmusic.expressive.ui.registry.LocalTrackActionLauncher
+import com.asmusic.expressive.ui.registry.TrackActionContext
 import com.asmusic.expressive.ui.screens.DiscoverScreen
 import com.asmusic.expressive.ui.screens.DownloadQualitySheet
 import com.asmusic.expressive.ui.screens.HomeScreen
@@ -144,6 +146,8 @@ import com.asmusic.expressive.ui.screens.LibraryScreen
 import com.asmusic.expressive.ui.screens.LoadState
 import com.asmusic.expressive.ui.screens.PlayerScreen
 import com.asmusic.expressive.ui.screens.ProfileScreen
+import com.asmusic.expressive.ui.screens.TrackActionSheet
+import com.asmusic.expressive.ui.screens.TrackPlaylistPickerSheet
 import com.asmusic.expressive.ui.screens.rememberLoad
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -199,6 +203,9 @@ fun ExpressiveApp(
         if (initialTab != AppTab.Home) controller.selectTab(initialTab)
     }
 
+    // 稳定入口：歌曲行只触发上下文，由组合根统一打开动作弹层。
+    val trackActionLauncher = remember(controller) { { context: TrackActionContext -> controller.openTrackActions(context) } }
+
     ExpressiveTheme(
         preferences = state.preferences,
         systemMotionReduced = systemMotionReduced || state.player.motionReduced,
@@ -209,6 +216,7 @@ fun ExpressiveApp(
             LocalReduceMotion provides reduceMotion,
             LocalExpressiveSafeDrawingInsets provides safeDrawingInsets,
             LocalExpressiveRegistries provides resolvedRegistries,
+            LocalTrackActionLauncher provides trackActionLauncher,
         ) {
             AppShell(controller = controller, state = state, reduceMotion = reduceMotion)
         }
@@ -457,6 +465,22 @@ private fun AppShell(
                     dialog = textInputDialog,
                     onDismiss = controller::dismissTextInput,
                     onSubmit = controller::submitTextInput,
+                )
+            }
+            val trackActionSheet = state.trackActionSheet
+            if (trackActionSheet != null) {
+                TrackActionSheet(
+                    sheet = trackActionSheet,
+                    registry = LocalExpressiveRegistries.current.trackActions,
+                    onDismiss = controller::dismissTrackActions,
+                )
+            }
+            val trackPlaylistPicker = state.trackPlaylistPicker
+            if (trackPlaylistPicker != null) {
+                TrackPlaylistPickerSheet(
+                    picker = trackPlaylistPicker,
+                    controller = controller,
+                    onDismiss = controller::dismissTrackPlaylistPicker,
                 )
             }
         }

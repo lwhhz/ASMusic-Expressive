@@ -1,14 +1,18 @@
 package com.asmusic.expressive.ui
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -19,6 +23,7 @@ import com.asmusic.expressive.ui.registry.BadgeSpec
 import com.asmusic.expressive.ui.registry.BadgeTone
 import com.asmusic.expressive.ui.registry.ExpressiveRegistries
 import com.asmusic.expressive.ui.registry.PlaylistCreationEntry
+import com.asmusic.expressive.ui.registry.TrackActionSpec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -80,10 +85,22 @@ class PlaylistManagementRobolectricTest {
         rule.mainClock.autoAdvance = false
     }
 
+    private fun scrollToDescription(description: String) {
+        rule.mainClock.autoAdvance = true
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasContentDescription(description))
+        rule.mainClock.autoAdvance = false
+    }
+
     private fun openLibrary() {
         waitForText("每日精选")
         rule.onNodeWithText("音乐库").performClick()
         waitForText("我的歌单")
+    }
+
+    private fun openDailyPlaylist() {
+        waitForText("每日精选")
+        rule.onNodeWithText("查看歌单").performClick()
+        waitForText("歌曲 · 6")
     }
 
     @Test
@@ -101,7 +118,8 @@ class PlaylistManagementRobolectricTest {
         scrollAndClick("本地收藏")
         waitForText("3 首歌曲")
         waitForText("夜航信号")
-        rule.onNodeWithText("本地歌单").assertExists()
+        waitForText("歌单")
+        rule.onNodeWithContentDescription("本地歌单，仅保存在本机").assertExists()
     }
 
     @Test
@@ -198,6 +216,101 @@ class PlaylistManagementRobolectricTest {
         rule.waitUntil(timeoutMillis = 10_000) {
             rule.mainClock.advanceTimeBy(64)
             fakeCreationClicks == 1 && rule.onAllNodesWithText("新建 / 添加歌单").fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    fun trackRowAddsSongToExistingLocalPlaylistFromActionSheet() {
+        val seed = FakeMusicState()
+        mount(fakePorts(seed))
+        openDailyPlaylist()
+        scrollToDescription("更多操作：清晨五号站")
+        waitForDescription("更多操作：清晨五号站")
+        rule.onNodeWithContentDescription("更多操作：清晨五号站").performSemanticsAction(SemanticsActions.OnClick)
+
+        waitForText("歌曲操作")
+        rule.onNodeWithText("添加到歌单").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("新建歌单并添加")
+        waitForText("本地收藏")
+        rule.onNodeWithText("本地收藏").performSemanticsAction(SemanticsActions.OnClick)
+
+        waitForText("已添加到歌单《本地收藏》")
+        waitUntilGone("新建歌单并添加")
+        val local = seed.localPlaylists.first { it.id == "9001" }
+        assertTrue(local.tracks.any { it.key == "demo:4" })
+    }
+
+    @Test
+    fun trackRowCreatesNewLocalPlaylistWithSongFromActionSheet() {
+        val seed = FakeMusicState()
+        mount(fakePorts(seed))
+        openDailyPlaylist()
+        waitForDescription("更多操作：夜航信号")
+        rule.onNodeWithContentDescription("更多操作：夜航信号").performSemanticsAction(SemanticsActions.OnClick)
+
+        waitForText("歌曲操作")
+        rule.onNodeWithText("添加到歌单").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("新建歌单并添加")
+        rule.onNodeWithText("新建歌单并添加").performSemanticsAction(SemanticsActions.OnClick)
+
+        waitForText("创建并添加")
+        rule.onNode(hasSetTextAction()).performTextInput("夜跑")
+        rule.onNodeWithText("创建并添加").performClick()
+
+        waitForText("已创建并添加到歌单《夜跑》")
+        val created = seed.localPlaylists.first { it.name == "夜跑" }
+        assertEquals(listOf("demo:1"), created.tracks.map { it.key })
+    }
+
+    @Test
+    fun localPlaylistDetailRemovesSongFromCurrentPlaylist() {
+        val seed = FakeMusicState()
+        mount(fakePorts(seed))
+        openLibrary()
+        scrollAndClick("本地收藏")
+        waitForText("3 首歌曲")
+        waitForDescription("更多操作：夜航信号")
+        rule.onNodeWithContentDescription("更多操作：夜航信号").performSemanticsAction(SemanticsActions.OnClick)
+
+        waitForText("歌曲操作")
+        waitForText("从当前歌单移除")
+        rule.onNodeWithText("从当前歌单移除").performSemanticsAction(SemanticsActions.OnClick)
+
+        waitForText("已从歌单移除《夜航信号》")
+        waitForText("2 首歌曲")
+        val remainingPlaylist = seed.localPlaylists.single()
+        val remaining = remainingPlaylist.tracks.map { it.key }
+        assertEquals(listOf("demo:2", "demo:3"), remaining)
+    }
+
+    @Test
+    fun fakeTrackActionIsListedInSheetAndRespondsWithoutChangingSharedPages() {
+        val seed = FakeMusicState()
+        var fakeActionClicks = 0
+        val dummyController = AppController(fakePorts(), CoroutineScope(Dispatchers.Unconfined))
+        val registries =
+            buildExpressiveRegistries(dummyController).apply {
+                trackActions.register { context ->
+                    if (context.track.key == "demo:1") {
+                        listOf(TrackActionSpec(id = "fake-pin", label = "假歌曲动作", priority = 99))
+                    } else {
+                        emptyList()
+                    }
+                }
+                trackActions.registerHandler("fake-pin") { fakeActionClicks++ }
+            }
+        mount(fakePorts(seed), registries)
+        openDailyPlaylist()
+        waitForDescription("更多操作：夜航信号")
+        rule.onNodeWithContentDescription("更多操作：夜航信号").performSemanticsAction(SemanticsActions.OnClick)
+
+        waitForText("歌曲操作")
+        waitForText("假歌曲动作")
+        assertTrue(rule.onAllNodesWithText("从当前歌单移除").fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithText("假歌曲动作").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            fakeActionClicks == 1
         }
     }
 }

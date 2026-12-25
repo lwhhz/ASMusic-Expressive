@@ -2,6 +2,8 @@
 
 package com.asmusic.expressive.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,14 +18,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -36,9 +43,23 @@ import com.asmusic.expressive.ui.components.ShapedPanel
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
-import com.asmusic.expressive.ui.design.toExpressiveShape
+import com.asmusic.expressive.ui.design.LocalReduceMotion
 import com.asmusic.expressive.ui.port.StatRowUi
 import com.asmusic.expressive.ui.port.StatsUi
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private const val HOURLY_BAR_STAGGER_MS = 12L
+private const val HOURLY_BAR_MIN_RATIO = 0.06f
+
+internal fun hourlyBarTargetRatio(
+    value: Int,
+    maxValue: Int,
+): Float {
+    if (value <= 0 || maxValue <= 0) return 0f
+    return (value.toFloat() / maxValue).coerceIn(HOURLY_BAR_MIN_RATIO, 1f)
+}
 
 @Composable
 fun StatsScreen(
@@ -151,32 +172,7 @@ private fun StatsContent(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
-                        val summary =
-                            "收听时段柱状图，峰值出现在 " +
-                                "${stats.hourly.indexOf(maxValue).toString().padStart(2, '0')}:00"
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(120.dp)
-                                    .semantics { contentDescription = summary },
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            stats.hourly.forEachIndexed { index, value ->
-                                val ratio = value.toFloat() / maxValue
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight(ratio.coerceAtLeast(0.04f))
-                                            .clip(ExpressiveShapes.chip("hour-$index").toExpressiveShape())
-                                            .background(
-                                                MaterialTheme.colorScheme.primary.copy(alpha = if (ratio >= 0.66f) 1f else 0.55f),
-                                            ),
-                                )
-                            }
-                        }
+                        HourlyBarChart(hourly = stats.hourly, maxValue = maxValue)
                         Spacer(Modifier.height(6.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             listOf("0 点", "6 点", "12 点", "18 点", "24 点").forEach { label ->
@@ -212,6 +208,63 @@ private fun StatsContent(
             }
         }
         item(key = "bottom-space") { Spacer(Modifier.height(96.dp)) }
+    }
+}
+
+@Composable
+private fun HourlyBarChart(
+    hourly: List<Int>,
+    maxValue: Int,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val growth = remember(hourly) { List(hourly.size) { Animatable(if (reduceMotion) 1f else 0f) } }
+    LaunchedEffect(hourly, reduceMotion) {
+        if (reduceMotion) {
+            growth.forEach { it.snapTo(1f) }
+            return@LaunchedEffect
+        }
+        growth.forEach { it.snapTo(0f) }
+        coroutineScope {
+            growth.forEachIndexed { index, animatable ->
+                launch {
+                    delay(index * HOURLY_BAR_STAGGER_MS)
+                    animatable.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.8f, stiffness = 380f),
+                    )
+                }
+            }
+        }
+    }
+    val summary =
+        "收听时段柱状图，峰值出现在 " +
+            "${hourly.indexOf(maxValue).toString().padStart(2, '0')}:00"
+    val barShape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)
+    val primary = MaterialTheme.colorScheme.primary
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(120.dp)
+                .semantics { contentDescription = summary },
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        hourly.forEachIndexed { index, value ->
+            val ratio = if (maxValue <= 0) 0f else value.toFloat() / maxValue
+            val targetHeight = hourlyBarTargetRatio(value, maxValue)
+            Box(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight(targetHeight)
+                        .graphicsLayer {
+                            scaleY = growth.getOrNull(index)?.value ?: 1f
+                            transformOrigin = TransformOrigin(0f, 1f)
+                        }.clip(barShape)
+                        .background(primary.copy(alpha = if (ratio >= 0.66f) 1f else 0.55f)),
+            )
+        }
     }
 }
 

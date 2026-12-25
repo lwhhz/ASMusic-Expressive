@@ -1108,3 +1108,9 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 真机：Release APK 经 `adb -s 3B15AV00WL600000 install -r` 覆盖安装到 PLK110（Android 17 / API 37）成功并保留数据；`dumpsys package com.asmusic.app.expressive` 确认 `versionCode=90`、`versionName=1.4.0-pre.9-expressive`。按用户要求未做功能走查，等待用户自行验收。
 - 发布：提交并推送 `origin main` 与 tag `v1.4.0-pre.9-expressive`，在 GitHub 创建 pre-release 并上传 APK、源码快照与 `SHA256SUMS.txt`。
 - 后续：等待用户真机验收反馈；任务 5 暂不实施。
+
+## 41. 收听统计柱状图去 MaterialShapes 并加增长动画（2026-12-25）
+
+- 问题：`StatsScreen.kt` 的“收听时段”柱状图此前用 `ExpressiveShapes.chip("hour-$index").toExpressiveShape()` 给每根柱条套不规则 MaterialShapes，截图呈现歪斜碎片状；小时内无播放时还以 4% 最小高度绘制短横点。
+- 改动：新增私有 `HourlyBarChart`；柱条改为普通竖向圆角柱（`RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)`，底部落在同一基线），继续使用主题 `primary`（高占比 100%，其余 55%）；0 值不绘制柱条，正值保留 6% 最小可见高度（`hourlyBarTargetRatio` 纯函数）。进入该列表项时 24 根柱条从底部按 12ms 错峰、`spring(dampingRatio = 0.8f, stiffness = 380f)` 以 `graphicsLayer(scaleY, TransformOrigin(0f, 1f))` 增长到目标高度；`LocalReduceMotion` 开启时直接显示终态、不播放动画。图表读屏摘要与坐标标签不变；外层卡片容器仍保留原 `ExpressiveShapes.container`，仅柱条不再使用 MaterialShapes。
+- 验证：新增 `StatsHourlyChartRobolectricTest`（2 项：比例/零值辅助函数、`StatsScreen` 在降低动效下渲染摘要与 0/24 点标签）；全量门禁 `:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（28 套件 / 175 项，0 失败）、`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest`（71 套件 / 413 项，0 失败）、`:androidApp:assembleDebug` 全部通过。未执行真机安装与人工动效观感验收（待下次发版覆盖安装）。

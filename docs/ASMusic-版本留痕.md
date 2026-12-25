@@ -134,3 +134,7 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 - 2026-12-25：按用户要求升版并发布：`versionCode` 89 → 90、`versionName` → `1.4.0-pre.9-expressive`（`README.md` 同步）。`:androidApp:assembleRelease` 成功（R8 + `lintVitalRelease` 0 errors / 0 warnings），`zipalign -p 4` 对齐并以 Android 调试证书（SHA-256 `7c81667e8bdc2adc769112a4a5728ed3ce2c6830820d417bee8d056881f4e3fa`）签名。`dist/ASMusic-1.4.0-pre.9-expressive-arm64.apk` 24,083,120 B、SHA-256 `f2a0f0212ac55d721be427c0c0b30348229db0d8890277508c941938e998f889`；`aapt2` 确认 versionCode 90 / versionName `1.4.0-pre.9-expressive` / arm64-v8a，`apksigner verify` v2 / v3 通过；同步生成源码快照、`RELEASE_NOTES.md` 与 `SHA256SUMS.txt`。
 - 真机：`adb -s 3B15AV00WL600000 install -r` 覆盖安装到 PLK110 成功并保留数据，`dumpsys package` 确认 `versionCode=90` / `versionName=1.4.0-pre.9-expressive`；按用户要求未做功能走查，由用户自行验收。
 - 发布：提交并推送 `origin main` 与 tag `v1.4.0-pre.9-expressive`，在 GitHub 创建 pre-release 并上传 APK、源码快照与 `SHA256SUMS.txt`（远端 digest 与本地一致）。详见 Redesign 文档第 40 节。
+
+## 21. 收听统计柱状图修复留痕（未发版）
+
+- 2026-12-25：按用户截图反馈修复“收听时段”柱状图——移除每根柱条的 MaterialShapes 不规则形状，改为普通顶部圆角柱状条（0 值不绘制、正值保留最小可见高度），并添加错峰弹簧增长动画（`scaleY` 自底向上，降低动效时直接显示终态）；图表摘要与坐标保持不变。新增 `StatsHourlyChartRobolectricTest`（2 项）；`:expressive-ui:testDebugUnitTest` 28 套件 / 175 项、`:androidApp:testDebugUnitTest` 71 套件 / 413 项及 ktlint / 边界校验 / `assembleDebug` 全部通过。尚未升版发布或覆盖真机（真机仍为 pre.9，柱状图修复待下次发版安装）。详见 Redesign 文档第 41 节。

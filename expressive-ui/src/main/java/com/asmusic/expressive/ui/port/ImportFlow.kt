@@ -51,6 +51,10 @@ data class ImportFlowResult(
     val actionFlowId: String? = null,
     /** 恢复动作的参数；空时沿用当前流程参数。 */
     val actionArguments: Map<String, String> = emptyMap(),
+    /** 匹配型导入的分类结果；非空时界面进入结果确认阶段。 */
+    val result: ImportResultUi? = null,
+    /** 输入链接相关的问题：非空时返回输入阶段并把错误显示在输入框下方，保留已输入文本。 */
+    val inputError: String? = null,
 )
 
 /** 导入流程标识：注册表贡献者与宿主处理器共同使用，界面不解析这些值。 */
@@ -59,11 +63,13 @@ object ImportFlowIds {
     const val FOLDER_RESCAN: String = "folder-rescan"
     const val FOLDER_REAUTH: String = "folder-reauthorize"
     const val FOLDER_ADAPT: String = "folder-adapt"
+    const val PLAYLIST_LINK_IMPORT: String = "playlist-link-import"
 }
 
 /** 导入流程参数键：由来源贡献者与宿主处理器共同约定，界面只透传。 */
 object ImportFlowArguments {
     const val PLAYLIST_ID: String = "playlistId"
+    const val INPUT_TEXT: String = "inputText"
 }
 
 /** 一次导入 / 重扫请求：流程 id 与来源自定义参数；参数不参与界面判断。 */

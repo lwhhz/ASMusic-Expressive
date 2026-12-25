@@ -7,6 +7,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Search
@@ -24,7 +25,7 @@ import com.asmusic.expressive.ui.registry.TrackActionSpec
 import com.asmusic.expressive.ui.screens.AccountsScreen
 import com.asmusic.expressive.ui.screens.AlbumDetailScreen
 import com.asmusic.expressive.ui.screens.ArtistDetailScreen
-import com.asmusic.expressive.ui.screens.ImportProgressScreen
+import com.asmusic.expressive.ui.screens.ImportScreen
 import com.asmusic.expressive.ui.screens.LikedDetailScreen
 import com.asmusic.expressive.ui.screens.LocalPlaylistDetailScreen
 import com.asmusic.expressive.ui.screens.PlaylistDetailScreen
@@ -75,7 +76,7 @@ private fun ExpressiveRegistries.registerDefaultDestinations() {
     destinations.register<AppRoute.SelfCheck> { _, controller, state -> SelfCheckScreen(controller, state) }
     destinations.register<AppRoute.Scripts> { _, controller, _ -> ScriptsScreen(controller) }
     destinations.register<AppRoute.ImportProgress> { route, controller, state ->
-        ImportProgressScreen(route, controller, state)
+        ImportScreen(route, controller, state)
     }
 }
 
@@ -151,7 +152,7 @@ private fun ExpressiveRegistries.registerDefaultTrackActions(controller: AppCont
     }
 }
 
-/** 默认来源 / 本地标签：歌单卡片与详情只读 [BadgeSubject]，新增来源只需追加贡献者。 */
+/** 默认来源 / 本地标签：歌单卡片与详情只读 [BadgeSubject]；链接导入歌单只保留「本地」标签。 */
 private fun ExpressiveRegistries.registerDefaultBadges() {
     badges.register { subject ->
         buildList {
@@ -178,24 +179,12 @@ private fun ExpressiveRegistries.registerDefaultBadges() {
                         ),
                     )
                 }
-
-                PlaylistOriginIds.IMPORTED -> {
-                    add(
-                        BadgeSpec(
-                            id = "origin-imported",
-                            text = "导入",
-                            tone = BadgeTone.Neutral,
-                            contentDescription = "来源：导入歌单",
-                            priority = 5,
-                        ),
-                    )
-                }
             }
         }
     }
 }
 
-/** 默认歌单创建入口：手动新建与从文件夹创建；后续导入方式继续以贡献者形式追加。 */
+/** 默认歌单创建入口：手动新建、从文件夹创建与导入歌单链接；后续导入方式继续以贡献者形式追加。 */
 private fun ExpressiveRegistries.registerDefaultPlaylistCreation(controller: AppController) {
     playlistCreation.register {
         listOf(
@@ -213,6 +202,14 @@ private fun ExpressiveRegistries.registerDefaultPlaylistCreation(controller: App
                 priority = 9,
                 contentDescription = "从文件夹创建本地歌单",
             ),
+            PlaylistCreationEntry(
+                id = "link-import",
+                label = "导入歌单链接",
+                description = "粘贴歌单分享链接，自动识别并匹配可播歌曲，保存为本地歌单",
+                icon = Icons.Rounded.Link,
+                priority = 8,
+                contentDescription = "导入歌单链接",
+            ),
         )
     }
     playlistCreation.registerHandler("manual") {
@@ -227,6 +224,9 @@ private fun ExpressiveRegistries.registerDefaultPlaylistCreation(controller: App
     }
     playlistCreation.registerHandler("folder") {
         controller.startImportFlow(ImportFlowIds.FOLDER_PLAYLIST)
+    }
+    playlistCreation.registerHandler("link-import") {
+        controller.startImportFlow(ImportFlowIds.PLAYLIST_LINK_IMPORT)
     }
 }
 

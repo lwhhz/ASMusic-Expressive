@@ -910,7 +910,30 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
         settings = settings,
         scripts = scripts,
         artwork = artwork,
-        imports = ImportFlowPort { request, onUpdate -> seed.importFlow.runImportFlow(request, onUpdate) },
+        imports =
+            object : ImportFlowPort, InteractiveImportFlowPort {
+                override suspend fun runImportFlow(
+                    request: ImportFlowRequest,
+                    onUpdate: (ImportFlowUpdate) -> Unit,
+                ): ImportFlowResult = seed.importFlow.runImportFlow(request, onUpdate)
+
+                override fun flowSpecFor(request: ImportFlowRequest): ImportFlowSpec? =
+                    (seed.importFlow as? InteractiveImportFlowPort)?.flowSpecFor(request)
+
+                override suspend fun inspectInput(
+                    request: ImportFlowRequest,
+                    text: String,
+                ): ImportInputRecognitionUi =
+                    (seed.importFlow as? InteractiveImportFlowPort)?.inspectInput(request, text)
+                        ?: ImportInputRecognitionUi()
+
+                override suspend fun saveImportResult(request: ImportSaveRequestUi): ImportFlowResult =
+                    (seed.importFlow as? InteractiveImportFlowPort)?.saveImportResult(request)
+                        ?: ImportFlowResult(
+                            phase = ImportFlowPhaseUi.Failed,
+                            message = "当前版本不支持保存导入结果",
+                        )
+            },
     )
 }
 

@@ -372,9 +372,9 @@ private fun AppShell(
                                     HeartPendantOverlay(
                                         onPullOpen = ::openHeartPage,
                                         modifier = Modifier.fillMaxSize(),
-                                        previewContent = { progress ->
+                                        previewContent = { peekFraction ->
                                             HeartModePreviewOverlay(
-                                                previewProgress = progress,
+                                                peekFraction = peekFraction,
                                                 modifier = Modifier.fillMaxSize(),
                                             )
                                         },
@@ -468,9 +468,9 @@ private fun AppShell(
                             onPullOpen = ::openHeartPage,
                             modifier = Modifier.fillMaxSize(),
                             previewBottomInset = bottomOverlayInset,
-                            previewContent = { progress ->
+                            previewContent = { peekFraction ->
                                 HeartModePreviewOverlay(
-                                    previewProgress = progress,
+                                    peekFraction = peekFraction,
                                     bottomInset = bottomOverlayInset,
                                     modifier = Modifier.fillMaxSize(),
                                 )

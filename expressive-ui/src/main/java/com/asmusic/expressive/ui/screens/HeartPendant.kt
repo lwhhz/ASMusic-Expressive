@@ -64,6 +64,8 @@ private const val PENDANT_BADGE_SIZE_DP = 34f
 private const val PENDANT_BADGE_RADIUS_DP = PENDANT_BADGE_SIZE_DP / 2f
 private const val PENDANT_TOUCH_SIZE_DP = 48f
 private const val PENDANT_PREVIEW_HOLD_MS = 220L
+private const val PENDANT_RETRACT_BASE_MS = 120f
+private const val PENDANT_RETRACT_SCALE_MS = 240f
 
 /**
  * A small physical 2D pendant hanging from the top edge of a top-level page, between the page
@@ -98,9 +100,19 @@ internal fun HeartPendantOverlay(
         var dragTriggered by remember(anchorXDp) { mutableStateOf(false) }
         var pullProgress by remember(anchorXDp) { mutableFloatStateOf(0f) }
         var previewUnlocked by remember(anchorXDp) { mutableStateOf(false) }
+        var retracting by remember(anchorXDp) { mutableStateOf(false) }
+        var retractStartFraction by remember(anchorXDp) { mutableFloatStateOf(0f) }
+        var retractFraction by remember(anchorXDp) { mutableFloatStateOf(0f) }
         val previewPageHeight = heartModePageHeight(heightDp.dp, previewBottomInset)
-        val previewProgress = if (previewUnlocked) pullProgress else 0f
-        val previewBottomYDp = heartModePeekDp(previewPageHeight, previewProgress).value
+        val maxPreviewPeekDp = heartModeMaxPeekDp(previewPageHeight)
+        val dragPeekFraction = if (dragging && previewUnlocked) heartPagePeekFraction(pullProgress) else 0f
+        val previewPeekFraction =
+            when {
+                dragging -> dragPeekFraction
+                retracting -> retractFraction
+                else -> 0f
+            }
+        val previewBottomYDp = maxPreviewPeekDp.value * previewPeekFraction
 
         val density = LocalDensity.current
         val densityScale = density.density
@@ -125,6 +137,34 @@ internal fun HeartPendantOverlay(
             posY = equilibriumYDp
             velX = 0f
             velY = 0f
+        }
+
+        fun startRetract() {
+            val startFraction = if (previewUnlocked) heartPagePeekFraction(pullProgress) else 0f
+            previewUnlocked = false
+            pullProgress = 0f
+            if (startFraction > 0.001f) {
+                retractStartFraction = startFraction
+                retractFraction = startFraction
+                retracting = true
+            } else {
+                retracting = false
+                retractFraction = 0f
+            }
+        }
+
+        fun finishDrag() {
+            dragging = false
+            if (dragTriggered) {
+                previewUnlocked = false
+                pullProgress = 0f
+                retracting = false
+                retractFraction = 0f
+                resetToRest()
+            } else {
+                startRetract()
+            }
+            simulationActive = true
         }
 
         LaunchedEffect(dragging, simulationActive, anchorXDp, equilibriumYDp, damping) {
@@ -181,8 +221,30 @@ internal fun HeartPendantOverlay(
             previewUnlocked = true
         }
 
+        LaunchedEffect(retracting, anchorXDp) {
+            if (!retracting) return@LaunchedEffect
+            val startFraction = retractStartFraction
+            val durationMs =
+                (PENDANT_RETRACT_BASE_MS + PENDANT_RETRACT_SCALE_MS * startFraction).coerceAtLeast(1f)
+            var startNanos = 0L
+            withFrameNanos { startNanos = it }
+            while (isActive) {
+                var nowNanos = 0L
+                withFrameNanos { nowNanos = it }
+                val elapsedMs = (nowNanos - startNanos) / 1_000_000f
+                val t = (elapsedMs / durationMs).coerceIn(0f, 1f)
+                // Accelerate from rest back to the top edge: remaining = start * (1 - t^2).
+                retractFraction = startFraction * (1f - t * t)
+                if (t >= 1f) {
+                    retractFraction = 0f
+                    retracting = false
+                    break
+                }
+            }
+        }
+
         previewContent?.let { content ->
-            if (previewProgress > 0.001f) content(previewProgress)
+            if (previewPeekFraction > 0.001f) content(previewPeekFraction)
         }
 
         Canvas(Modifier.fillMaxSize()) {
@@ -244,6 +306,8 @@ internal fun HeartPendantOverlay(
                                 velY = 0f
                                 pullProgress = 0f
                                 previewUnlocked = false
+                                retracting = false
+                                retractFraction = 0f
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
@@ -274,22 +338,10 @@ internal fun HeartPendantOverlay(
                                 }
                             },
                             onDragEnd = {
-                                dragging = false
-                                previewUnlocked = false
-                                pullProgress = 0f
-                                if (dragTriggered) {
-                                    resetToRest()
-                                    simulationActive = true
-                                } else {
-                                    simulationActive = true
-                                }
+                                finishDrag()
                             },
                             onDragCancel = {
-                                dragging = false
-                                previewUnlocked = false
-                                pullProgress = 0f
-                                if (dragTriggered) resetToRest()
-                                simulationActive = true
+                                finishDrag()
                             },
                         )
                     },

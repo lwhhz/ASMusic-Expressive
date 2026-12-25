@@ -90,14 +90,17 @@ internal fun heartModePageHeight(
     bottomInset: Dp,
 ): Dp = (maxHeight - bottomInset - 14.dp).coerceAtLeast(220.dp)
 
+internal fun heartModeMaxPeekDp(pageHeight: Dp): Dp = (pageHeight * HEART_PAGE_PEEK_FRACTION).coerceAtMost(HeartPagePeekCap)
+
+internal fun heartPagePeekFraction(progress: Float): Float {
+    val clamped = progress.coerceIn(0f, 1f)
+    return clamped * clamped * (3f - 2f * clamped)
+}
+
 internal fun heartModePeekDp(
     pageHeight: Dp,
     progress: Float,
-): Dp {
-    val clamped = progress.coerceIn(0f, 1f)
-    val smoothed = clamped * clamped * (3f - 2f * clamped)
-    return (pageHeight * HEART_PAGE_PEEK_FRACTION).coerceAtMost(HeartPagePeekCap) * smoothed
-}
+): Dp = heartModeMaxPeekDp(pageHeight) * heartPagePeekFraction(progress)
 
 private fun heartPageShadowReveal(
     pageHeight: Dp,
@@ -211,14 +214,14 @@ internal fun HeartModePageOverlay(
  */
 @Composable
 internal fun HeartModePreviewOverlay(
-    previewProgress: Float,
+    peekFraction: Float,
     modifier: Modifier = Modifier,
     bottomInset: Dp = 0.dp,
 ) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
         val pageHeight = heartModePageHeight(maxHeight, bottomInset)
-        val peek = heartModePeekDp(pageHeight, previewProgress)
+        val peek = heartModeMaxPeekDp(pageHeight) * peekFraction.coerceIn(0f, 1f)
         val offsetPx = with(density) { (-pageHeight + peek).toPx() }
         val shadowReveal = heartPageShadowReveal(pageHeight, peek)
         val shadowElevationPx = with(density) { HeartPageShadowElevation.toPx() } * shadowReveal

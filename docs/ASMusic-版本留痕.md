@@ -167,3 +167,7 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 28. 心动页影子随下移渐变（未升版）
 
 - 2026-12-25：预览页/掉落页固定阴影改为随页面可见高度（`visibleHeight / pageHeight`）从 0 渐变至 12dp，在 `graphicsLayer` 中动态设置 `shadowElevation`，与预览交接连续、自由落体过程中阴影逐渐显现。`:expressive-ui:ktlintCheck` 与 `:androidApp:assembleDebug` 通过，按用户要求未真机自测，直接覆盖安装到 PLK110 由用户查看效果。详见 Redesign 文档第 48 节。
+
+## 29. 心动页松手加速缩回（未升版）
+
+- 2026-12-25：挂件未触发掉落松手/取消时不再瞬间隐藏预览页，改为记录当前露出比例并按 `start * (1 - t²)` 逐渐加速缩回顶部（120–360ms），影子与绳子上端锚点随页面底边一起回退，到顶后自然消失。`:expressive-ui:ktlintCheck` 与 `:androidApp:assembleDebug` 通过，按用户要求未真机自测，直接覆盖安装到 PLK110 由用户验收。详见 Redesign 文档第 49 节。

@@ -1180,3 +1180,10 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 调整（`HeartModePage.kt`）：新增共享 `HeartPageShadowElevation = 12.dp` 与 `heartPageShadowReveal(pageHeight, visibleHeight)`，把阴影强度按“当前可见页面高度 / 页面总高度”从 0 线性渐变到 12dp；移除两个 `Surface` 上的固定 `shadowElevation`，改在各自 `graphicsLayer` 中设置 `shape = HeartPageShape` 与动态 `shadowElevation`。
 - 预览页（`HeartModePreviewOverlay`）：可见高度为 `heartModePeekDp(...)`，影子随页面从顶部滑出按比例增强；掉落页（`HeartModePageOverlay`）：在 `graphicsLayer` 内直接读取 `dropOffset.value` 计算 `pageHeight + offset`，自由落体过程中随页面下移逐步显现影子，落地回弹阶段保持满强度，且与预览页交接时阴影强度连续。
 - 验证：`:expressive-ui:ktlintCheck`、`:androidApp:assembleDebug` 通过；按用户要求未真机自测，直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。
+
+## 49. 挂件未触发掉落松手时的心动页加速缩回动画（未升版，2026-12-25）
+
+- 问题：持有预览页但未达到 50% 触发距离时松手，原实现直接把 `pullProgress` 清零并停止渲染 `previewContent`，心动页在顶部瞬间消失。
+- 调整：`HeartModePreviewOverlay` 参数改为 `peekFraction`（0..1 的最大露出比例），`HeartPendant.kt` 负责把拖动进度经 `heartPagePeekFraction` 映射后传入；新增 `retracting`、`retractStartFraction`、`retractFraction` 状态和 `LaunchedEffect(retracting)` 帧循环。未触发松手/取消时记录当前露出比例并开始缩回：`remaining = start * (1 - t²)`，持续时长 `120 + 240 * startFraction` 毫秒，从静止（t=0 速度 0）开始逐渐加速向上移动，到达顶部时页面与影子同时完全消失。
+- 预览页 `HeartModePreviewOverlay` 按 `heartModeMaxPeekDp * peekFraction` 计算露出高度，影子仍随露出高度渐变；缩回过程中绳子顶部锚点继续跟随页面底边向上移动，徽章摆动参考系同步更新。缩回期间若再次按住挂件，会取消缩回并按新的拖动/按住计时重新开始。
+- 验证：`:expressive-ui:ktlintCheck`、`:androidApp:assembleDebug` 通过；按用户要求未做真机自测，直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。

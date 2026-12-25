@@ -73,15 +73,30 @@ import com.asmusic.expressive.ui.design.LocalReduceMotion
 import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.port.TrackUi
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 private val HeartPageShape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
 private val HeartHeroShape = RoundedCornerShape(30.dp)
 private val HeartCoverShape = RoundedCornerShape(24.dp)
+private val HeartPagePeekCap = 132.dp
+private const val HEART_PAGE_PEEK_FRACTION = 0.22f
+private const val HEART_PAGE_FALL_GRAVITY_DP = 4800f
+private const val HEART_PAGE_MAX_LAUNCH_VELOCITY_DP = 2400f
+
+private fun heartPagePeekProgress(progress: Float): Float {
+    val clamped = progress.coerceIn(0f, 1f)
+    return clamped * clamped * (3f - 2f * clamped)
+}
+
+private fun heartPageMaxPeekDp(pageHeight: Dp): Dp = (pageHeight * HEART_PAGE_PEEK_FRACTION).coerceAtMost(HeartPagePeekCap)
 
 /**
- * Top-edge drop page for Heart Mode. Starting fully above the content bounds it free-falls with
- * quadratic acceleration, then settles above the floating bottom player with a small damped
- * rebound. The page height excludes [bottomInset] so the mini player and navigation stay visible.
+ * Top-edge drop page for Heart Mode. Starting at the bottom edge of the peek position (or fully
+ * above the content bounds) it free-falls under constant gravity; [initialVelocityDp] carries the
+ * downward velocity of the pendant that triggered the page so a fast flick throws the page down
+ * faster. It then settles above the floating bottom player with a small damped rebound. The page
+ * height excludes [bottomInset] so the mini player and navigation stay visible.
  */
 @Composable
 internal fun HeartModePageOverlay(
@@ -90,28 +105,59 @@ internal fun HeartModePageOverlay(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     bottomInset: Dp = 0.dp,
+    startPreviewProgress: Float = 0f,
+    initialVelocityDp: Float = 0f,
 ) {
     val density = LocalDensity.current
     val reduceMotion = LocalReduceMotion.current
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
         val pageHeight = (maxHeight - bottomInset - 14.dp).coerceAtLeast(220.dp)
-        val pageHeightPx = with(density) { pageHeight.toPx() }
-        val dropOffset = remember { Animatable(-pageHeightPx) }
+        val startPeek = heartPageMaxPeekDp(pageHeight) * heartPagePeekProgress(startPreviewProgress)
+        val startOffsetPx = with(density) { (-pageHeight + startPeek).toPx() }
+        val dropOffset = remember { Animatable(startOffsetPx) }
         LaunchedEffect(Unit) {
             if (reduceMotion) {
                 dropOffset.snapTo(0f)
             } else {
-                dropOffset.snapTo(-pageHeightPx)
+                val remainingDp = (pageHeight - startPeek).value
+                if (remainingDp <= 0f) {
+                    dropOffset.snapTo(0f)
+                    return@LaunchedEffect
+                }
+                val startVelocityDp = initialVelocityDp.coerceIn(0f, HEART_PAGE_MAX_LAUNCH_VELOCITY_DP)
+                val gravity = HEART_PAGE_FALL_GRAVITY_DP
+                val fallSeconds =
+                    (
+                        -startVelocityDp +
+                            sqrt(
+                                startVelocityDp * startVelocityDp +
+                                    2f * gravity * remainingDp,
+                            )
+                    ) / gravity
+                val fallDurationMs = (fallSeconds * 1000f).roundToInt().coerceIn(120, 1200)
                 dropOffset.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 520, easing = Easing { it * it }),
+                    animationSpec =
+                        tween(
+                            durationMillis = fallDurationMs,
+                            easing =
+                                Easing { fraction ->
+                                    val elapsed = fraction * fallSeconds
+                                    val travelled =
+                                        startVelocityDp * elapsed +
+                                            0.5f * gravity * elapsed * elapsed
+                                    (travelled / remainingDp).coerceIn(0f, 1f)
+                                },
+                        ),
                 )
-                // Landing velocity is positive (downward) so the page softly overshoots and
-                // rebounds back to its resting position just above the mini player.
+                // Landing speed scales the small rebound; keep it subtle so the page stops just
+                // above the floating bottom player without a large overshoot.
+                val landingSpeedDp = startVelocityDp + gravity * fallSeconds
+                val bounceDp = (90f + landingSpeedDp * 0.06f).coerceIn(90f, 280f)
                 dropOffset.animateTo(
                     targetValue = 0f,
                     animationSpec = spring(dampingRatio = 0.58f, stiffness = 430f),
-                    initialVelocity = with(density) { 135.dp.toPx() },
+                    initialVelocity = with(density) { bounceDp.dp.toPx() },
                 )
             }
         }
@@ -128,6 +174,110 @@ internal fun HeartModePageOverlay(
             shadowElevation = 12.dp,
         ) {
             HeartModePageContent(controller = controller, state = state, onClose = onClose)
+        }
+    }
+}
+
+/**
+ * Lightweight peek of the Heart Mode page that slides out from the top edge while the pendant is
+ * pulled toward its trigger distance. Uses the same top chrome as [HeartModePageContent] so the
+ * hand-off to [HeartModePageOverlay] at the trigger point looks continuous.
+ */
+@Composable
+internal fun HeartModePreviewOverlay(
+    previewProgress: Float,
+    modifier: Modifier = Modifier,
+    bottomInset: Dp = 0.dp,
+) {
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
+        val pageHeight = (maxHeight - bottomInset - 14.dp).coerceAtLeast(220.dp)
+        val peek = heartPageMaxPeekDp(pageHeight) * heartPagePeekProgress(previewProgress)
+        val offsetPx = with(density) { (-pageHeight + peek).toPx() }
+        Surface(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(pageHeight)
+                    .graphicsLayer { translationY = offsetPx },
+            shape = HeartPageShape,
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = 2.dp,
+            shadowElevation = 10.dp,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                                    MaterialTheme.colorScheme.surface,
+                                ),
+                            ),
+                        ),
+            ) {
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier
+                                .size(width = 36.dp, height = 4.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ) {
+                            Row(
+                                modifier = Modifier.height(32.dp).padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Rounded.Favorite, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Text("心动模式", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(ExpressiveShapes.chip("heart-page-close").toExpressiveShape())
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                        Text(
+                            text = "心动模式",
+                            style = MaterialTheme.typography.displaySmallEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "把红心老歌和新鲜推荐混在一起，每次打开都有不一样的心动。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
     }
 }

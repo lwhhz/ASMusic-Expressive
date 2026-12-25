@@ -544,7 +544,8 @@ class ExpressiveAppRobolectricTest {
 
         pendant.performTouchInput {
             down(center)
-            repeat(12) {
+            // Pull farther than half the 891dp test screen height to cross the trigger distance.
+            repeat(30) {
                 advanceEventTime(24)
                 moveBy(Offset(0f, 50f))
             }

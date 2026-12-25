@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -56,7 +57,7 @@ private const val PENDANT_REST_LENGTH_DP = 44f
 private const val PENDANT_GRAVITY_DP = 1450f
 private const val PENDANT_STIFFNESS = 95f
 private const val PENDANT_DAMPING = 1.9f
-private const val PENDANT_PULL_DISTANCE_DP = 132f
+private const val PENDANT_MAX_LAUNCH_VELOCITY_DP = 2400f
 private const val PENDANT_BADGE_SIZE_DP = 34f
 private const val PENDANT_BADGE_RADIUS_DP = PENDANT_BADGE_SIZE_DP / 2f
 private const val PENDANT_TOUCH_SIZE_DP = 48f
@@ -65,16 +66,20 @@ private const val PENDANT_TOUCH_SIZE_DP = 48f
  * A small physical 2D pendant hanging from the top edge of a top-level page, between the page
  * centerline and the left header action. The point mass is pulled by gravity and an elastic rope
  * constraint; dragging directly moves it and adds momentum on release. Pulling the rope beyond
- * [PENDANT_PULL_DISTANCE_DP] fires [onPullOpen] with haptic feedback.
+ * half the available page height fires [onPullOpen] with haptic feedback and the pendant's
+ * current downward velocity; [previewContent] receives the 0..1 pull progress so the page can
+ * peek out from the top edge before the threshold is reached.
  */
 @Composable
 internal fun HeartPendantOverlay(
-    onPullOpen: () -> Unit,
+    onPullOpen: (initialVelocityDp: Float, previewProgress: Float) -> Unit,
     modifier: Modifier = Modifier,
+    previewContent: (@Composable (Float) -> Unit)? = null,
 ) {
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
         val widthDp = maxWidth.value
         val heightDp = maxHeight.value
+        val triggerDistanceDp = (heightDp * 0.5f).coerceAtLeast(PENDANT_REST_LENGTH_DP + 24f)
         val anchorXDp = (widthDp * 0.75f - 50f).coerceIn(widthDp * 0.5f + 24f, (widthDp - 24f).coerceAtLeast(24f))
         val anchorYDp = 0f
         val equilibriumYDp = anchorYDp + PENDANT_REST_LENGTH_DP + PENDANT_GRAVITY_DP / PENDANT_STIFFNESS
@@ -86,12 +91,14 @@ internal fun HeartPendantOverlay(
         var dragging by remember(anchorXDp) { mutableStateOf(false) }
         var simulationActive by remember(anchorXDp) { mutableStateOf(false) }
         var dragTriggered by remember(anchorXDp) { mutableStateOf(false) }
+        var pullProgress by remember(anchorXDp) { mutableFloatStateOf(0f) }
 
         val density = LocalDensity.current
         val densityScale = density.density
         val reduceMotion = LocalReduceMotion.current
         val damping = if (reduceMotion) 12f else PENDANT_DAMPING
         val haptics = LocalHapticFeedback.current
+        val currentOnPullOpen by rememberUpdatedState(onPullOpen)
         val ropeIdleColor = MaterialTheme.colorScheme.onSurfaceVariant
         val ropeActiveColor = MaterialTheme.colorScheme.primary
         val badgeContainer = MaterialTheme.colorScheme.primary
@@ -99,6 +106,10 @@ internal fun HeartPendantOverlay(
         val badgeShape = MaterialShapes.SoftBurst.toShape()
         val halfTouchPx = with(density) { (PENDANT_TOUCH_SIZE_DP / 2f).dp.toPx() }
         val badgeSize = PENDANT_BADGE_SIZE_DP.dp
+        val equilibriumDistanceDp = equilibriumYDp - anchorYDp
+        val triggerSpanDp = (triggerDistanceDp - equilibriumDistanceDp).coerceAtLeast(1f)
+
+        fun progressFor(dist: Float): Float = ((dist - equilibriumDistanceDp) / triggerSpanDp).coerceIn(0f, 1f)
 
         fun resetToRest() {
             posX = anchorXDp
@@ -152,6 +163,10 @@ internal fun HeartPendantOverlay(
             }
         }
 
+        previewContent?.let { content ->
+            if (pullProgress > 0.001f) content(pullProgress)
+        }
+
         Canvas(Modifier.fillMaxSize()) {
             val anchor = Offset(anchorXDp * densityScale, anchorYDp * densityScale)
             val bob = Offset(posX * densityScale, posY * densityScale)
@@ -159,8 +174,8 @@ internal fun HeartPendantOverlay(
             val dy = bob.y - anchor.y
             val distPx = hypot(dx, dy)
             val restPx = PENDANT_REST_LENGTH_DP * densityScale
-            val triggerPx = PENDANT_PULL_DISTANCE_DP * densityScale
-            val stretchProgress = ((distPx - restPx) / (triggerPx - restPx)).coerceIn(0f, 1f)
+            val triggerPx = triggerDistanceDp * densityScale
+            val stretchProgress = ((distPx - restPx) / (triggerPx - restPx).coerceAtLeast(1f)).coerceIn(0f, 1f)
             val slack = (restPx - distPx).coerceAtLeast(0f)
             val dir = if (distPx > 0.001f) Offset(dx / distPx, dy / distPx) else Offset(0f, 1f)
             val perp = Offset(-dir.y, dir.x)
@@ -179,12 +194,6 @@ internal fun HeartPendantOverlay(
                 color = ropeColor,
                 style = Stroke(width = ropeWidth, cap = StrokeCap.Round),
             )
-            drawCircle(
-                color = ropeColor,
-                radius = 3.5.dp.toPx(),
-                center = Offset(anchor.x, anchor.y + 5.dp.toPx()),
-                style = Stroke(width = 1.8.dp.toPx()),
-            )
         }
 
         Box(
@@ -200,10 +209,10 @@ internal fun HeartPendantOverlay(
                         role = Role.Button
                         contentDescription = "心动模式挂件"
                         onClick(label = "打开心动模式") {
-                            onPullOpen()
+                            currentOnPullOpen(0f, 0f)
                             true
                         }
-                    }.pointerInput(anchorXDp, widthDp, heightDp, densityScale) {
+                    }.pointerInput(anchorXDp, widthDp, heightDp, triggerDistanceDp, densityScale) {
                         var lastDragTimeNanos = 0L
                         detectDragGestures(
                             onDragStart = {
@@ -213,6 +222,7 @@ internal fun HeartPendantOverlay(
                                 simulationActive = false
                                 velX = 0f
                                 velY = 0f
+                                pullProgress = 0f
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
@@ -229,13 +239,16 @@ internal fun HeartPendantOverlay(
                                 val maxYDp = (heightDp - PENDANT_BADGE_RADIUS_DP).coerceAtLeast(PENDANT_BADGE_RADIUS_DP)
                                 posX = (posX + dxDp).coerceIn(PENDANT_BADGE_RADIUS_DP, maxXDp)
                                 posY = (posY + dyDp).coerceIn(PENDANT_BADGE_RADIUS_DP, maxYDp)
-                                if (!dragTriggered) {
-                                    val dist = hypot(posX - anchorXDp, posY - anchorYDp)
-                                    if (dist >= PENDANT_PULL_DISTANCE_DP) {
-                                        dragTriggered = true
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onPullOpen()
-                                    }
+                                val dist = hypot(posX - anchorXDp, posY - anchorYDp)
+                                val progress = progressFor(dist)
+                                if (!dragTriggered && progress != pullProgress) {
+                                    pullProgress = progress
+                                }
+                                if (!dragTriggered && dist >= triggerDistanceDp) {
+                                    dragTriggered = true
+                                    val launchVelocity = velY.coerceIn(0f, PENDANT_MAX_LAUNCH_VELOCITY_DP)
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    currentOnPullOpen(launchVelocity, progress)
                                 }
                             },
                             onDragEnd = {
@@ -244,12 +257,14 @@ internal fun HeartPendantOverlay(
                                     resetToRest()
                                     simulationActive = true
                                 } else {
+                                    pullProgress = 0f
                                     simulationActive = true
                                 }
                             },
                             onDragCancel = {
                                 dragging = false
                                 if (dragTriggered) resetToRest()
+                                if (!dragTriggered) pullProgress = 0f
                                 simulationActive = true
                             },
                         )
@@ -264,8 +279,7 @@ internal fun HeartPendantOverlay(
                         val swingDegrees = Math.toDegrees(atan2(dx, dy).toDouble()).toFloat()
                         rotationZ = (swingDegrees * 0.28f).coerceIn(-24f, 24f)
                         val ropeLength = hypot(dx, dy)
-                        val pullSpan = PENDANT_PULL_DISTANCE_DP - PENDANT_REST_LENGTH_DP
-                        val stretch = ((ropeLength - PENDANT_REST_LENGTH_DP) / pullSpan).coerceIn(0f, 1f)
+                        val stretch = progressFor(ropeLength)
                         val badgeScale = 1f + 0.07f * stretch
                         scaleX = badgeScale
                         scaleY = badgeScale
@@ -273,7 +287,10 @@ internal fun HeartPendantOverlay(
                 shape = badgeShape,
                 color = badgeContainer,
                 contentColor = badgeContent,
-                shadowElevation = 4.dp,
+                // SoftBurst is strongly concave; let RenderThread tessellate its elevation shadow
+                // here and native Skia can spin for seconds on the real GPU (seen as startup ANR).
+                // The badge stays flat like the Material 3 Expressive shape palette.
+                shadowElevation = 0.dp,
             ) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Icon(

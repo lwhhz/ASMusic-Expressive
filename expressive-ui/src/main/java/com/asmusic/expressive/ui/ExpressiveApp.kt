@@ -143,6 +143,7 @@ import com.asmusic.expressive.ui.registry.TrackActionContext
 import com.asmusic.expressive.ui.screens.DiscoverScreen
 import com.asmusic.expressive.ui.screens.DownloadQualitySheet
 import com.asmusic.expressive.ui.screens.HeartModePageOverlay
+import com.asmusic.expressive.ui.screens.HeartModePreviewOverlay
 import com.asmusic.expressive.ui.screens.HeartPendantOverlay
 import com.asmusic.expressive.ui.screens.HomeScreen
 import com.asmusic.expressive.ui.screens.LibraryScreen
@@ -252,8 +253,26 @@ private fun AppShell(
     val sheet = remember(sheetScope) { PlayerSheetState(sheetScope) }
     var miniBarBounds by remember { mutableStateOf<Rect?>(null) }
     var heartPageVisible by remember { mutableStateOf(false) }
+    var heartPageLaunchPreview by remember { mutableFloatStateOf(0f) }
+    var heartPageLaunchVelocity by remember { mutableFloatStateOf(0f) }
+
+    fun openHeartPage(
+        velocityDp: Float,
+        previewProgress: Float,
+    ) {
+        heartPageLaunchVelocity = velocityDp
+        heartPageLaunchPreview = previewProgress
+        heartPageVisible = true
+    }
+
+    fun closeHeartPage() {
+        heartPageVisible = false
+        heartPageLaunchPreview = 0f
+        heartPageLaunchVelocity = 0f
+    }
+
     LaunchedEffect(state.tab, activeRoute) {
-        if (heartPageVisible) heartPageVisible = false
+        if (heartPageVisible) closeHeartPage()
     }
     val topLevelOverlayVisible = activeRoute == null && !state.playerExpanded && !sheet.overlayActive
 
@@ -279,7 +298,7 @@ private fun AppShell(
             // An interrupted drag can leave the shared overlay active while the player is not
             // expanded; back must first clear the transient sheet instead of leaving/popping.
             if (heartPageVisible && !state.playerExpanded) {
-                heartPageVisible = false
+                closeHeartPage()
             } else if (sheet.overlayActive && !state.playerExpanded) {
                 sheet.settle(0f, reduceMotion)
             } else if (state.backStack.isNotEmpty()) {
@@ -344,13 +363,21 @@ private fun AppShell(
                                     HeartModePageOverlay(
                                         controller = controller,
                                         state = state,
-                                        onClose = { heartPageVisible = false },
+                                        onClose = ::closeHeartPage,
                                         modifier = Modifier.fillMaxSize(),
+                                        startPreviewProgress = heartPageLaunchPreview,
+                                        initialVelocityDp = heartPageLaunchVelocity,
                                     )
                                 } else if (topLevelOverlayVisible) {
                                     HeartPendantOverlay(
-                                        onPullOpen = { heartPageVisible = true },
+                                        onPullOpen = ::openHeartPage,
                                         modifier = Modifier.fillMaxSize(),
+                                        previewContent = { progress ->
+                                            HeartModePreviewOverlay(
+                                                previewProgress = progress,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        },
                                     )
                                 }
                             }
@@ -431,13 +458,22 @@ private fun AppShell(
                             controller = controller,
                             state = state,
                             bottomInset = bottomOverlayInset,
-                            onClose = { heartPageVisible = false },
+                            onClose = ::closeHeartPage,
                             modifier = Modifier.fillMaxSize(),
+                            startPreviewProgress = heartPageLaunchPreview,
+                            initialVelocityDp = heartPageLaunchVelocity,
                         )
                     } else if (topLevelOverlayVisible) {
                         HeartPendantOverlay(
-                            onPullOpen = { heartPageVisible = true },
+                            onPullOpen = ::openHeartPage,
                             modifier = Modifier.fillMaxSize(),
+                            previewContent = { progress ->
+                                HeartModePreviewOverlay(
+                                    previewProgress = progress,
+                                    bottomInset = bottomOverlayInset,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            },
                         )
                     }
                 }

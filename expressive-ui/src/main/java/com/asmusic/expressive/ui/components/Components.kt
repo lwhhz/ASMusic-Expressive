@@ -765,10 +765,10 @@ fun PageTitle(
             Spacer(Modifier.width(AppSpacing.xs))
             Row(
                 modifier = Modifier.padding(top = 4.dp),
-                // FilledTonalIconButton reserves a 48dp touch slot around its 40dp visual. The
-                // -8dp row spacing overlaps the invisible padding so the visible shapes sit a
-                // hair closer while the right control stays anchored at the same trailing edge.
-                horizontalArrangement = Arrangement.spacedBy((-8).dp),
+                // FilledTonalIconButton reserves a 48dp touch slot around its 40dp visual. Keep the
+                // slots adjacent so the visible shapes sit 8dp apart instead of crowding each
+                // other; the right control stays anchored at the same trailing edge.
+                horizontalArrangement = Arrangement.spacedBy(0.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions,
             )

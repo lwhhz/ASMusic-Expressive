@@ -1154,3 +1154,16 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 心动模式下拉页（新增 `screens/HeartModePage.kt`）：`HeartModePageOverlay` 以 `BoxWithConstraints` + `clipToBounds` 实现顶部裁切，页面高度为内容区高度减去底部播放器/导航占位再留 14dp 余量（下限 220dp）；入场从 `-pageHeight` 平移出发，520ms 二次加速 `tween(Easing { it * it })` 自由落体到 0，再以 `spring(dampingRatio=0.58, stiffness=430)` + 135dp/s 初速度做小幅落地回弹；降低动效时直接落到终态。`HeartModePageContent` 自由设计为渐层头部 + 拖拽把手 + “心动模式”胶囊 + 标题/降饱和副标题 + `HeartHeroCard`（大封面、`SoftBurst` + `Favorite` 徽章、官方/进行中胶囊、歌单标题与副标题、登录开启/开启心动/心动模式进行中主按钮、圆形播放按钮、已开启时退出入口）+ “心动候选”列表（随机播放全部、最多 20 首 `TrackRow`，点击从候选列表播放）+ 空/加载/错误状态提示。
 - 接入（`ExpressiveApp.kt`）：`AppShell` 新增 `heartPageVisible`，切换 tab / 进入二级路由时自动收起；`PredictiveBackHandler` 优先关闭心动页；仅顶层页、非全屏播放器且无 sheet 遮罩时显示挂件，心动页打开时替换挂件。手机端在底部栏与导航栏绘制之前叠加心动页，`bottomOverlayInset = (有播放器 ? 88dp : 0) + (顶层页 ? 92dp : 0)`，使页面停在底部播放器上方且不遮挡播放器/导航；宽屏端将内容区包进 `Box(weight(1f))` 再叠挂件/心动页，底部 `MiniPlayerBar` 仍在其下方，天然停靠播放器上方。
 - 测试与验证：新增 `ExpressiveAppRobolectricTest.pendantPullOpensHeartModePageAndCloseDismissesIt`（拖动挂件超过阈值打开心动页，点“收起心动模式”后关闭并恢复挂件）；`:expressive-ui:ktlintCheck`、`:androidApp:ktlintCheck`、`:expressive-ui:testDebugUnitTest`、`:expressive-ui:verifyExpressiveBoundary`、`:androidApp:assembleDebug` 全部通过。debug APK 将通过 `adb -s 3B15AV00WL600000 install -r` 覆盖安装到 PLK110，未替用户做真机功能验收；本次未升版本号、未发 GitHub release。
+
+## 46. 启动 ANR 修复、顶栏控件间距回调、挂件拉距与带初速度的心动页掉落（未升版，2026-12-25）
+
+- 启动 ANR 定位与修复：真机日志显示应用启动后 `Input dispatching timed out (Waited 5000ms for FocusEvent)`，ANR 堆栈中 RenderThread 卡在 `SkBaseShadowTessellator::computeConcaveShadow`。根因是 `HeartPendant` 的 `SoftBurst` 凹形徽章 `Surface` 设置了 `shadowElevation = 4.dp`，真机 GPU 为强凹形轮廓生成阴影耗时数秒导致主线程等待帧提交超时。将挂件徽章 `shadowElevation` 设为 `0.dp`（保持 Material 3 Expressive 扁平形状风格）后启动正常，无 ANR。
+- 顶栏控件间距：`PageTitle` actions 行由 `-8dp` 改为 `0dp` 槽间距；`FilledTonalIconButton` 48dp 触控槽内 40dp 视觉形状的实际可见间距变为 8dp，右控件仍靠 trailing 固定，左控件左移。同步更新 `PageHeaderAndDetailBarRobolectricTest` 断言 8dp。
+- 弹性绳挂件（`HeartPendant.kt`）：
+  - 去掉绳顶的圆环绘制，仅保留从顶部锚点到徽章的弹性绳。
+  - 触发阈值由固定 132dp 改为当前页面可用高度的 50%（`heightDp * 0.5f`），进度按静止平衡位置到触发距离归一化。
+  - 新增 `previewContent` 槽位，拖动过程中把 0..1 拉距进度传给页面；未达阈值时顶部心动页以轻量预览层从顶部慢慢滑出（`smoothstep` 进度 × 页面高度 22%，上限 132dp），松手未触发则收回。
+  - 达到阈值时通过 `onPullOpen(initialVelocityDp, previewProgress)` 传出挂件当前向下速度（平滑后的 `velY`，上限 2400dp/s）及触发进度，长按触感反馈保留。
+- 心动页掉落（`HeartModePage.kt`）：新增 `HeartModePreviewOverlay` 预览层；`HeartModePageOverlay` 接收 `startPreviewProgress` 与 `initialVelocityDp`，从预览位置起跳，按恒定重力 4800dp/s² 与挂件初速度解算自由落体时长及二次缓动，使快甩时页面明显更快落下；落地后将冲击速度按比例映射为较小的弹簧初速度（90–280dp/s），保留轻微回弹并停在底部播放器/导航上方。
+- 接入（`ExpressiveApp.kt`）：记录触发时的预览进度与初速度并传给 `HeartModePageOverlay`；宽屏/手机两套布局均在挂件层中嵌入对应 `bottomInset` 的 `HeartModePreviewOverlay`，返回键/切页仍通过 `closeHeartPage` 收起。
+- 验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:compileDebugKotlin`、`:expressive-ui:compileDebugUnitTestKotlin`、`:androidApp:assembleDebug` 通过；同步更新既有测试的顶栏间距与挂件拖动距离。按用户要求未在真机做功能自测，直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。

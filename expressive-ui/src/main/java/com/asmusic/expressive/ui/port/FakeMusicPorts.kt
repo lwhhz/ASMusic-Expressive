@@ -183,7 +183,7 @@ class FakeLocalPlaylist(
             sourceId = id,
             originId = originId,
             metadata = metadata,
-            capabilities = FolderPlaylistCapabilities.fromMetadata(metadata),
+            capabilities = FolderPlaylistCapabilities.fromMetadata(metadata) + ImportedPlaylistCapabilities.fromMetadata(metadata),
         )
 }
 

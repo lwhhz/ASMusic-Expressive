@@ -27,6 +27,7 @@ import com.asmusic.expressive.ui.port.ImportFlowResult
 import com.asmusic.expressive.ui.port.ImportFlowUpdate
 import com.asmusic.expressive.ui.port.ImportStepStateUi
 import com.asmusic.expressive.ui.port.ImportStepUi
+import com.asmusic.expressive.ui.port.ImportedPlaylistMeta
 import com.asmusic.expressive.ui.port.MusicPorts
 import com.asmusic.expressive.ui.port.fakePorts
 import com.asmusic.expressive.ui.registry.BadgeSpec
@@ -193,6 +194,57 @@ class PlaylistManagementRobolectricTest {
         rule.onNodeWithText("完成").performClick()
         waitForText("我的歌单")
         assertTrue(rule.onAllNodesWithText("导入步骤").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun importedPlaylistMenuOffersRematchOnlyWhilePendingEntriesExist() {
+        val seed = FakeMusicState()
+        val imported =
+            seed.addLocalPlaylist(
+                name = "导入歌单",
+                originId = PlaylistOriginIds.IMPORTED,
+                metadata = mapOf(ImportedPlaylistMeta.KEY_PENDING_ENTRIES to "[{\"title\":\"稻香\"}]"),
+                tracks = seed.tracks.take(1),
+            )
+        var request: ImportFlowRequest? = null
+        seed.importFlow =
+            ImportFlowPort { started, onUpdate ->
+                request = started
+                onUpdate(
+                    ImportFlowUpdate(
+                        title = "重新匹配未匹配项",
+                        steps = listOf(ImportStepUi("rematch-load", "读取歌单", ImportStepStateUi.Done, "待重新匹配 1 首")),
+                        done = 1,
+                        total = 1,
+                        detail = "重新匹配完成",
+                    ),
+                )
+                imported.metadata = emptyMap()
+                ImportFlowResult(
+                    phase = ImportFlowPhaseUi.Completed,
+                    message = "已新增 1 首歌曲，所有曲目均已匹配",
+                    actionLabel = "完成",
+                    playlistId = imported.id,
+                )
+            }
+        mount(fakePorts(seed))
+        openLibrary()
+        scrollAndClick("导入歌单")
+        waitForText("1 首歌曲")
+
+        rule.onNodeWithContentDescription("歌单管理").performClick()
+        waitForText("重新匹配未匹配项")
+        rule.onNodeWithText("重新匹配未匹配项").performClick()
+
+        waitForText("已新增 1 首歌曲，所有曲目均已匹配")
+        assertEquals(ImportFlowIds.PLAYLIST_LINK_REMATCH, request?.flowId)
+        assertEquals(imported.id, request?.arguments?.get(ImportFlowArguments.PLAYLIST_ID))
+        rule.onNodeWithText("完成").performClick()
+        waitForText("1 首歌曲")
+
+        rule.onNodeWithContentDescription("歌单管理").performClick()
+        waitForText("重命名")
+        assertTrue(rule.onAllNodesWithText("重新匹配未匹配项").fetchSemanticsNodes().isEmpty())
     }
 
     @Test

@@ -64,6 +64,7 @@ object ImportFlowIds {
     const val FOLDER_REAUTH: String = "folder-reauthorize"
     const val FOLDER_ADAPT: String = "folder-adapt"
     const val PLAYLIST_LINK_IMPORT: String = "playlist-link-import"
+    const val PLAYLIST_LINK_REMATCH: String = "playlist-link-rematch"
 }
 
 /** 导入流程参数键：由来源贡献者与宿主处理器共同约定，界面只透传。 */

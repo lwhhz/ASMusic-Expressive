@@ -120,9 +120,11 @@ fun LocalPlaylistDetailScreen(
             else -> route.playlist.title
         }
     val orderIndex = localPlaylists.indexOfFirst { it.sourceId == route.playlist.sourceId }
+    // 动作目标优先用刷新后的歌单描述，保证重新匹配后的来源能力变化能立即反映到管理菜单。
+    val actionSource = localPlaylists.firstOrNull { it.sourceId == route.playlist.sourceId } ?: route.playlist
     val target =
-        remember(route.playlist, targetTitle, orderIndex, localPlaylists.size) {
-            route.playlist.toPlaylistActionTarget().copy(
+        remember(actionSource, targetTitle, orderIndex, localPlaylists.size) {
+            actionSource.toPlaylistActionTarget().copy(
                 title = targetTitle,
                 orderIndex = orderIndex,
                 orderCount = localPlaylists.size,

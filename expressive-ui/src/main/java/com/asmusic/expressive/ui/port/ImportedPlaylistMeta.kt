@@ -12,6 +12,7 @@ object ImportedPlaylistMeta {
 
     /** 来源平台标识（如 wy / spotify）与展示名。 */
     const val KEY_SOURCE_PLATFORM = "importSourcePlatform"
+    const val KEY_SOURCE_PLATFORM_NAME = "importSourcePlatformName"
     const val KEY_SOURCE_PLAYLIST_ID = "importSourcePlaylistId"
 
     /** 原歌单标题；用户保存时改名也不会覆盖它。 */
@@ -30,4 +31,17 @@ object ImportedPlaylistMeta {
 
     /** 歌单过长只读取首批曲目时为 "true"。 */
     const val KEY_TRUNCATED = "importTruncated"
+
+    /**
+     * 尚未写入歌单的源曲目（低信度跳过 / 未匹配 / 重复跳过），JSON 数组。
+     * 保存该键时详情页可通过 `PlaylistCapabilityIds.REMATCH_UNMATCHED` 提供“重新匹配未匹配项”；
+     * 重新匹配完成后清空或改写为剩余未匹配曲目。
+     */
+    const val KEY_PENDING_ENTRIES = "importPendingEntries"
+
+    /** 最近一次重新匹配完成时间（毫秒时间戳）。 */
+    const val KEY_LAST_REMATCH_AT = "importLastRematchAt"
+
+    /** 是否仍有可重新匹配的未匹配曲目记录。 */
+    fun hasPendingEntries(metadata: Map<String, String>): Boolean = !metadata[KEY_PENDING_ENTRIES].isNullOrBlank()
 }

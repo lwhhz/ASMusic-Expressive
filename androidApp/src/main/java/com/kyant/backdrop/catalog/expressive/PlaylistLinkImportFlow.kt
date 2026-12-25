@@ -1,5 +1,6 @@
 package com.kyant.backdrop.catalog.expressive
 
+import com.asmusic.expressive.ui.port.ImportFlowArguments
 import com.asmusic.expressive.ui.port.ImportFlowIds
 import com.asmusic.expressive.ui.port.ImportFlowPhaseUi
 import com.asmusic.expressive.ui.port.ImportFlowPort
@@ -33,6 +34,14 @@ internal typealias LinkPlaylistCreator = suspend (
     songs: List<Song>,
 ) -> LocalPlaylist?
 
+internal typealias LinkPlaylistLoader = suspend (playlistId: String) -> LocalPlaylist?
+
+internal typealias LinkPlaylistReplacer = suspend (
+    playlistId: String,
+    songs: List<Song>,
+    metadata: Map<String, String>,
+) -> Boolean
+
 /**
  * 歌单链接导入主流程：实时识别 → 解析链接 → 批量匹配 → 结果确认 → 保存为本地歌单。
  * 解析器与匹配源都来自各自注册表，本流程不按平台枚举分支；平台名与歌单标题只随解析结果透传。
@@ -42,6 +51,8 @@ internal class PlaylistLinkImportFlow(
     private val resolve: suspend (String) -> PlaylistResolveResult,
     private val matcher: PlaylistTrackBatchMatcher,
     private val createPlaylist: LinkPlaylistCreator,
+    private val loadPlaylist: LinkPlaylistLoader = { null },
+    private val replacePlaylist: LinkPlaylistReplacer = { _, _, _ -> false },
     private val now: () -> Long = System::currentTimeMillis,
     private val newToken: () -> String = { UUID.randomUUID().toString() },
 ) : ImportFlowPort,
@@ -58,6 +69,7 @@ internal class PlaylistLinkImportFlow(
         val lowConfidenceCount: Int,
         val unmatchedCount: Int,
         val unmatchedSummary: String,
+        val pendingEntries: List<SourcePlaylistEntry>,
         val importedAt: Long,
     )
 
@@ -68,7 +80,11 @@ internal class PlaylistLinkImportFlow(
     private var pendingResult: PendingImport? = null
 
     override fun flowSpecFor(request: ImportFlowRequest): ImportFlowSpec? =
-        if (request.flowId == ImportFlowIds.PLAYLIST_LINK_IMPORT) LINK_IMPORT_SPEC else null
+        when (request.flowId) {
+            ImportFlowIds.PLAYLIST_LINK_IMPORT -> LINK_IMPORT_SPEC
+            ImportFlowIds.PLAYLIST_LINK_REMATCH -> REMATCH_SPEC
+            else -> null
+        }
 
     override suspend fun inspectInput(
         request: ImportFlowRequest,
@@ -130,6 +146,7 @@ internal class PlaylistLinkImportFlow(
         request: ImportFlowRequest,
         onUpdate: (ImportFlowUpdate) -> Unit,
     ): ImportFlowResult {
+        if (request.flowId == ImportFlowIds.PLAYLIST_LINK_REMATCH) return runRematchImport(request, onUpdate)
         if (request.flowId != ImportFlowIds.PLAYLIST_LINK_IMPORT) {
             return ImportFlowResult(
                 phase = ImportFlowPhaseUi.Failed,
@@ -226,6 +243,7 @@ internal class PlaylistLinkImportFlow(
                 lowConfidenceCount = lowItems.size,
                 unmatchedCount = unmatchedItems.size,
                 unmatchedSummary = summarizeSkipped(items),
+                pendingEntries = items.filter { it.status != PlaylistTrackMatchStatus.MATCHED }.map { it.entry },
                 importedAt = now(),
             )
         synchronized(pendingLock) { pendingResult = pending }
@@ -312,6 +330,201 @@ internal class PlaylistLinkImportFlow(
             playlistId = created.id,
         )
     }
+
+    /** 读取已导入歌单保存的未匹配源曲目，重新匹配并把新命中的歌曲按源顺序追加到原歌单。 */
+    private suspend fun runRematchImport(
+        request: ImportFlowRequest,
+        onUpdate: (ImportFlowUpdate) -> Unit,
+    ): ImportFlowResult {
+        val playlistId = request.arguments[ImportFlowArguments.PLAYLIST_ID].orEmpty().trim()
+        if (playlistId.isEmpty()) return rematchFailure("缺少歌单信息，无法重新匹配")
+        val existing =
+            try {
+                loadPlaylist(playlistId)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                null
+            } ?: return rematchFailure("歌单不存在或已删除")
+        val metadata = existing.metadata
+        val pendingEntries = ImportedPlaylistPendingEntries.decode(metadata[ImportedPlaylistMeta.KEY_PENDING_ENTRIES])
+        if (pendingEntries.isEmpty()) {
+            onUpdate(
+                rematchProgressUpdate(
+                    loadState = ImportStepStateUi.Done,
+                    loadDetail = "没有待匹配曲目",
+                    matchState = ImportStepStateUi.Skipped,
+                    saveState = ImportStepStateUi.Skipped,
+                    done = 0,
+                    total = 0,
+                    detail = "没有需要重新匹配的歌曲",
+                ),
+            )
+            return ImportFlowResult(
+                phase = ImportFlowPhaseUi.Completed,
+                message = "没有需要重新匹配的歌曲",
+                actionLabel = "完成",
+            )
+        }
+        val total = pendingEntries.size
+        onUpdate(
+            rematchProgressUpdate(
+                loadState = ImportStepStateUi.Done,
+                loadDetail = "待重新匹配 $total 首",
+                matchState = ImportStepStateUi.Active,
+                matchDetail = "正在匹配 0 / $total 首…",
+                saveState = ImportStepStateUi.Pending,
+                done = 0,
+                total = total,
+                detail = "正在匹配 0 / $total 首",
+            ),
+        )
+        val platform = metadata[ImportedPlaylistMeta.KEY_SOURCE_PLATFORM].orEmpty().trim()
+        val items =
+            try {
+                matcher.matchAll(pendingEntries, platform) { completed, matchTotal ->
+                    val finished = completed >= matchTotal
+                    val matchDetail = if (finished) "已匹配 $completed / $matchTotal 首" else "正在匹配 $completed / $matchTotal 首…"
+                    onUpdate(
+                        rematchProgressUpdate(
+                            loadState = ImportStepStateUi.Done,
+                            loadDetail = "待重新匹配 $total 首",
+                            matchState = if (finished) ImportStepStateUi.Done else ImportStepStateUi.Active,
+                            matchDetail = matchDetail,
+                            saveState = ImportStepStateUi.Pending,
+                            done = completed,
+                            total = matchTotal,
+                            detail = matchDetail,
+                        ),
+                    )
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                return ImportFlowResult(
+                    phase = ImportFlowPhaseUi.Failed,
+                    message = MATCH_FAILED_MESSAGE,
+                    actionLabel = "重试",
+                )
+            }
+
+        val existingSongs = existing.songs.distinctBy { it.platformKey }
+        val existingKeys = existingSongs.mapTo(mutableSetOf()) { it.platformKey }
+        val newSongs =
+            items
+                .filter { it.status == PlaylistTrackMatchStatus.MATCHED }
+                .mapNotNull { it.candidate?.toSong() }
+                .filter { existingKeys.add(it.platformKey) }
+        val mergedSongs = existingSongs + newSongs
+        val remaining = items.filter { it.status != PlaylistTrackMatchStatus.MATCHED }
+        val lowCount = items.count { it.status == PlaylistTrackMatchStatus.LOW_CONFIDENCE }
+        val unmatchedCount = items.count { it.status == PlaylistTrackMatchStatus.UNMATCHED }
+        val summary = if (remaining.isEmpty()) "无未匹配歌曲" else summarizeSkipped(items)
+        val updatedAt = now()
+        val updatedMetadata =
+            buildMap {
+                putAll(metadata)
+                put(ImportedPlaylistMeta.KEY_MATCHED_COUNT, mergedSongs.size.toString())
+                put(ImportedPlaylistMeta.KEY_LOW_CONFIDENCE_COUNT, lowCount.toString())
+                put(ImportedPlaylistMeta.KEY_UNMATCHED_COUNT, unmatchedCount.toString())
+                put(ImportedPlaylistMeta.KEY_UNMATCHED_SUMMARY, summary)
+                put(ImportedPlaylistMeta.KEY_LAST_REMATCH_AT, updatedAt.toString())
+                if (platform.isNotEmpty()) put(ImportedPlaylistMeta.KEY_SOURCE_PLATFORM, platform)
+                val encodedPending = ImportedPlaylistPendingEntries.encode(remaining.map { it.entry })
+                if (encodedPending.isEmpty()) {
+                    remove(ImportedPlaylistMeta.KEY_PENDING_ENTRIES)
+                } else {
+                    put(ImportedPlaylistMeta.KEY_PENDING_ENTRIES, encodedPending)
+                }
+            }
+        val saveDetail =
+            if (newSongs.isEmpty()) "无新增歌曲" else "新增 ${newSongs.size} 首，歌单共 ${mergedSongs.size} 首"
+        onUpdate(
+            rematchProgressUpdate(
+                loadState = ImportStepStateUi.Done,
+                loadDetail = "待重新匹配 $total 首",
+                matchState = ImportStepStateUi.Done,
+                matchDetail = "已匹配 ${mergedSongs.size} / ${mergedSongs.size + remaining.size} 首",
+                saveState = ImportStepStateUi.Active,
+                saveDetail = "正在写入歌单…",
+                done = total,
+                total = total,
+                detail = "正在更新歌单",
+            ),
+        )
+        val saved =
+            try {
+                replacePlaylist(playlistId, mergedSongs, updatedMetadata)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                false
+            }
+        if (!saved) {
+            return ImportFlowResult(
+                phase = ImportFlowPhaseUi.Failed,
+                message = "更新歌单失败，请稍后重试",
+                actionLabel = "重试",
+            )
+        }
+        onUpdate(
+            rematchProgressUpdate(
+                loadState = ImportStepStateUi.Done,
+                loadDetail = "待重新匹配 $total 首",
+                matchState = ImportStepStateUi.Done,
+                matchDetail = "已匹配 ${mergedSongs.size} 首",
+                saveState = ImportStepStateUi.Done,
+                saveDetail = saveDetail,
+                done = total,
+                total = total,
+                detail = "重新匹配完成：$saveDetail",
+            ),
+        )
+        val message =
+            when {
+                newSongs.isNotEmpty() && remaining.isEmpty() -> "已新增 ${newSongs.size} 首歌曲，所有曲目均已匹配"
+                newSongs.isNotEmpty() -> "已新增 ${newSongs.size} 首歌曲，仍有 ${remaining.size} 首未匹配"
+                remaining.isNotEmpty() -> "未匹配到新的歌曲，仍有 ${remaining.size} 首未匹配"
+                else -> "没有新的可匹配歌曲"
+            }
+        return ImportFlowResult(
+            phase = ImportFlowPhaseUi.Completed,
+            message = message,
+            actionLabel = "完成",
+            playlistId = existing.id,
+        )
+    }
+
+    private fun rematchProgressUpdate(
+        loadState: ImportStepStateUi,
+        loadDetail: String = "",
+        matchState: ImportStepStateUi,
+        matchDetail: String = "",
+        saveState: ImportStepStateUi,
+        saveDetail: String = "",
+        done: Int = 0,
+        total: Int = 0,
+        detail: String = "",
+    ): ImportFlowUpdate =
+        ImportFlowUpdate(
+            title = REMATCH_TITLE,
+            steps =
+                listOf(
+                    ImportStepUi(STEP_REMATCH_LOAD, "读取歌单", loadState, loadDetail),
+                    ImportStepUi(STEP_MATCH, "匹配歌曲", matchState, matchDetail),
+                    ImportStepUi(STEP_REMATCH_SAVE, "写入歌单", saveState, saveDetail),
+                ),
+            done = done,
+            total = total,
+            detail = detail,
+        )
+
+    private fun rematchFailure(message: String): ImportFlowResult =
+        ImportFlowResult(
+            phase = ImportFlowPhaseUi.Failed,
+            message = message,
+            actionLabel = null,
+        )
 
     private suspend fun resolveCached(text: String): PlaylistResolveResult {
         val identity = identify(text) as? PlaylistLinkIdentity.Supported
@@ -496,6 +709,11 @@ internal class PlaylistLinkImportFlow(
                 put(ImportedPlaylistMeta.KEY_SOURCE_URL, it)
             }
             put(ImportedPlaylistMeta.KEY_SOURCE_PLATFORM, pending.playlist.platform)
+            val rawPlatformName = pending.playlist.platformName.trim()
+            put(
+                ImportedPlaylistMeta.KEY_SOURCE_PLATFORM_NAME,
+                if (rawPlatformName.isEmpty()) pending.playlist.platform else rawPlatformName,
+            )
             put(ImportedPlaylistMeta.KEY_SOURCE_PLAYLIST_ID, pending.playlist.playlistId)
             put(
                 ImportedPlaylistMeta.KEY_SOURCE_PLAYLIST_TITLE,
@@ -508,14 +726,21 @@ internal class PlaylistLinkImportFlow(
             put(ImportedPlaylistMeta.KEY_LOW_CONFIDENCE_COUNT, pending.lowConfidenceCount.toString())
             put(ImportedPlaylistMeta.KEY_UNMATCHED_COUNT, pending.unmatchedCount.toString())
             put(ImportedPlaylistMeta.KEY_UNMATCHED_SUMMARY, pending.unmatchedSummary)
+            val pendingEntriesJson = ImportedPlaylistPendingEntries.encode(pending.pendingEntries)
+            if (pendingEntriesJson.isNotEmpty()) {
+                put(ImportedPlaylistMeta.KEY_PENDING_ENTRIES, pendingEntriesJson)
+            }
             if (pending.playlist.truncated) put(ImportedPlaylistMeta.KEY_TRUNCATED, "true")
         }
 
     internal companion object {
         const val LINK_IMPORT_TITLE: String = "导入歌单链接"
+        const val REMATCH_TITLE: String = "重新匹配未匹配项"
         const val STEP_PARSE: String = "link-parse"
         const val STEP_MATCH: String = "link-match"
         const val STEP_DONE: String = "link-done"
+        const val STEP_REMATCH_LOAD: String = "rematch-load"
+        const val STEP_REMATCH_SAVE: String = "rematch-save"
 
         private const val RESOLVE_CACHE_TTL_MS: Long = 2 * 60 * 1000L
         private const val MAX_RESOLVE_CACHE_ENTRIES: Int = 8
@@ -542,5 +767,8 @@ internal class PlaylistLinkImportFlow(
                     ),
                 result = ImportResultSpecUi(),
             )
+
+        private val REMATCH_SPEC: ImportFlowSpec =
+            ImportFlowSpec(title = REMATCH_TITLE, input = null, result = ImportResultSpecUi())
     }
 }

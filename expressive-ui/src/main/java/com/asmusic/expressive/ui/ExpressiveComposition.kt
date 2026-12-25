@@ -287,6 +287,17 @@ private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppC
                         ),
                     )
                 }
+                if (PlaylistCapabilityIds.REMATCH_UNMATCHED in target.capabilities) {
+                    add(
+                        PlaylistActionSpec(
+                            id = "link-rematch",
+                            label = "重新匹配未匹配项",
+                            icon = Icons.Rounded.Refresh,
+                            priority = 7,
+                            contentDescription = "重新匹配导入歌单时未匹配到的歌曲",
+                        ),
+                    )
+                }
                 if (PlaylistCapabilityIds.REAUTHORIZE in target.capabilities) {
                     add(
                         PlaylistActionSpec(
@@ -340,6 +351,12 @@ private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppC
     playlistActions.registerHandler("folder-adapt") { target ->
         controller.startImportFlow(
             flowId = ImportFlowIds.FOLDER_ADAPT,
+            arguments = mapOf(ImportFlowArguments.PLAYLIST_ID to target.playlistId),
+        )
+    }
+    playlistActions.registerHandler("link-rematch") { target ->
+        controller.startImportFlow(
+            flowId = ImportFlowIds.PLAYLIST_LINK_REMATCH,
             arguments = mapOf(ImportFlowArguments.PLAYLIST_ID to target.playlistId),
         )
     }

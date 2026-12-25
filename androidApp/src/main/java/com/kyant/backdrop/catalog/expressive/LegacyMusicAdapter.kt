@@ -197,6 +197,12 @@ class LegacyMusicAdapter(
                     coverUrl = coverUrl,
                 )
             },
+            loadPlaylist = { playlistId ->
+                safe(null) { bridge.localPlaylists().firstOrNull { it.id == playlistId } }
+            },
+            replacePlaylist = { playlistId, songs, metadata ->
+                safe(false) { bridge.replaceLocalPlaylistSongs(playlistId, songs, metadata) }
+            },
         )
     }
 

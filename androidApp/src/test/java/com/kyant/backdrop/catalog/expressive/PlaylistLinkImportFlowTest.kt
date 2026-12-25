@@ -8,6 +8,7 @@ import com.asmusic.expressive.ui.port.ImportFlowResult
 import com.asmusic.expressive.ui.port.ImportFlowUpdate
 import com.asmusic.expressive.ui.port.ImportSaveRequestUi
 import com.asmusic.expressive.ui.port.ImportStepStateUi
+import com.asmusic.expressive.ui.port.ImportedPlaylistCapabilities
 import com.asmusic.expressive.ui.port.ImportedPlaylistMeta
 import com.kyant.backdrop.catalog.appstore.music.LocalPlaylist
 import com.kyant.backdrop.catalog.appstore.music.LocalPlaylistOrigin
@@ -723,6 +724,284 @@ class PlaylistLinkImportFlowTest {
             assertEquals("晴天", checkNotNull(lastCall).songs.single().name)
         }
 
+    @Test
+    fun rematchSpecHasNoInputAndSavedMetadataKeepsPendingEntries() =
+        runBlocking {
+            val source =
+                FakeMetadataSource { query ->
+                    if (query.contains("晴天")) listOf(candidate("1001", "晴天", "周杰伦", "", 269_000L)) else emptyList()
+                }
+            val playlist =
+                sourcePlaylist(
+                    entries =
+                        listOf(
+                            entry("晴天", listOf("周杰伦"), 269_000L),
+                            entry("稻香", listOf("周杰伦"), 223_000L),
+                            entry("缺失歌曲", listOf("未知"), null, album = "旧专辑", isrc = "ISRC-9", platformTrackId = "900"),
+                        ),
+                )
+            var capturedMetadata: Map<String, String>? = null
+            val flow =
+                flowWithSource(
+                    source = source,
+                    playlist = playlist,
+                    create = { name, coverUrl, originId, metadata, songs ->
+                        capturedMetadata = metadata
+                        LocalPlaylist(
+                            id = "local-9",
+                            name = name,
+                            coverUrl = coverUrl,
+                            songs = songs,
+                            originId = originId,
+                            metadata = metadata,
+                        )
+                    },
+                )
+            val rematchRequest = ImportFlowRequest(ImportFlowIds.PLAYLIST_LINK_REMATCH)
+            val spec = checkNotNull(flow.flowSpecFor(rematchRequest))
+            assertEquals(PlaylistLinkImportFlow.REMATCH_TITLE, spec.title)
+            assertNull(spec.input)
+            assertNull(flow.flowSpecFor(ImportFlowRequest(ImportFlowIds.FOLDER_PLAYLIST)))
+            assertEquals("未识别链接", flow.inspectInput(rematchRequest, linkText).displayText)
+
+            val outcome = flow.runImportFlow(linkRequest) {}
+            assertEquals(ImportFlowPhaseUi.Completed, outcome.phase)
+            val save =
+                flow.saveImportResult(
+                    ImportSaveRequestUi(ImportFlowIds.PLAYLIST_LINK_IMPORT, linkRequest.arguments, "token-1", "测试歌单"),
+                )
+            assertEquals(ImportFlowPhaseUi.Completed, save.phase)
+            val created = checkNotNull(capturedMetadata)
+            assertEquals("测试歌单", created[ImportedPlaylistMeta.KEY_SOURCE_PLAYLIST_TITLE])
+            assertEquals("网易云音乐", created[ImportedPlaylistMeta.KEY_SOURCE_PLATFORM_NAME])
+            val decoded = ImportedPlaylistPendingEntries.decode(created[ImportedPlaylistMeta.KEY_PENDING_ENTRIES])
+            assertEquals(listOf("稻香", "缺失歌曲"), decoded.map { it.title })
+            assertEquals("ISRC-9", decoded[1].isrc)
+            assertEquals("900", decoded[1].platformTrackId)
+            assertEquals("旧专辑", decoded[1].album)
+            assertEquals("wy", created[ImportedPlaylistMeta.KEY_SOURCE_PLATFORM])
+        }
+
+    @Test
+    fun rematchAppendsNewMatchesKeepsOrderAndClearsCapabilityWhenAllMatched() =
+        runBlocking {
+            val initialSource =
+                FakeMetadataSource { query ->
+                    if (query.contains("晴天")) listOf(candidate("1001", "晴天", "周杰伦", "", 269_000L)) else emptyList()
+                }
+            val initialPlaylist =
+                sourcePlaylist(
+                    entries =
+                        listOf(
+                            entry("晴天", listOf("周杰伦"), 269_000L, platformTrackId = "1001"),
+                            entry("稻香", listOf("周杰伦"), 223_000L),
+                            entry("不存在的歌曲", listOf("未知歌手"), 200_000L),
+                        ),
+                )
+            var stored: LocalPlaylist? = null
+            val initialFlow =
+                flowWithSource(
+                    source = initialSource,
+                    playlist = initialPlaylist,
+                    create = { name, coverUrl, originId, metadata, songs ->
+                        LocalPlaylist(
+                            id = "local-77",
+                            name = name,
+                            coverUrl = coverUrl,
+                            songs = songs,
+                            originId = originId,
+                            metadata = metadata,
+                        ).also { stored = it }
+                    },
+                )
+            val initialOutcome = initialFlow.runImportFlow(linkRequest) {}
+            assertEquals(ImportFlowPhaseUi.Completed, initialOutcome.phase)
+            initialFlow.saveImportResult(
+                ImportSaveRequestUi(ImportFlowIds.PLAYLIST_LINK_IMPORT, linkRequest.arguments, "token-1", "测试歌单"),
+            )
+            val imported = checkNotNull(stored)
+            assertTrue(ImportedPlaylistCapabilities.fromMetadata(imported.metadata).isNotEmpty())
+            assertEquals("1", imported.metadata[ImportedPlaylistMeta.KEY_MATCHED_COUNT])
+
+            val secondSource =
+                FakeMetadataSource { query ->
+                    when {
+                        query.contains("稻香") -> listOf(candidate("1002", "稻香", "周杰伦", "魔杰座", 223_000L))
+                        query.contains("不存在的歌曲") -> emptyList()
+                        else -> emptyList()
+                    }
+                }
+            var replaceCall: Triple<String, List<Song>, Map<String, String>>? = null
+            var loadCalls = 0
+            val rematchFlow =
+                flowWithSource(
+                    source = secondSource,
+                    playlist = initialPlaylist,
+                    load = {
+                        loadCalls++
+                        stored
+                    },
+                    replace = { id, songs, metadata ->
+                        replaceCall = Triple(id, songs, metadata)
+                        stored = stored?.copy(songs = songs, metadata = metadata)
+                        true
+                    },
+                )
+            val updates = mutableListOf<ImportFlowUpdate>()
+            val rematchRequest =
+                ImportFlowRequest(ImportFlowIds.PLAYLIST_LINK_REMATCH, mapOf(ImportFlowArguments.PLAYLIST_ID to "local-77"))
+            val rematchOutcome = rematchFlow.runImportFlow(rematchRequest) { updates += it }
+            assertEquals(ImportFlowPhaseUi.Completed, rematchOutcome.phase)
+            assertEquals("已新增 1 首歌曲，仍有 1 首未匹配", rematchOutcome.message)
+            assertEquals("local-77", rematchOutcome.playlistId)
+            assertEquals(1, loadCalls)
+            val firstUpdate = updates.first()
+            assertEquals(PlaylistLinkImportFlow.REMATCH_TITLE, firstUpdate.title)
+            assertEquals(listOf("读取歌单", "匹配歌曲", "写入歌单"), firstUpdate.steps.map { it.label })
+            assertTrue(updates.last().steps.all { it.state == ImportStepStateUi.Done })
+            val call = checkNotNull(replaceCall)
+            assertEquals("local-77", call.first)
+            assertEquals(listOf("晴天", "稻香"), call.second.map { it.name })
+            assertEquals(listOf("wy:1001", "wy:1002"), call.second.map { it.platformKey })
+            val metadata = call.third
+            assertEquals(imported.metadata[ImportedPlaylistMeta.KEY_IMPORTED_AT], metadata[ImportedPlaylistMeta.KEY_IMPORTED_AT])
+            assertEquals(fixedNow.toString(), metadata[ImportedPlaylistMeta.KEY_LAST_REMATCH_AT])
+            assertEquals("2", metadata[ImportedPlaylistMeta.KEY_MATCHED_COUNT])
+            assertEquals("0", metadata[ImportedPlaylistMeta.KEY_LOW_CONFIDENCE_COUNT])
+            assertEquals("1", metadata[ImportedPlaylistMeta.KEY_UNMATCHED_COUNT])
+            assertEquals("https://music.163.com/playlist?id=123", metadata[ImportedPlaylistMeta.KEY_SOURCE_URL])
+            assertEquals(
+                listOf("不存在的歌曲"),
+                ImportedPlaylistPendingEntries.decode(metadata[ImportedPlaylistMeta.KEY_PENDING_ENTRIES]).map { it.title },
+            )
+            assertTrue(metadata[ImportedPlaylistMeta.KEY_UNMATCHED_SUMMARY].orEmpty().contains("不存在的歌曲"))
+            assertTrue(ImportedPlaylistCapabilities.fromMetadata(metadata).isNotEmpty())
+
+            val thirdSource =
+                FakeMetadataSource { query ->
+                    if (query.contains("不存在的歌曲")) {
+                        listOf(candidate("1003", "不存在的歌曲", "未知歌手", "", 200_000L))
+                    } else {
+                        emptyList()
+                    }
+                }
+            var finalSongs: List<Song> = emptyList()
+            var finalMetadata: Map<String, String> = emptyMap()
+            val finalFlow =
+                flowWithSource(
+                    source = thirdSource,
+                    playlist = initialPlaylist,
+                    load = { stored },
+                    replace = { _, songs, newMetadata ->
+                        finalSongs = songs
+                        finalMetadata = newMetadata
+                        true
+                    },
+                )
+            val finalOutcome = finalFlow.runImportFlow(rematchRequest) {}
+            assertEquals(ImportFlowPhaseUi.Completed, finalOutcome.phase)
+            assertEquals("已新增 1 首歌曲，所有曲目均已匹配", finalOutcome.message)
+            assertEquals(listOf("晴天", "稻香", "不存在的歌曲"), finalSongs.map { it.name })
+            assertEquals("3", finalMetadata[ImportedPlaylistMeta.KEY_MATCHED_COUNT])
+            assertEquals("0", finalMetadata[ImportedPlaylistMeta.KEY_UNMATCHED_COUNT])
+            assertEquals("无未匹配歌曲", finalMetadata[ImportedPlaylistMeta.KEY_UNMATCHED_SUMMARY])
+            assertFalse(finalMetadata.containsKey(ImportedPlaylistMeta.KEY_PENDING_ENTRIES))
+            assertTrue(ImportedPlaylistCapabilities.fromMetadata(finalMetadata).isEmpty())
+        }
+
+    @Test
+    fun rematchDeduplicatesExistingSongsAndReportsMissingPlaylistOrSaveFailure() =
+        runBlocking {
+            val entries = listOf(entry("晴天", listOf("周杰伦"), 269_000L))
+            val existing =
+                LocalPlaylist(
+                    id = "local-5",
+                    name = "导入歌单",
+                    songs = listOf(candidate("1001", "晴天", "周杰伦", "", 269_000L).toSong()),
+                    originId = LocalPlaylistOrigin.IMPORTED,
+                    metadata =
+                        mapOf(
+                            ImportedPlaylistMeta.KEY_SOURCE_PLATFORM to "wy",
+                            ImportedPlaylistMeta.KEY_PENDING_ENTRIES to ImportedPlaylistPendingEntries.encode(entries),
+                        ),
+                )
+            val source =
+                FakeMetadataSource { query ->
+                    if (query.contains("晴天")) listOf(candidate("1001", "晴天", "周杰伦", "", 269_000L)) else emptyList()
+                }
+            var failReplace = true
+            var replacedSongs: List<Song>? = null
+            var replacedMetadata: Map<String, String>? = null
+            val flow =
+                flowWithSource(
+                    source = source,
+                    playlist = sourcePlaylist(entries = entries),
+                    load = { id -> if (id == "local-5") existing else null },
+                    replace = { _, songs, metadata ->
+                        if (failReplace) {
+                            false
+                        } else {
+                            replacedSongs = songs
+                            replacedMetadata = metadata
+                            true
+                        }
+                    },
+                )
+            val failed =
+                flow.runImportFlow(
+                    ImportFlowRequest(
+                        ImportFlowIds.PLAYLIST_LINK_REMATCH,
+                        mapOf(ImportFlowArguments.PLAYLIST_ID to "local-5"),
+                    ),
+                ) {}
+            assertEquals(ImportFlowPhaseUi.Failed, failed.phase)
+            assertEquals("更新歌单失败，请稍后重试", failed.message)
+            assertEquals("重试", failed.actionLabel)
+
+            failReplace = false
+            val retried =
+                flow.runImportFlow(
+                    ImportFlowRequest(
+                        ImportFlowIds.PLAYLIST_LINK_REMATCH,
+                        mapOf(ImportFlowArguments.PLAYLIST_ID to "local-5"),
+                    ),
+                ) {}
+            assertEquals(ImportFlowPhaseUi.Completed, retried.phase)
+            assertEquals("没有新的可匹配歌曲", retried.message)
+            assertEquals(listOf("wy:1001"), replacedSongs?.map { it.platformKey })
+            assertFalse(checkNotNull(replacedMetadata).containsKey(ImportedPlaylistMeta.KEY_PENDING_ENTRIES))
+
+            val missingId = flow.runImportFlow(ImportFlowRequest(ImportFlowIds.PLAYLIST_LINK_REMATCH)) {}
+            assertEquals(ImportFlowPhaseUi.Failed, missingId.phase)
+            assertEquals("缺少歌单信息，无法重新匹配", missingId.message)
+            val missingPlaylist =
+                flow.runImportFlow(
+                    ImportFlowRequest(ImportFlowIds.PLAYLIST_LINK_REMATCH, mapOf(ImportFlowArguments.PLAYLIST_ID to "nope")),
+                ) {}
+            assertEquals(ImportFlowPhaseUi.Failed, missingPlaylist.phase)
+            assertEquals("歌单不存在或已删除", missingPlaylist.message)
+
+            val noPending =
+                flowWithSource(
+                    source = source,
+                    playlist = sourcePlaylist(entries = entries),
+                    load = { existing.copy(metadata = mapOf(ImportedPlaylistMeta.KEY_SOURCE_PLATFORM to "wy")) },
+                ).runImportFlow(
+                    ImportFlowRequest(ImportFlowIds.PLAYLIST_LINK_REMATCH, mapOf(ImportFlowArguments.PLAYLIST_ID to "local-5")),
+                ) {}
+            assertEquals(ImportFlowPhaseUi.Completed, noPending.phase)
+            assertEquals("没有需要重新匹配的歌曲", noPending.message)
+            assertEquals("完成", noPending.actionLabel)
+        }
+
+    @Test
+    fun pendingEntriesCodecToleratesMalformedJson() {
+        assertTrue(ImportedPlaylistPendingEntries.decode(null).isEmpty())
+        assertTrue(ImportedPlaylistPendingEntries.decode("not json").isEmpty())
+        assertTrue(ImportedPlaylistPendingEntries.decode("[{\"title\":\"  \"}]").isEmpty())
+        assertEquals("", ImportedPlaylistPendingEntries.encode(emptyList()))
+    }
+
     private fun flow(
         resolve: suspend (String) -> PlaylistResolveResult,
         create: LinkPlaylistCreator = defaultCreate(),
@@ -743,6 +1022,8 @@ class PlaylistLinkImportFlowTest {
         create: LinkPlaylistCreator = defaultCreate(),
         resolve: suspend (String) -> PlaylistResolveResult = { PlaylistResolveResult.Success(playlist) },
         identify: (String) -> PlaylistLinkIdentity = registry::identify,
+        load: LinkPlaylistLoader = { null },
+        replace: LinkPlaylistReplacer = { _, _, _ -> false },
     ): PlaylistLinkImportFlow =
         PlaylistLinkImportFlow(
             identify = identify,
@@ -753,6 +1034,8 @@ class PlaylistLinkImportFlowTest {
                     maxConcurrency = 1,
                 ),
             createPlaylist = create,
+            loadPlaylist = load,
+            replacePlaylist = replace,
             now = { fixedNow },
             newToken = { "token-1" },
         )

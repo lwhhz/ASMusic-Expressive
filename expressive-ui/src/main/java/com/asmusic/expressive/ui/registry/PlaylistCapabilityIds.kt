@@ -10,4 +10,7 @@ object PlaylistCapabilityIds {
 
     /** 来源支持联网适配歌曲信息。 */
     const val ADAPT_METADATA: String = "adaptMetadata"
+
+    /** 导入歌单保留了未匹配曲目，可经详情页动作重新匹配。 */
+    const val REMATCH_UNMATCHED: String = "rematchUnmatched"
 }

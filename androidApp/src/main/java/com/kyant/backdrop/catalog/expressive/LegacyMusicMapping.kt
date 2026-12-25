@@ -7,6 +7,7 @@ import com.asmusic.expressive.ui.port.PlayModeUi
 import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.port.TrackUi
+import com.asmusic.expressive.ui.registry.PlaylistOriginIds
 import com.kyant.backdrop.catalog.appstore.music.AlbumBrief
 import com.kyant.backdrop.catalog.appstore.music.ArtistBrief
 import com.kyant.backdrop.catalog.appstore.music.LocalPlaylist
@@ -90,6 +91,7 @@ internal fun Playlist.toExpressivePlaylist(kindOverride: PlaylistKindUi? = null)
             },
         platformId = MusicPlatform.Netease.id,
         sourceId = id.toString(),
+        originId = PlaylistOriginIds.ONLINE,
     )
 
 internal const val DAILY_PLAYLIST_ID: Long = -1001L
@@ -137,6 +139,8 @@ internal fun LocalPlaylist.toExpressivePlaylist(): PlaylistUi {
         stableKey = "local:$id",
         platformId = MusicPlatform.Local.id,
         sourceId = id,
+        originId = originId,
+        metadata = metadata,
     )
 }
 

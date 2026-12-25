@@ -95,6 +95,13 @@ data class PlaylistUi(
     val stableKey: String = "playlist:$id",
     val platformId: String = "wy",
     val sourceId: String = "",
+    /**
+     * 来源标识：本地歌单为 manual / folder / imported，在线歌单为 online；空表示未声明。
+     * 界面只把该值交给注册表查询来源能力，不直接判断字符串。
+     */
+    val originId: String = "",
+    /** 来源自定义元数据（文件夹 URI、导入链接等）；界面不解析，只传递给对应来源能力贡献者。 */
+    val metadata: Map<String, String> = emptyMap(),
 )
 
 @Immutable
@@ -517,6 +524,33 @@ interface LibraryPort {
 
     /** Deletes one completed download; returns true when the file and index entry are gone. */
     suspend fun deleteDownload(track: TrackUi): Boolean = false
+
+    // region 本地歌单管理（Task 1）：不支持本地歌单的端口保留默认空实现。
+
+    /** 新建手动本地歌单；名称为空或不受支持时返回 null。 */
+    suspend fun createLocalPlaylist(name: String): PlaylistUi? = null
+
+    /** 重命名本地歌单；歌单不存在、名称为空或写盘失败时返回 false。 */
+    suspend fun renameLocalPlaylist(
+        playlist: PlaylistUi,
+        name: String,
+    ): Boolean = false
+
+    /** 删除本地歌单（只删歌单，不删歌曲文件）；失败或不存在时返回 false。 */
+    suspend fun deleteLocalPlaylist(playlist: PlaylistUi): Boolean = false
+
+    /** 把歌曲加入本地歌单；已在歌单里的歌曲自动跳过。 */
+    suspend fun addTracksToLocalPlaylist(
+        playlist: PlaylistUi,
+        tracks: List<TrackUi>,
+    ): Boolean = false
+
+    /** 从本地歌单移除歌曲（按 [TrackUi.key] 匹配）；只影响歌单，不删除下载或本地文件。 */
+    suspend fun removeTracksFromLocalPlaylist(
+        playlist: PlaylistUi,
+        trackKeys: Set<String>,
+    ): Boolean = false
+    // endregion
 }
 
 interface LyricsPort {

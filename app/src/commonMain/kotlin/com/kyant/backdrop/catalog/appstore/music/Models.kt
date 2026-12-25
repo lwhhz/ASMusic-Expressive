@@ -585,6 +585,18 @@ enum class CollectKind { Liked, Netease, Local }
 /** 收藏操作结果。 */
 enum class CollectOutcome { Added, Removed, AlreadyThere, Unsupported, Failed }
 
+/** 本地歌单的来源标识；旧数据没有该字段时按 [MANUAL] 处理。 */
+object LocalPlaylistOrigin {
+    /** 用户手动新建（P3 起的默认来源）。 */
+    const val MANUAL = "manual"
+
+    /** 从设备文件夹创建，元数据里可保存文件夹 URI / 路径。 */
+    const val FOLDER = "folder"
+
+    /** 从链接或文件导入，元数据里可保存导入来源。 */
+    const val IMPORTED = "imported"
+}
+
 /** 本地歌单（P3）：不同步任何平台，可收纳任意平台的歌曲。 */
 @Immutable
 data class LocalPlaylist(
@@ -595,6 +607,10 @@ data class LocalPlaylist(
     val createdAt: Long = 0L,
     /** 在「我的 › 本地」分组内的顺序，从 0 开始。 */
     val order: Int = 0,
+    /** 来源标识，取值见 [LocalPlaylistOrigin]；不参与通用界面判断，由来源能力注册表解释。 */
+    val originId: String = LocalPlaylistOrigin.MANUAL,
+    /** 来源自定义元数据（文件夹 URI、导入链接、来源平台歌单 id 等），键值均为字符串。 */
+    val metadata: Map<String, String> = emptyMap(),
 )
 
 /** 平台专辑详情（M8/T18）：曲目已映射成可直接播放的 Song。 */

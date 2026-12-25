@@ -1,0 +1,53 @@
+package com.asmusic.expressive.ui.port
+
+import com.asmusic.expressive.ui.registry.PlaylistOriginIds
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FakeMusicPortsLocalPlaylistTest {
+    @Test
+    fun fakeLibraryPortSupportsLocalPlaylistCrudLifecycle() =
+        runBlocking {
+            val seed = FakeMusicState()
+            val library = fakePorts(seed).library
+
+            val seeded = library.localPlaylists()
+            assertEquals(1, seeded.size)
+            assertEquals(PlaylistOriginIds.MANUAL, seeded.first().originId)
+            assertEquals("local:9001", seeded.first().stableKey)
+
+            assertNull(library.createLocalPlaylist("   "))
+            val created = library.createLocalPlaylist(" 周末歌单 ")
+            assertNotNull(created)
+            assertEquals("周末歌单", created!!.title)
+            assertEquals(PlaylistOriginIds.MANUAL, created.originId)
+            assertEquals("本地歌单", created.subtitle)
+
+            val first = seed.tracks.first()
+            assertTrue(library.addTracksToLocalPlaylist(created, listOf(first, first, seed.tracks[1])))
+            assertTrue(library.addTracksToLocalPlaylist(created, listOf(seed.tracks[2])))
+            var detail = library.localPlaylistTracks(created)
+            assertEquals(3, detail.tracks.size)
+            assertEquals("3 首歌曲", detail.subtitle)
+
+            assertTrue(library.renameLocalPlaylist(created, " 已命名 "))
+            assertEquals("已命名", library.localPlaylists().first { it.sourceId == created.sourceId }.title)
+
+            assertTrue(library.removeTracksFromLocalPlaylist(created, setOf(first.key)))
+            detail = library.localPlaylistTracks(created)
+            assertEquals(listOf(seed.tracks[1].key, seed.tracks[2].key), detail.tracks.map { it.key })
+
+            assertFalse(library.renameLocalPlaylist(created, "  "))
+            assertFalse(library.removeTracksFromLocalPlaylist(created, emptySet()))
+
+            assertTrue(library.deleteLocalPlaylist(created))
+            assertFalse(library.deleteLocalPlaylist(created))
+            assertEquals(0, library.localPlaylists().count { it.sourceId == created.sourceId })
+            assertTrue(library.localPlaylistTracks(created).warning != null)
+        }
+}

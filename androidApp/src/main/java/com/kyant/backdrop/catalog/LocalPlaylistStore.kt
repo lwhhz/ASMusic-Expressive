@@ -2,6 +2,7 @@ package com.kyant.backdrop.catalog
 
 import android.util.Log
 import com.kyant.backdrop.catalog.appstore.music.LocalPlaylist
+import com.kyant.backdrop.catalog.appstore.music.LocalPlaylistOrigin
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -126,9 +127,24 @@ internal class LocalPlaylistStore(
                         createdAt = o.optLong("createdAt", 0L),
                         order = o.optInt("order", 0),
                         songs = songsFromJson(o.optJSONObject("songs")),
+                        // 旧版本 JSON 没有 origin / meta 字段：按手动歌单 + 空元数据兼容加载。
+                        originId = o.optString("origin").ifBlank { LocalPlaylistOrigin.MANUAL },
+                        metadata = metadataFromJson(o.optJSONObject("meta")),
                     )
             }
             return out.sortedBy { it.order }
+        }
+
+        private fun metadataFromJson(json: JSONObject?): Map<String, String> {
+            if (json == null) return emptyMap()
+            val out = LinkedHashMap<String, String>()
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val value = json.optString(key)
+                if (key.isNotBlank() && value.isNotBlank()) out[key] = value
+            }
+            return out
         }
 
         private fun localPlaylistsToJson(list: List<LocalPlaylist>): JSONObject =
@@ -136,15 +152,19 @@ internal class LocalPlaylistStore(
                 "v",
                 JSONArray().apply {
                     list.forEach { p ->
-                        put(
+                        val item =
                             JSONObject()
                                 .put("id", p.id)
                                 .put("name", p.name)
                                 .put("cover", p.coverUrl ?: "")
                                 .put("createdAt", p.createdAt)
                                 .put("order", p.order)
-                                .put("songs", songsToJson(p.songs)),
-                        )
+                                .put("songs", songsToJson(p.songs))
+                                .put("origin", p.originId)
+                        if (p.metadata.isNotEmpty()) {
+                            item.put("meta", JSONObject().apply { p.metadata.forEach { (k, v) -> put(k, v) } })
+                        }
+                        put(item)
                     }
                 },
             )

@@ -2,6 +2,7 @@ package com.asmusic.expressive.ui.port
 
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.graphics.ImageBitmap
+import com.asmusic.expressive.ui.registry.PlaylistOriginIds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +45,33 @@ class FakeMusicState {
     val downloadRequests = mutableListOf<Pair<List<String>, String?>>()
     val scripts = MutableStateFlow<List<ScriptUi>>(emptyList())
     var scriptPickerOpened = 0
+
+    /** 内存版本地歌单，供 CRUD 测试与预览使用；初始预置一个手动歌单。 */
+    val localPlaylists =
+        mutableListOf(
+            FakeLocalPlaylist(
+                id = "9001",
+                name = "本地收藏",
+                originId = PlaylistOriginIds.MANUAL,
+                tracks = tracks.take(3).toMutableList(),
+            ),
+        )
+
+    private var nextLocalPlaylistId = 9002L
+
+    fun addLocalPlaylist(
+        name: String,
+        originId: String = PlaylistOriginIds.MANUAL,
+        metadata: Map<String, String> = emptyMap(),
+        tracks: List<TrackUi> = emptyList(),
+    ): FakeLocalPlaylist =
+        FakeLocalPlaylist(
+            id = (nextLocalPlaylistId++).toString(),
+            name = name,
+            originId = originId,
+            metadata = metadata,
+            tracks = tracks.toMutableList(),
+        ).also { localPlaylists += it }
 
     fun play(
         tracks: List<TrackUi>,
@@ -111,6 +139,31 @@ class FakeMusicState {
         platformId = platformId,
         platformLabel = platformLabel,
     )
+}
+
+/** Mutable in-memory local playlist used by the fake library port. */
+class FakeLocalPlaylist(
+    val id: String,
+    var name: String,
+    var coverUrl: String? = null,
+    val originId: String = PlaylistOriginIds.MANUAL,
+    val metadata: Map<String, String> = emptyMap(),
+    val tracks: MutableList<TrackUi> = mutableListOf(),
+) {
+    fun toUi(): PlaylistUi =
+        PlaylistUi(
+            id = id.toLongOrNull() ?: 0L,
+            title = name,
+            subtitle = if (tracks.isEmpty()) "本地歌单" else "${tracks.size} 首歌曲",
+            coverUrl = coverUrl,
+            songCount = tracks.size,
+            kind = PlaylistKindUi.Local,
+            stableKey = "local:$id",
+            platformId = "local",
+            sourceId = id,
+            originId = originId,
+            metadata = metadata,
+        )
 }
 
 fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
@@ -324,19 +377,9 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
 
     val library =
         object : LibraryPort {
-            override suspend fun personalPlaylists() = seed.playlists
+            override suspend fun personalPlaylists() = seed.playlists.map { it.copy(originId = PlaylistOriginIds.ONLINE) }
 
-            override suspend fun localPlaylists() =
-                listOf(
-                    PlaylistUi(
-                        9001,
-                        "本地收藏",
-                        "这台设备上的音乐",
-                        songCount = 3,
-                        kind = PlaylistKindUi.Local,
-                        stableKey = "local:9001",
-                    ),
-                )
+            override suspend fun localPlaylists() = seed.localPlaylists.map { it.toUi() }
 
             override suspend fun localTracks() =
                 seed.tracks.take(2).map {
@@ -358,8 +401,65 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
 
             override suspend fun likedTracks() = seed.tracks.filter { it.key in seed.likedKeys }
 
-            override suspend fun localPlaylistTracks(playlist: PlaylistUi) =
-                DetailUi(playlist.title, playlist.subtitle, playlist.coverUrl, tracks = seed.tracks.take(3))
+            override suspend fun localPlaylistTracks(playlist: PlaylistUi): DetailUi {
+                val local = seed.localPlaylists.firstOrNull { it.id == playlist.sourceId }
+                return if (local == null) {
+                    DetailUi(
+                        title = playlist.title,
+                        subtitle = playlist.subtitle,
+                        coverUrl = playlist.coverUrl,
+                        warning = "本地歌单不存在或已被删除",
+                    )
+                } else {
+                    DetailUi(
+                        title = local.name,
+                        subtitle = "${local.tracks.size} 首歌曲",
+                        coverUrl = local.coverUrl,
+                        tracks = local.tracks.toList(),
+                    )
+                }
+            }
+
+            override suspend fun createLocalPlaylist(name: String): PlaylistUi? {
+                val clean = name.trim()
+                if (clean.isEmpty()) return null
+                return seed.addLocalPlaylist(clean).toUi()
+            }
+
+            override suspend fun renameLocalPlaylist(
+                playlist: PlaylistUi,
+                name: String,
+            ): Boolean {
+                val clean = name.trim()
+                if (clean.isEmpty()) return false
+                val local = seed.localPlaylists.firstOrNull { it.id == playlist.sourceId } ?: return false
+                local.name = clean
+                return true
+            }
+
+            override suspend fun deleteLocalPlaylist(playlist: PlaylistUi): Boolean =
+                seed.localPlaylists.removeAll { it.id == playlist.sourceId }
+
+            override suspend fun addTracksToLocalPlaylist(
+                playlist: PlaylistUi,
+                tracks: List<TrackUi>,
+            ): Boolean {
+                val local = seed.localPlaylists.firstOrNull { it.id == playlist.sourceId } ?: return false
+                if (tracks.isEmpty()) return false
+                val existing = local.tracks.map { it.key }.toMutableSet()
+                tracks.forEach { track -> if (existing.add(track.key)) local.tracks += track }
+                return true
+            }
+
+            override suspend fun removeTracksFromLocalPlaylist(
+                playlist: PlaylistUi,
+                trackKeys: Set<String>,
+            ): Boolean {
+                val local = seed.localPlaylists.firstOrNull { it.id == playlist.sourceId } ?: return false
+                if (trackKeys.isEmpty()) return false
+                local.tracks.removeAll { it.key in trackKeys }
+                return true
+            }
 
             override fun hasLocalPermission() = false
 

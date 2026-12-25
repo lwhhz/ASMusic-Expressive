@@ -80,6 +80,19 @@ class LegacyMusicMappingTest {
         assertEquals("1 首歌曲", localUi.subtitle)
         assertEquals("cover://first", localUi.coverUrl)
         assertEquals(PlaylistKindUi.Local, localUi.kind)
+        assertEquals("manual", localUi.originId)
+        assertTrue(localUi.metadata.isEmpty())
+        assertEquals("online", legacy.toExpressivePlaylist().originId)
+
+        val folder =
+            LocalPlaylist(
+                id = "local-folder",
+                name = "文件夹歌单",
+                originId = "folder",
+                metadata = mapOf("folderUri" to "content://tree/primary%3AMusic"),
+            ).toExpressivePlaylist()
+        assertEquals("folder", folder.originId)
+        assertEquals("content://tree/primary%3AMusic", folder.metadata["folderUri"])
 
         val album = AlbumBrief(id = 5L, name = "专辑", artist = "", platform = MusicPlatform.QQMusic, sourceId = "mid")
         val albumUi = album.toExpressivePlaylist()

@@ -1,0 +1,137 @@
+# ASMusic 任务 4 · 多平台接口真机探测记录
+
+> 对应总计划「任务 4：QQ / 酷狗多平台补全」的 4.4.0（只探测，不改业务）。
+> 探测日期：2026-12-25。设备：PLK110（Android 17 / API 37，真机 5G/Wi-Fi），
+> 安装包：`com.asmusic.app.expressive` 1.4.0-pre.7-expressive（versionCode 88，debug 覆盖安装，保留应用数据）。
+
+## 1. 探测方法
+
+- 以 debug 包覆盖安装后，通过 `adb forward` 访问应用内 Node bridge：
+  - `127.0.0.1:32123` `/health`（`X-ASMusic-Token` 取自 `/proc/<libnode_exec.so pid>/environ`）；
+  - `127.0.0.1:32124` QQ 上游（`qq-music-api` 改造版，`asmusic-host.js`）；
+  - `127.0.0.1:32125` 酷狗上游（`music-api` 改造版）。
+- 设备侧 `curl` 直连上游域名做对照（QQ 搜索替代接口、QQ 取流 HTTPS、酷狗 `dfid` 注册与取流、封面/站点连通性）。
+- QQ 真机登录态已由 App 自动 `/asmusic/restore` 同步：`/asmusic/user` 返回登录用户信息，且
+  `files/music-api/5/qq/config/user-info.json` 已落盘（`loginUin` / `cookie`，cookie 含 `qqmusic_key` / `qm_keyst`）。
+
+## 2. QQ 音乐探测结论
+
+| 能力 | 结论 | 实测依据 |
+|---|---|---|
+| `/asmusic/user`（cookie 恢复） | **可用** | HTTP 200，返回已登录 QQ 昵称/头像，说明 `QqProfileSyncer → /asmusic/restore` 生效 |
+| `/getSearchByKey`（`c.y.qq.com/soso/fcgi-bin/client_search_cp`） | **不可用（已失效）** | Node 侧 HTTP 500（约 5.1s，`Request failed with status code 500`）；设备 curl 直连同样 500（`format=json` / `jsonp`、补 UA/Referer 均 500） |
+| 替代搜索：`POST https://u.y.qq.com/cgi-bin/musicu.fcg`<br>`module=music.search.SearchCgiService`<br>`method=DoSearchForQQMusicMobile` | **可用，需登录态** | 匿名请求 `req.code=2001`、`item_song=[]`；带 Cookie 头或 `comm.qq/authst/tmeLoginType` 后 `req.code=0`、`item_song` 正常；补 `searchid/search_type=0/num_per_page/page_num/highlight=1/grp=1` |
+| `/getMusicPlay`（vkey） | **部分可用，强依赖 `mediaId=media_mid`** | 传 `mediaId=file.media_mid` 后免费歌曲 `M500`/`C400` 返回 `result=0` + `purl`（225 字节）；见下 |
+| QQ 取流 HTTPS | **可用** | `aqqmusic.tc.qq.com` 升 https 后 `206 audio/mpeg`、首 4 字节 `49 44 33 03`（ID3）；`https://y.qq.com` 200（137ms） |
+| QQ 站点 / 封面 HTTPS | **可用** | `https://y.gtimg.cn/music/photo_new/T002R300x300M000<albummid>.jpg` 200 `image/jpeg` |
+| `/getSingerHotsong`、`/getAlbumInfo` | **可用** | 返回新 schema（见 2.2）；`getSingerAlbum/getSingerDesc` 首探响应偏空，待 4.4.2 再核 |
+
+### 2.1 搜索（musicu.fcg）字段路径
+
+请求要点：
+
+- `POST https://u.y.qq.com/cgi-bin/musicu.fcg`，`Referer: https://y.qq.com/`、`Origin: https://y.qq.com`、`Content-Type: application/json`；
+- `comm`：`ct="11"`、`cv=13020508`、`v=13020508`、`tmeAppID="qqmusic"`、`format="json"`、`inCharset/outCharset="utf-8"`、`uid`、`QIMEI36`（36 位随机 hex 即可跑通本次实测；被限流时需重试换值）；
+  登录态：`qq=<uin>`、`authst=<qqmusic_key>`、`tmeLoginType="2"`（`qqmusic_key` 非 `W_X_` 开头时为 2）；同时带 `Cookie` 头更稳。
+- `req.param`：`searchid=<随机 64 位>`、`query`、`search_type=0`、`num_per_page`、`page_num`、`highlight=1`、`grp=1`；
+- 结果路径：`["req"]["data"]["body"]["item_song"][]`（与旧 `response.data.song.list` 完全不同）。
+
+实测每条 `item_song` 关键字段：
+
+| 字段 | 说明 |
+|---|---|
+| `mid` / `id` | 歌曲 mid / 数字 id（**不是** 取流用的 mediaId） |
+| `name` / `title` | 歌曲名；`highlight=1` 时 `title`、`album.title` 可能带 `<em>` 高亮标签，优先 `name` / `album.name` 或统一剥离标签 |
+| `interval` | 时长（秒） |
+| `singer[]` | `mid`、`name`（第一位即歌手页 `singermid`） |
+| `album` | `mid`（= 封面 `T002R300x300M000<mid>.jpg` 与专辑页 `albummid`）、`name`（干净值）、`title`（可能带高亮） |
+| `file.media_mid` | **取流必需**：`/getMusicPlay` 的 `mediaId` 应传它 |
+| `file.size_128mp3/size_320mp3/size_flac/size_hires` | 各档位文件大小（可先判断档位是否存在） |
+| `pay.pay_play` | 1=付费；当前账号非 VIP，付费歌曲全部不可播 |
+
+### 2.2 取流（`/getMusicPlay`）与错误码
+
+- 请求必须带 `mediaId=<file.media_mid>`。不带或传数字 `songid`/`songmid` 时，上游拼出的文件名
+  `M500<songmid><songid>.mp3` 与曲库 `media_mid` 不匹配，返回 `result=104003` 且 `purl` 为空。
+- 文件名规则：`M500`+`<songmid>`+`<media_mid>`+`.mp3`（128）、`C400…m4a`、`M800…mp3`（320）、`F000…flac`。
+- 实测（账号非 VIP，`data.uin` 无论是否带 cookie/authst 均为空）：
+
+| 曲目 | 128k（M500） | m4a（C400） | 320k（M800） | 无损（F000） |
+|---|---|---|---|---|
+| 免费歌（`pay_play=0`，毛不易《好不容易》） | ✅ `result=0`，purl 225B | ✅ `result=0` | ❌ 旧接口 `104003` / `UrlGetVkey` `101404` | ❌ 同上 |
+| 付费歌（`pay_play=1`，周杰伦/邓紫棋等） | ❌ `result=104003` | ❌ `104003` | ❌ `104003` | ❌ `104003` |
+
+- 错误码映射（实测）：`result=0` 且 `purl` 非空即成功；`104003`=无权限/付费或该档不可播；`101404`=该档位不可用。
+  付费歌**没有试听直链**返回（`midurlinfo` 无 purl），不要伪造试听降级。
+- 成功时完整 URL = `data.sip` 中可用 CDN 前缀 + `purl`（实测 `http://aqqmusic.tc.qq.com/...`，query 含 `guid/vkey/uin/fromtag/src`），
+  **升 https 后可正常 206 播放**。
+- VIP 账号的 320/无损档位未能在本机验证（当前账号非 VIP）；实现时按 `result=0 && purl` 非空透出档位即可。
+
+### 2.3 其它 QQ 接口实测
+
+- `/getSingerHotsong?singermid=<mid>&limit=&page=`：路径 `response.singer.data.songlist[]`，新 schema
+  （`mid/name/singer[]/album{mid,name}/interval/file{media_mid,size_128mp3,size_320mp3,size_flac}/pay.pay_play`）。
+- `/getAlbumInfo?albummid=<mid>`：路径 `response.data.list[]`，同样为新 schema（`album.mid`、`file.media_mid` 等）。
+- 现有 `PlatformMedia.qqSong` 只兜底了 `songmid/songname/albummid` 等旧键，需要在 4.4.2 补齐
+  `mid/name/title/album{mid,name}/singer[]/file.media_mid`。
+
+## 3. 酷狗音乐探测结论
+
+| 能力 | 结论 | 实测依据 |
+|---|---|---|
+| `/search` | **可用（免登录）** | `status=1`、`data.lists` 30 条，字段齐全（见 3.1） |
+| `/register/dev` | **可用（免登录）** | `{"data":{"dfid":"<24位>"},"status":1,"error_code":0}` |
+| `/song/url` 无 dfid | **不可用** | `status=2`、`errcode=20028`、`fail_process=["pkg"]`、`error="本次请求需要验证"`，无 `url` |
+| `/song/url` 带 `cookie=dfid=...` | **免费歌 128k 可用；其余需登录/VIP** | 免费歌 128：`status=1`、`url` + `backupUrl`；付费歌/320/无损：`status=2`、`fail_process=["pkg","buy"]`，仅 `hash_offset`（60s 试听元数据），无 `url` |
+| 酷狗 CDN HTTPS | **可用** | 把 `http://` 改 `https://` 后 `206 audio/mpeg`（ID3 头），0.15s；`imge.kugou.com` 封面 200 `image/jpeg` |
+| 详情：`/album/detail`、`/album/songs`、`/artist/detail`、`/artist/audios` | **可用** | 参数名是 `id`（不是 `albumid/authorid`），结构见 3.3 |
+
+### 3.1 搜索 `/search` 字段
+
+- 请求：`/search?keywords=<kw>&limit=<n>`（可带 `cookie`，免登录即可用），路径 `data.lists[]`。
+- 关键字段：`FileHash`（128）、`HQFileHash`（320）、`SQFileHash`（无损）、`ResFileHash` / `SuperFileHash`（高解析/母带）、
+  `SongName`、`SingerName`、`AlbumName`、`AlbumID`、`MixSongID`、`EMixSongID`（可能为 null）、`Duration`（秒）、
+  `Image`（http 模板 `http://imge.kugou.com/stdmusic/{size}/...`，需换 `{size}` 并升 https）、`SingerId`（数字数组）、`Singers`（JSON 字符串）。
+- `data.total/pagesize/page` 可分页；`error_code=0`。
+
+### 3.2 取流 `/song/url`
+
+- 请求：`/song/url?hash=<档位 hash>&quality=128|320|flac|res&cookie=dfid%3D<dfid>`，`hash` 用对应档位的 `FileHash/HQFileHash/SQFileHash/ResFileHash`；
+  Cookie 形如 `dfid=...`（登录后追加 `token=...;userid=...`）。
+- 成功：`status=1`，`url`（主）+ `backupUrl`（备），`http://fsandroid.tx.kugou.com/...` / `http://fsmobile.kugou.com/...`，升 https 可播（206，`audio/mpeg`）。
+- 失败：
+  - 无 dfid → `status=2, errcode=20028, fail_process=["pkg"], error="本次请求需要验证"`；
+  - 有 dfid 但付费/无权限 → `status=2, fail_process=["pkg","buy"], hash_offset{start_byte,end_ms:60000,...}`，无 `url`（未返回试听直链）。
+- **登录 cookie（`cookie_kg`：`token=..;userid=..`）为 Keystore 加密存储，4.4.0 阶段无法在应用外读取明文**；
+  `/search` 与 `/register/dev` 已确认真机可用，`/song/url` 的登录态（320/无损/付费歌）将在 4.4.1 由 App 注入 cookie 后复核，本文不预判成功。
+
+### 3.3 详情接口（参数均为 `id`）
+
+- `/album/detail?id=<AlbumID>`：`data[0]`（PowerShell 语境下的首元素）含 `album_name`、`author_name`、
+  `intro`、`cover`、`sizable_cover`、`publish_date`、`album_id`、`type`、`language`、`heat`、`authors`。
+- `/album/songs?id=<AlbumID>&page=1&pagesize=<n>`：`data.total`、`data.songs[]`；
+  每首：`base.{audio_id, audio_name, album_id, author_name}`、`audio_info.{hash_128, hash_320, hash_flac, hash_high, hash_super, duration..., filesize...}`、
+  `album_info.{album_name, cover}`、`authors[].{author_id, author_name}`。
+- `/artist/detail?id=<SingerId>`：`data[0]` 含 `author_name`、`author_id`、`intro`、`long_intro`、`avatar/sizable_avatar`、
+  `fansnums`、`song_count`、`album_count`、`mv_count`、`birthday`、`area_id`、`user_status`。
+- `/artist/audios?id=<SingerId>&page=1&pagesize=<n>`：返回歌曲数组（同 `album/songs` 的嵌套结构，路径以 `data` 为数组）。
+- `/artist/albums` 等其它详情在 4.4.2 实现时按同一 `id` 规则复核。
+
+## 4. 对后续批次的直接结论
+
+1. **4.4.1 登录态**：QQ `/asmusic/restore` 已验证可用；酷狗 cookie 需在搜索/取流/详情请求中透传，并首次启动调用 `/register/dev` 持久化 `dfid`（24 位）。
+2. **4.4.2 搜索/详情**：
+   - QQ 搜索不再请求 `/getSearchByKey`（现已 HTTP 500），改用 `musicu.fcg` + `DoSearchForQQMusicMobile`，带登录 `comm`（`qq/authst/tmeLoginType`）与 Cookie 头，解析 `item_song[]`，并把 `file.media_mid` 写入 `Song.platformExtra`（取流 key，不能再存数字 songid）；
+   - 酷狗搜索透传 `cookie=dfid=...`（有登录再加 token/userid），`Image` 升 https 并替换 `{size}`；
+   - QQ 详情补齐新 schema 字段；酷狗详情改为 `id` 参数；`MetadataSourceRegistry` 接入两家。
+3. **4.4.3 取流/音质**：
+   - QQ 走 `/getMusicPlay?songmid=<mid>&mediaId=<media_mid>&quality=`，仅 `result=0` 且 `purl` 非空时拼 `sip + purl` 并升 https；错误提示按 104003/101404 映射；无试听直链；
+   - 酷狗走 `/song/url?hash=<档位 hash>&quality=&cookie=dfid;token;userid`，成功取 `url`（备用 `backupUrl`），失败按 `fail_process/hash_offset` 提示需登录或购买；
+   - 全部 http 播放地址/封面在 App 内升级为 https，不放宽全局明文限制；`QualityPolicy` 按 `file.size_*` 与 `status=1` 真实可播档位收敛。
+
+## 5. 待复核与风险
+
+- 当前 QQ 账号非 VIP：320/无损/Hi-Res 档位与付费歌曲能否播放未验证；实现按上游返回结果为准，不伪造。
+- QQ `getSingerAlbum` / `getSingerDesc` 首探响应结构异常（`response` 为空/字段缺失），4.4.2 实施歌手页时再按真实响应兜底（缺失则降级为头像+简介）。
+- 酷狗 `cookie_kg` 登录态对 `/song/url`（320/无损/付费歌）的影响尚未验证，4.4.1 注入 cookie 后在 4.4.3 真机复核并回填本文。
+- 探测过程未改任何业务代码；定位到的 `imePadding` 双倍边衬与最近搜索标签恢复为标准 `InputChip` 属本轮顺手修复，另见代码提交。

@@ -933,3 +933,19 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 扩展性：平台识别与解析全部经 `PlaylistLinkResolverRegistry`，匹配源经 `MetadataSourceRegistry`，导入界面由 `ImportFlowSpec` 与能力 / 注册表驱动，无平台枚举分支；重新匹配以 `ImportedPlaylistMeta` 待匹配记录 + 能力贡献者挂到详情菜单，不改页面中央路由。
 - 局限：跨语言译名歌单依赖歌名/歌手文本，英文译名且无可用 ISRC 时可能全部未匹配（结果页明确展示且不创建空歌单）；国外平台解析与直连可用性受设备网络影响，本次 Deezer 验收通过宿主代理访问；默认匹配源仍只有网易云，QQ / 酷狗待任务 4 修复登录态与搜索后自动纳入。
 - 下一批：按总计划进入 **任务 4：多平台功能补全与修复（QQ 音乐 / 酷狗音乐）**，先做 4.4.0 真机接口探测再接入登录态、搜索、详情与播放；任务 3 的跨平台匹配能力将随 `MetadataSourceRegistry` 自动增强。
+
+## 34. 任务 4 进行中：4.4.0 真机接口探测与体验修复（2026-12-25）
+
+### 34.1 4.4.0 真机接口探测（只探测，不改业务）
+- 完整记录见 [`docs/ASMusic-任务4-多平台探测.md`](ASMusic-任务4-多平台探测.md)（PLK110 / Android 17 真机、真实 QQ 与酷狗登录数据）。
+- QQ 结论：`/asmusic/user` 显示 cookie 已由 `/asmusic/restore` 正确同步；旧搜索 `/getSearchByKey`（`client_search_cp`）已失效（HTTP 500）；替代接口 `musicu.fcg` `DoSearchForQQMusicMobile` 需登录态（匿名 `req.code=2001`，带 cookie 或 `comm.qq/authst/tmeLoginType` 后 `req.code=0`），结果路径 `req.data.body.item_song[]`，含 `mid/name/singer[]/album{mid,name}/file.media_mid/file.size_*`；`/getMusicPlay` 必须传 `mediaId=file.media_mid`（否则文件名不匹配 `result=104003`），免费歌 128k/m4a 成功、付费歌与 320/无损返回 104003（账号非 VIP）；把 `http://` 升 `https://` 后 `aqqmusic.tc.qq.com` 可 206 播放，`y.qq.com`/`y.gtimg.cn` 均可达。
+- 酷狗结论：`/search` 免登录可用（`FileHash/HQFileHash/SQFileHash/ResFileHash`、`SingerId`、`AlbumID`、`Image` http 模板）；`/register/dev` 免登录返回 24 位 `dfid`；`/song/url` 不带 dfid 返回 `errcode=20028 / fail_process=["pkg"]`，带 `cookie=dfid=...` 后免费歌 128k 返回 `status=1` + `url/backupUrl`（升 https 可播），付费歌/320/无损返回 `status=2 / fail_process=["pkg","buy"]` 且无试听直链；详情接口参数为 `id` 而非 `albumid/authorid`；`cookie_kg` 为 Keystore 加密，登录态 `/song/url` 待 4.4.1 注入后在 4.4.3 复核。
+
+### 34.2 顺手修复两项体验问题
+- **导入歌单链接页键盘遮挡**（`ImportScreen.kt`）：输入阶段与结果阶段 `LazyColumn` 重复套了 `.imePadding()`；应用壳层已通过 `expressiveSafeDrawingPadding()` 统一消费 `systemBars | displayCutout | ime`，双倍 IME 边衬把内容区压缩到极小、聚焦输入框时整页被顶出可视区。移除两处 `.imePadding()` 后，真机键盘弹出时文本框与「解析并匹配」按钮完整可见且可滚动。
+- **最近搜索标签恢复标准圆角矩形**（`SearchScreen.kt`）：按知识库 `chips` 规范把 MaterialShapes 异形 `ShapedPanel` 替换为标准 `InputChip`（`MaterialTheme` 的 8dp 圆角 `CornerSmall`、32dp 高、18dp 尾部图标、`labelLarge` 单行省略、`min width 88dp`、`InputChipDefaults.inputChipBorder` 用 `colorScheme.outline` 保证 3:1 对比度）；尾部删除按钮包在 32dp 可点区域并自动获得 48dp 触控目标。新增 Robolectric 用例 `recentSearchChipsUseRemovableStandardChips` 验证移除记录、点击标签搜索与 48dp 触控目标；真机确认标签外观为普通圆角矩形且点击标签可发起搜索。
+
+### 34.3 验证与状态
+- 自动化：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（24 套件 / **159 项**，0 失败）、`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest`（57 套件 / **318 项**，0 失败）全通过；修复提交 `fix(expressive): 修复导入页键盘双倍边衬并恢复最近搜索标准标签`。
+- 真机：debug 包（同 versionCode 88 / pre.7 版本名）`adb install -r` 保留数据；截图与 UI dump 确认两项修复；探测期间临时文件与 `adb forward` 已清理，未改业务代码。
+- 下一批：**4.4.1 登录态修复**（酷狗 `cookie_kg` 透传到搜索/取流/详情、`/register/dev` 获取并持久化 `dfid`、登录态恢复测试；QQ restore 已验证可用，补 search comm 登录字段），随后进入 4.4.2 搜索/详情与 4.4.3 取流/音质。

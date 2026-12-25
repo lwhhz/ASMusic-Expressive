@@ -187,3 +187,7 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 33. 心动模式页面关闭缩回动画（未升版）
 
 - 2026-12-25：心动页关闭不再瞬间移除，改为页面从静止向上加速缩回顶部（180–340ms，`fraction²`），阴影随可见高度渐隐，完成后才卸载；关闭按钮、返回键、Tab/路由切换统一走 `requestCloseHeartPage` → 动画 → `finishCloseHeartPage`，中途关闭可从当前偏移接管。`:expressive-ui:ktlintCheck`、相关回归单测与 `:androidApp:assembleDebug` 通过，直接覆盖安装到 PLK110 自验，未升版。详见 Redesign 文档第 53 节。
+
+## 34. 封面内存缓存淘汰 CME 修复（未升版）
+
+- 2026-12-25：定位封面不显示根因是 `MusicCache.memoryPut` 在 access-order `LinkedHashMap` 迭代中调用 `get()` 触发 `ConcurrentModificationException`，缓存满后每次新封面解码都会失败回退占位图。抽取 `ImageMemoryLru` 使用 `entry.value` + `Iterator.remove()` 安全淘汰并加锁；新增 `ImageMemoryLruTest` 回归。`:androidApp:ktlintCheck`、相关单测与 `:androidApp:assembleDebug` 通过，已直接覆盖安装到 PLK110，未升版。详见 Redesign 文档第 54 节。

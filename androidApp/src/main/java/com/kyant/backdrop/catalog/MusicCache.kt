@@ -13,7 +13,6 @@ import com.kyant.backdrop.catalog.appstore.music.CacheInfo
 import com.kyant.backdrop.catalog.appstore.music.CommentItem
 import com.kyant.backdrop.catalog.appstore.music.LyricLine
 import com.kyant.backdrop.catalog.appstore.music.LyricWord
-import com.kyant.backdrop.catalog.appstore.music.MemoryImageCachePolicy
 import com.kyant.backdrop.catalog.appstore.music.MusicPlatform
 import com.kyant.backdrop.catalog.appstore.music.PlayStats
 import com.kyant.backdrop.catalog.appstore.music.Playlist
@@ -62,18 +61,10 @@ class MusicCache(
     private val ioLock = Mutex()
 
     // Cap by decoded bytes rather than entry count: one 512 px cover costs ~1 MB,
-    // so a fixed entry count could hold 60+ MB on a large screen.
-    //
-    // 这个 map 会被 4 个并发的解码线程同时读写（decodeGate 的许可数是 4），而
-    // accessOrder = true 的 LinkedHashMap 连 get() 都会改内部链表 —— 无锁访问会偶发
-    // ArrayIndexOutOfBounds / 死循环。所有访问都必须经过 imageLock。
-    private var imageCacheBytes = 0L
-    private val imageLock = Any()
-
-    // accessOrder=true makes get() move the key to the newest position. Eviction is done
-    // explicitly in memoryPut() below so bytes and entry count stay consistent; overriding
-    // removeEldestEntry here previously never fired (its condition required eldest == null).
-    private val memoryImages = LinkedHashMap<String, ImageBitmap>(32, .75f, true)
+    // so a fixed entry count could hold 60+ MB on a large screen. Access-order LRU
+    // and synchronized eviction live in ImageMemoryLru so iterating the map while
+    // touching entries can never mutate it mid-iteration.
+    private val memoryImages = ImageMemoryLru<ImageBitmap>(sizeOf = { bitmapBytes(it) })
 
     /** 真实占用字节数：RGB_565 是 2 B/px，按 4 算会让可用额度凭空少一半。 */
     private fun bitmapBytes(bitmap: ImageBitmap): Long =
@@ -81,29 +72,12 @@ class MusicCache(
             bitmap.asAndroidBitmap().byteCount.toLong()
         }.getOrDefault(bitmap.width.toLong() * bitmap.height * 2)
 
-    private fun memoryGet(key: String): ImageBitmap? =
-        synchronized(imageLock) {
-            memoryImages[key]
-        }
+    private fun memoryGet(key: String): ImageBitmap? = memoryImages.get(key)
 
     private fun memoryPut(
         key: String,
         bitmap: ImageBitmap,
-    ) = synchronized(imageLock) {
-        memoryImages.put(key, bitmap)?.let { imageCacheBytes -= bitmapBytes(it) }
-        imageCacheBytes += bitmapBytes(bitmap)
-        val iterator = memoryImages.keys.iterator()
-        while (MemoryImageCachePolicy.shouldEvict(memoryImages.size, imageCacheBytes) && iterator.hasNext()) {
-            val eldestKey = iterator.next()
-            memoryImages[eldestKey]?.let { imageCacheBytes -= bitmapBytes(it) }
-            iterator.remove()
-        }
-    }
-
-    private fun clearMemoryImagesLocked() {
-        memoryImages.clear()
-        imageCacheBytes = 0L
-    }
+    ) = memoryImages.put(key, bitmap)
 
     // ------------------------------------------------------------------
     // JSON payload cache
@@ -366,7 +340,7 @@ class MusicCache(
     suspend fun clearImages() =
         withContext(Dispatchers.IO) {
             ioLock.withLock {
-                synchronized(imageLock) { clearMemoryImagesLocked() }
+                memoryImages.clear()
                 imageDir.listFiles()?.forEach { it.delete() }
             }
             Unit
@@ -375,7 +349,7 @@ class MusicCache(
     suspend fun clearAll() =
         withContext(Dispatchers.IO) {
             ioLock.withLock {
-                synchronized(imageLock) { clearMemoryImagesLocked() }
+                memoryImages.clear()
                 dataDir.listFiles()?.forEach { it.delete() }
                 imageDir.listFiles()?.forEach { it.delete() }
             }

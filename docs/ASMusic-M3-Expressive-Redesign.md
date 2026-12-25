@@ -1214,3 +1214,10 @@ classic 已废弃，不再作为性能或体验对照基线。
 - `HeartModePage.kt`：`HeartModePageOverlay` 新增 `closing: Boolean` 与 `onCloseFinished` 参数；关闭时在 `LaunchedEffect(closing)` 中用 `dropOffset.animateTo(-pageHeightPx)` 把页面向上移出顶部，缓动为 `fraction²`（从静止开始逐渐加速缩回），时长按当前可见比例在 180–340ms 之间；`graphicsLayer` 的阴影随可见高度同步渐隐；动画完成后才调用 `onCloseFinished` 卸载页面；减少动效模式直接归位后卸载；若在掉落过程中关闭，则从当前偏移量接管并取消未完成的掉落/回弹动画。
 - `ExpressiveApp.kt`：新增 `heartPageClosing` 状态，把原来直接移除页面的 `closeHeartPage()` 拆成 `requestCloseHeartPage()`（关闭按钮、返回键、切 Tab/路由变化统一触发）和 `finishCloseHeartPage()`（动画结束后清理 `heartPageVisible` 与启动参数）；两处 `HeartModePageOverlay` 传入 `closing` / `onClose` / `onCloseFinished`。关闭动画期间返回键仍优先消费，不会穿透到底层页面。
 - 验证：`:expressive-ui:ktlintCheck`、挂件开初心动页并关闭的回归单测（`pendantPullOpensHeartModePageAndCloseDismissesIt`）、`:androidApp:assembleDebug` 通过；按用户习惯直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。
+
+## 54. 修复封面内存缓存淘汰触发 ConcurrentModificationException 导致封面不显示（未升版，2026-12-25）
+
+- 根因：`MusicCache.memoryImages` 是 `accessOrder = true` 的 `LinkedHashMap`，原 `memoryPut()` 在淘汰时用 `memoryImages.keys.iterator()` 迭代，同时用 `memoryImages[eldestKey]` 取值扣减字节数。访问顺序模式下 `get()` 会修改链表并递增 modCount，导致迭代器抛 `ConcurrentModificationException`；此异常发生在 `MusicCache.image()` 成功解码后的写内存缓存入阶段，直接穿透 `ImageRepository.loadImage()` 与 `AuthoredArtwork`，被 `CoverArt` 的 `runCatching` 吞掉后回退成占位音符图。缓存达到 128 条或 36MB 后每次新封面（切歌、底部播放器、列表/专辑/歌单）都会触发，且异常前已执行 `put` 使 map 继续膨胀、无法完成淘汰，表现为“明明缓存过还是空白、播放页切歌最严重”。
+- 修复：新增 `ImageMemoryLru<T>`（`androidApp`），用独立锁保护 access-order LRU；淘汰时通过 `entries.entries.iterator()` 的 `entry.value` 读取占用字节并用 `Iterator.remove()` 移除最旧项，不再在迭代中 `get()`；`MusicCache` 改用该封装，清理缓存/内存时同样走其线程安全 `clear()`。保留原有 128 条 / 36MB 上限与 LRU 语义。
+- 新增回归测试 `ImageMemoryLruTest`：覆盖超过条目上限淘汰不抛异常且保留最新项、按字节上限连续淘汰与超大单图不入缓存、同 key 替换不泄漏字节计数。
+- 验证：`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest --tests ImageMemoryLruTest --tests CacheEvictionPolicyTest`、`:androidApp:assembleDebug` 通过；直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。

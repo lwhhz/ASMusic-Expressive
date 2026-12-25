@@ -1173,3 +1173,10 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 短触不滑出页面：`HeartPendant` 新增 220ms 按住解锁阈值（`PENDANT_PREVIEW_HOLD_MS`）与 `previewUnlocked` 状态；拖动时间不足 220ms 就松手时 `pullProgress` 直接清零，不渲染预览页；按住或持续拖动满 220ms 后才按当前拉距显示心动页预览。若短促快甩直接越过 50% 触发线，仍可按速度打开页面，但 `startPreviewProgress` 传 0，页面从顶部隐藏位置开始掉落，不会突然从预览位置出现。
 - 绳子上端跟随页面底边：提取共享 `heartModePageHeight` 与 `heartModePeekDp`，`HeartPendantOverlay` 接收 `previewBottomInset` 并计算与预览页一致的底部露出高度；Canvas 绘制绳子时锚点 y 使用页面底边位置（未显示预览时为 0），徽章摆动参考系同步使用页面底边，绳子随页面滑出自然接在页面底边。手机端由 `ExpressiveApp` 传入 `previewBottomInset = bottomOverlayInset`，与预览页高度保持一致；宽屏默认 0。
 - 验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:compileDebugKotlin`、`:expressive-ui:compileDebugUnitTestKotlin`、`:androidApp:assembleDebug` 通过；按用户要求未做真机自测，直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。
+
+## 48. 心动页/预览页影子随下移逐渐显现（未升版，2026-12-25）
+
+- 问题：心动预览页与掉落页的 `Surface` 直接设置了固定 `shadowElevation`（预览 10dp / 掉落 12dp），页面刚露出顶部一丝时阴影就以全强度出现，观感生硬。
+- 调整（`HeartModePage.kt`）：新增共享 `HeartPageShadowElevation = 12.dp` 与 `heartPageShadowReveal(pageHeight, visibleHeight)`，把阴影强度按“当前可见页面高度 / 页面总高度”从 0 线性渐变到 12dp；移除两个 `Surface` 上的固定 `shadowElevation`，改在各自 `graphicsLayer` 中设置 `shape = HeartPageShape` 与动态 `shadowElevation`。
+- 预览页（`HeartModePreviewOverlay`）：可见高度为 `heartModePeekDp(...)`，影子随页面从顶部滑出按比例增强；掉落页（`HeartModePageOverlay`）：在 `graphicsLayer` 内直接读取 `dropOffset.value` 计算 `pageHeight + offset`，自由落体过程中随页面下移逐步显现影子，落地回弹阶段保持满强度，且与预览页交接时阴影强度连续。
+- 验证：`:expressive-ui:ktlintCheck`、`:androidApp:assembleDebug` 通过；按用户要求未真机自测，直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。

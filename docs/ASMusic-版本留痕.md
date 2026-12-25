@@ -163,3 +163,7 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 27. 挂件短触不触发预览、绳子上端接页面底边（未升版）
 
 - 2026-12-25：挂件拖动增加 220ms 按住解锁预览阈值，短时间随手拉一下松手不再滑出心动预览页；按住/持续拖动才显示预览。预览出现时绳子顶部锚点改为跟随心动页底边（共享 `heartModePageHeight`/`heartModePeekDp` 计算），不再固定在界面顶部。`:expressive-ui:ktlintCheck` 与 `:androidApp:assembleDebug` 通过，按用户要求未真机自测，直接覆盖安装到 PLK110 由用户验收。详见 Redesign 文档第 47 节。
+
+## 28. 心动页影子随下移渐变（未升版）
+
+- 2026-12-25：预览页/掉落页固定阴影改为随页面可见高度（`visibleHeight / pageHeight`）从 0 渐变至 12dp，在 `graphicsLayer` 中动态设置 `shadowElevation`，与预览交接连续、自由落体过程中阴影逐渐显现。`:expressive-ui:ktlintCheck` 与 `:androidApp:assembleDebug` 通过，按用户要求未真机自测，直接覆盖安装到 PLK110 由用户查看效果。详见 Redesign 文档第 48 节。

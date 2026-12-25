@@ -80,6 +80,7 @@ private val HeartPageShape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd =
 private val HeartHeroShape = RoundedCornerShape(30.dp)
 private val HeartCoverShape = RoundedCornerShape(24.dp)
 private val HeartPagePeekCap = 132.dp
+private val HeartPageShadowElevation = 12.dp
 private const val HEART_PAGE_PEEK_FRACTION = 0.22f
 private const val HEART_PAGE_FALL_GRAVITY_DP = 4800f
 private const val HEART_PAGE_MAX_LAUNCH_VELOCITY_DP = 2400f
@@ -96,6 +97,14 @@ internal fun heartModePeekDp(
     val clamped = progress.coerceIn(0f, 1f)
     val smoothed = clamped * clamped * (3f - 2f * clamped)
     return (pageHeight * HEART_PAGE_PEEK_FRACTION).coerceAtMost(HeartPagePeekCap) * smoothed
+}
+
+private fun heartPageShadowReveal(
+    pageHeight: Dp,
+    visibleHeight: Dp,
+): Float {
+    if (pageHeight.value <= 0.01f) return 0f
+    return (visibleHeight.value / pageHeight.value).coerceIn(0f, 1f)
 }
 
 /**
@@ -121,6 +130,8 @@ internal fun HeartModePageOverlay(
         val pageHeight = heartModePageHeight(maxHeight, bottomInset)
         val startPeek = heartModePeekDp(pageHeight, startPreviewProgress)
         val startOffsetPx = with(density) { (-pageHeight + startPeek).toPx() }
+        val maxShadowPx = with(density) { HeartPageShadowElevation.toPx() }
+        val densityScale = density.density
         val dropOffset = remember { Animatable(startOffsetPx) }
         LaunchedEffect(Unit) {
             if (reduceMotion) {
@@ -173,12 +184,20 @@ internal fun HeartModePageOverlay(
                 Modifier
                     .fillMaxWidth()
                     .height(pageHeight)
-                    .graphicsLayer { translationY = dropOffset.value },
+                    .graphicsLayer {
+                        val offset = dropOffset.value
+                        translationY = offset
+                        shape = HeartPageShape
+                        // Grow the shadow with the exposed page height so it fades in while the
+                        // page falls down, instead of snapping to full strength at the top edge.
+                        val visibleHeightDp = pageHeight.value + offset / densityScale
+                        val reveal = (visibleHeightDp / pageHeight.value).coerceIn(0f, 1f)
+                        shadowElevation = maxShadowPx * reveal
+                    },
             shape = HeartPageShape,
             color = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 2.dp,
-            shadowElevation = 12.dp,
         ) {
             HeartModePageContent(controller = controller, state = state, onClose = onClose)
         }
@@ -201,17 +220,22 @@ internal fun HeartModePreviewOverlay(
         val pageHeight = heartModePageHeight(maxHeight, bottomInset)
         val peek = heartModePeekDp(pageHeight, previewProgress)
         val offsetPx = with(density) { (-pageHeight + peek).toPx() }
+        val shadowReveal = heartPageShadowReveal(pageHeight, peek)
+        val shadowElevationPx = with(density) { HeartPageShadowElevation.toPx() } * shadowReveal
         Surface(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .height(pageHeight)
-                    .graphicsLayer { translationY = offsetPx },
+                    .graphicsLayer {
+                        translationY = offsetPx
+                        shape = HeartPageShape
+                        shadowElevation = shadowElevationPx
+                    },
             shape = HeartPageShape,
             color = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 2.dp,
-            shadowElevation = 10.dp,
         ) {
             Box(
                 modifier =

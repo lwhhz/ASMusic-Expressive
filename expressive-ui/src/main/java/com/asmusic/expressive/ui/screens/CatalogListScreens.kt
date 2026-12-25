@@ -46,14 +46,72 @@ import com.asmusic.expressive.ui.port.PlaylistUi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private const val NEW_ALBUMS_PAGE_SIZE = 24
+private const val CATALOG_PAGE_SIZE = 24
 
 @Composable
 fun NewAlbumsScreen(
     controller: AppController,
     state: AppUiState,
 ) {
-    var albums by remember { mutableStateOf<List<PlaylistUi>>(emptyList()) }
+    PagedCatalogScreen(
+        controller = controller,
+        state = state,
+        title = "新碟上架",
+        subtitle = "最新上架专辑 · 滑动查看全部",
+        loadingLabel = "正在加载新碟",
+        loadingMoreLabel = "正在加载更多新碟",
+        failureMessage = "新碟加载失败，请稍后重试",
+        loadMoreFailureMessage = "加载更多新碟失败",
+        emptyTitle = "暂时没有新碟",
+        doneLabel = "已展示全部新碟",
+        keyPrefix = "new-album",
+        subtitleFor = { album -> album.subtitle.ifBlank { "专辑" } },
+        loadPage = { offset, limit -> controller.ports.catalog.newAlbums(offset = offset, limit = limit) },
+        onClick = { controller.push(AppRoute.AlbumDetail(it)) },
+    )
+}
+
+@Composable
+fun HotPlaylistsScreen(
+    controller: AppController,
+    state: AppUiState,
+) {
+    PagedCatalogScreen(
+        controller = controller,
+        state = state,
+        title = "热门推荐",
+        subtitle = "热门歌单 · 滑动查看全部",
+        loadingLabel = "正在加载热门推荐",
+        loadingMoreLabel = "正在加载更多推荐",
+        failureMessage = "热门推荐加载失败，请稍后重试",
+        loadMoreFailureMessage = "加载更多推荐失败",
+        emptyTitle = "暂时没有热门推荐",
+        doneLabel = "已展示全部推荐",
+        keyPrefix = "hot-page",
+        subtitleFor = { playlist -> playlist.subtitle.ifBlank { "热门歌单" } },
+        loadPage = { offset, limit -> controller.ports.catalog.hotPlaylists(offset = offset, limit = limit) },
+        onClick = { controller.push(AppRoute.PlaylistDetail(it)) },
+    )
+}
+
+@Composable
+private fun PagedCatalogScreen(
+    controller: AppController,
+    state: AppUiState,
+    title: String,
+    subtitle: String,
+    loadingLabel: String,
+    loadingMoreLabel: String,
+    failureMessage: String,
+    loadMoreFailureMessage: String,
+    emptyTitle: String,
+    doneLabel: String,
+    keyPrefix: String,
+    subtitleFor: (PlaylistUi) -> String,
+    loadPage: suspend (offset: Int, limit: Int) -> List<PlaylistUi>,
+    onClick: (PlaylistUi) -> Unit,
+) {
+    var items by remember { mutableStateOf<List<PlaylistUi>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var loadingMore by remember { mutableStateOf(false) }
     var hasMore by remember { mutableStateOf(false) }
@@ -66,19 +124,19 @@ fun NewAlbumsScreen(
         loading = true
         error = null
         loadMoreError = null
-        albums = emptyList()
+        items = emptyList()
         hasMore = false
         val result =
             try {
-                controller.ports.catalog.newAlbums(offset = 0, limit = NEW_ALBUMS_PAGE_SIZE)
+                loadPage(0, CATALOG_PAGE_SIZE)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (failure: Throwable) {
-                error = failure.message ?: "新碟加载失败，请稍后重试"
+                error = failure.message ?: failureMessage
                 emptyList()
             }
-        albums = result.distinctBy { it.stableKey }
-        hasMore = result.size >= NEW_ALBUMS_PAGE_SIZE
+        items = result.distinctBy { it.stableKey }
+        hasMore = result.size >= CATALOG_PAGE_SIZE
         loading = false
     }
 
@@ -88,19 +146,15 @@ fun NewAlbumsScreen(
         loadMoreError = null
         scope.launch {
             try {
-                val result =
-                    controller.ports.catalog.newAlbums(
-                        offset = albums.size,
-                        limit = NEW_ALBUMS_PAGE_SIZE,
-                    )
-                val existing = albums.mapTo(HashSet()) { it.stableKey }
+                val result = loadPage(items.size, CATALOG_PAGE_SIZE)
+                val existing = items.mapTo(HashSet()) { it.stableKey }
                 val fresh = result.filterNot { it.stableKey in existing }
-                albums = albums + fresh
-                hasMore = result.size >= NEW_ALBUMS_PAGE_SIZE && fresh.isNotEmpty()
+                items = items + fresh
+                hasMore = result.size >= CATALOG_PAGE_SIZE && fresh.isNotEmpty()
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (failure: Throwable) {
-                loadMoreError = failure.message ?: "加载更多新碟失败"
+                loadMoreError = failure.message ?: loadMoreFailureMessage
             } finally {
                 loadingMore = false
             }
@@ -108,13 +162,13 @@ fun NewAlbumsScreen(
     }
 
     CatalogListScaffold(
-        title = "新碟上架",
-        subtitle = "最新上架专辑 · 滑动查看全部",
+        title = title,
+        subtitle = subtitle,
         onBack = controller::back,
     ) { columns ->
         when {
             loading -> {
-                item(key = "loading") { LoadingBlock("正在加载新碟") }
+                item(key = "loading") { LoadingBlock(loadingLabel) }
             }
 
             error != null -> {
@@ -123,10 +177,10 @@ fun NewAlbumsScreen(
                 }
             }
 
-            albums.isEmpty() -> {
+            items.isEmpty() -> {
                 item(key = "empty") {
                     EmptyBlock(
-                        title = "暂时没有新碟",
+                        title = emptyTitle,
                         body = "稍后再来看看，或刷新重新加载。",
                         actionLabel = "刷新",
                         onAction = { reloadKey++ },
@@ -136,17 +190,17 @@ fun NewAlbumsScreen(
 
             else -> {
                 playlistGridRows(
-                    keyPrefix = "new-album",
-                    playlists = albums,
+                    keyPrefix = keyPrefix,
+                    playlists = items,
                     columns = columns,
-                    subtitleFor = { album -> album.subtitle.ifBlank { "专辑" } },
-                    onClick = { controller.push(AppRoute.AlbumDetail(it)) },
+                    subtitleFor = subtitleFor,
+                    onClick = onClick,
                 )
                 item(key = "footer") {
                     Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
                         when {
                             loadingMore -> {
-                                LoadMoreRow("正在加载更多新碟")
+                                LoadMoreRow(loadingMoreLabel)
                             }
 
                             loadMoreError != null -> {
@@ -161,13 +215,13 @@ fun NewAlbumsScreen(
                             }
 
                             hasMore -> {
-                                LaunchedEffect(albums.size) { loadMore() }
-                                LoadMoreRow("正在加载更多新碟")
+                                LaunchedEffect(items.size) { loadMore() }
+                                LoadMoreRow(loadingMoreLabel)
                             }
 
                             else -> {
                                 Text(
-                                    text = "已展示全部新碟",
+                                    text = doneLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

@@ -310,6 +310,11 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
                 limit: Int,
             ) = seed.playlists.drop(offset).take(limit)
 
+            override suspend fun hotPlaylists(
+                offset: Int,
+                limit: Int,
+            ) = seed.playlists.drop(offset).take(limit)
+
             override suspend fun charts() = seed.playlists.reversed()
 
             override suspend fun playlistSquare(

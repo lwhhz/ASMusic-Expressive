@@ -35,6 +35,7 @@ import com.asmusic.expressive.ui.screens.AccountsScreen
 import com.asmusic.expressive.ui.screens.AlbumDetailScreen
 import com.asmusic.expressive.ui.screens.ArtistDetailScreen
 import com.asmusic.expressive.ui.screens.ChartsScreen
+import com.asmusic.expressive.ui.screens.HotPlaylistsScreen
 import com.asmusic.expressive.ui.screens.ImportScreen
 import com.asmusic.expressive.ui.screens.LikedDetailScreen
 import com.asmusic.expressive.ui.screens.LocalPlaylistDetailScreen
@@ -82,6 +83,7 @@ private fun ExpressiveRegistries.registerDefaultDestinations() {
         LocalPlaylistDetailScreen(route, controller, state)
     }
     destinations.register<AppRoute.LikedDetail> { _, controller, state -> LikedDetailScreen(controller, state) }
+    destinations.register<AppRoute.HotPlaylists> { _, controller, state -> HotPlaylistsScreen(controller, state) }
     destinations.register<AppRoute.NewAlbums> { _, controller, state -> NewAlbumsScreen(controller, state) }
     destinations.register<AppRoute.Charts> { _, controller, state -> ChartsScreen(controller, state) }
     destinations.register<AppRoute.Settings> { _, controller, state -> SettingsScreen(controller, state) }

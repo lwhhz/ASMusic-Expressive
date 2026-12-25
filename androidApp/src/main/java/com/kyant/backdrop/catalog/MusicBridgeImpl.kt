@@ -656,7 +656,13 @@ class MusicBridgeImpl(
         return cacheFirst.cachedPlaylists(cacheKey, emptyList()) { api.newAlbums(offset = offset, limit = limit) }
     }
 
-    override suspend fun hotPlaylists(): List<Playlist> = cacheFirst.cachedPlaylists("hotplaylists", emptyList()) { api.hotPlaylists(12) }
+    override suspend fun hotPlaylists(
+        offset: Int,
+        limit: Int,
+    ): List<Playlist> {
+        val cacheKey = if (offset == 0 && limit == 12) "hotplaylists" else "hotplaylists:$offset:$limit"
+        return cacheFirst.cachedPlaylists(cacheKey, emptyList()) { api.hotPlaylists(offset = offset, limit = limit) }
+    }
 
     override suspend fun dailySongs(): List<Song> = cacheFirst.cachedSongs("daily", ttlMs = TTL_DAY) { api.dailySongs() }.orEmpty()
 

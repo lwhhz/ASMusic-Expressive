@@ -508,6 +508,11 @@ interface CatalogPort {
         limit: Int = 12,
     ): List<PlaylistUi>
 
+    suspend fun hotPlaylists(
+        offset: Int = 0,
+        limit: Int = 12,
+    ): List<PlaylistUi> = emptyList()
+
     suspend fun charts(): List<PlaylistUi>
 
     /** 分类歌单广场（发现页）：按分类与偏移分页。 */

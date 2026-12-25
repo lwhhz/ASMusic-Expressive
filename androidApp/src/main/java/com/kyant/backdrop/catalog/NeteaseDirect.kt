@@ -360,10 +360,15 @@ class NeteaseDirect(
         return out.ifEmpty { null }
     }
 
-    /** 首页热门歌单：网页公开接口，未登录也能拿到编辑/算法推荐。 */
-    override suspend fun hotPlaylists(limit: Int): List<Playlist>? {
+    /** 首页热门歌单：网页公开接口，未登录也能拿到编辑/算法推荐，支持 offset / limit 分页。 */
+    override suspend fun hotPlaylists(
+        offset: Int,
+        limit: Int,
+    ): List<Playlist>? {
+        val safeLimit = limit.coerceIn(1, 100)
+        val safeOffset = offset.coerceAtLeast(0)
         val text =
-            getText("https://music.163.com/api/personalized/playlist?limit=$limit")
+            getText("https://music.163.com/api/personalized/playlist?limit=$safeLimit&offset=$safeOffset")
                 ?: return null
         val body = runCatching { JSONObject(text) }.getOrNull() ?: return null
         val arr = body.optJSONArray("result") ?: return null

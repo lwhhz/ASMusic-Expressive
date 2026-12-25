@@ -186,7 +186,7 @@ fun HomeScreen(
                 is LoadState.Success -> {
                     val today = load.value
                     val dailyPlaylist = today.dailyPlaylist ?: today.daily.toCollectionForTracks()
-                    val hotPlaylists = today.hotPlaylists.distinctBy { it.stableKey }.take(10)
+                    val hotPlaylists = today.homeHotPreview()
                     val albums = today.homeAlbumPreview()
                     val charts = today.homeChartPreview()
                     val playlists = today.playlists.distinctBy { it.stableKey }.take(10)
@@ -221,7 +221,13 @@ fun HomeScreen(
                         )
                     }
                     if (hotPlaylists.isNotEmpty()) {
-                        item(key = "hot-header") { SectionHeader(title = "热门推荐") }
+                        item(key = "hot-header") {
+                            SectionHeader(
+                                title = "热门推荐",
+                                actionLabel = "查看全部",
+                                onAction = { controller.push(AppRoute.HotPlaylists) },
+                            )
+                        }
                         playlistGridRows(
                             keyPrefix = "hot",
                             playlists = hotPlaylists,
@@ -307,6 +313,8 @@ fun HomeScreen(
 }
 
 internal const val HOME_SECTION_PREVIEW_LIMIT = 4
+
+internal fun TodayUi.homeHotPreview(): List<PlaylistUi> = hotPlaylists.distinctBy { it.stableKey }.take(HOME_SECTION_PREVIEW_LIMIT)
 
 internal fun TodayUi.homeAlbumPreview(): List<PlaylistUi> =
     newAlbums.ifEmpty { newReleases }.distinctBy { it.stableKey }.take(HOME_SECTION_PREVIEW_LIMIT)

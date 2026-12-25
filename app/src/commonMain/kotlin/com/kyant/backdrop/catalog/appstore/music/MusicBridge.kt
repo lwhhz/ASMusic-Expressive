@@ -400,8 +400,11 @@ interface MusicBridge {
         limit: Int = 12,
     ): List<Playlist> = emptyList()
 
-    /** 首页热门推荐歌单（公开推荐，不要求登录）。 */
-    suspend fun hotPlaylists(): List<Playlist> = emptyList()
+    /** 首页热门推荐歌单（公开推荐，不要求登录）；支持偏移分页。 */
+    suspend fun hotPlaylists(
+        offset: Int = 0,
+        limit: Int = 12,
+    ): List<Playlist> = emptyList()
 
     /** 发现页分类歌单广场，按分类与偏移分页。 */
     suspend fun playlistSquare(

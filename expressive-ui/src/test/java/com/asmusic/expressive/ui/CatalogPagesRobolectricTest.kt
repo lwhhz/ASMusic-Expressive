@@ -20,6 +20,7 @@ import com.asmusic.expressive.ui.port.TodayUi
 import com.asmusic.expressive.ui.port.fakePorts
 import com.asmusic.expressive.ui.screens.homeAlbumPreview
 import com.asmusic.expressive.ui.screens.homeChartPreview
+import com.asmusic.expressive.ui.screens.homeHotPreview
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -37,11 +38,14 @@ class CatalogPagesRobolectricTest {
     val rule = createComposeRule()
 
     @Test
-    fun homePreviewHelpersCapAlbumsAndChartsAtFour() {
+    fun homePreviewHelpersCapHotAlbumsAndChartsAtFour() {
+        val hot = (1..6).map { hotPlaylist(it) }
         val albums = (1..6).map { album(it) }
         val charts = (1..6).map { chart(it) }
-        val today = TodayUi(newAlbums = albums, charts = charts)
+        val today = TodayUi(hotPlaylists = hot, newAlbums = albums, charts = charts)
 
+        assertEquals(4, today.homeHotPreview().size)
+        assertEquals(listOf("hot:1", "hot:2", "hot:3", "hot:4"), today.homeHotPreview().map { it.stableKey })
         assertEquals(4, today.homeAlbumPreview().size)
         assertEquals(listOf("album:1", "album:2", "album:3", "album:4"), today.homeAlbumPreview().map { it.stableKey })
         assertEquals(4, today.homeChartPreview().size)
@@ -49,11 +53,38 @@ class CatalogPagesRobolectricTest {
     }
 
     @Test
+    fun hotRecommendationsViewAllLoadsMorePagesAndOpensPlaylistDetail() {
+        val hot = (1..30).map { hotPlaylist(it) }
+        val requests = mutableListOf<Pair<Int, Int>>()
+        mount(catalogPorts(albums = emptyList(), charts = emptyList(), hotPlaylists = hot, hotRequests = requests))
+        waitForText("每日精选")
+        scrollToText("热门推荐")
+
+        rule.onAllNodesWithText("查看全部").onFirst().performClick()
+        waitForText("热门歌单 · 滑动查看全部")
+        waitForText("推荐 1")
+        assertTrue(requests.contains(0 to 24))
+
+        scrollToText("推荐 24")
+        rule.mainClock.autoAdvance = true
+        rule.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp() }
+        rule.mainClock.autoAdvance = false
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            requests.any { it == (24 to 24) }
+        }
+        rule.mainClock.advanceTimeBy(128)
+        scrollToText("推荐 30")
+        rule.onNodeWithText("推荐 30").performClick()
+        waitForText("播放全部")
+    }
+
+    @Test
     fun newAlbumsViewAllLoadsMorePagesAndOpensAlbumDetail() {
         val albums = (1..30).map { album(it) }
         val charts = (1..4).map { chart(it) }
         val requests = mutableListOf<Pair<Int, Int>>()
-        mount(catalogPorts(albums, charts, requests))
+        mount(catalogPorts(albums = albums, charts = charts, albumRequests = requests))
         waitForText("每日精选")
         scrollToText("新碟上架")
 
@@ -81,7 +112,7 @@ class CatalogPagesRobolectricTest {
     fun chartsViewAllShowsEveryChartAndOpensPlaylistDetail() {
         val albums = (1..4).map { album(it) }
         val charts = (1..8).map { chart(it) }
-        mount(catalogPorts(albums, charts, mutableListOf()))
+        mount(catalogPorts(albums = albums, charts = charts))
         waitForText("每日精选")
         scrollToText("排行榜")
 
@@ -96,12 +127,19 @@ class CatalogPagesRobolectricTest {
     private fun catalogPorts(
         albums: List<PlaylistUi>,
         charts: List<PlaylistUi>,
-        albumRequests: MutableList<Pair<Int, Int>>,
+        hotPlaylists: List<PlaylistUi> = emptyList(),
+        albumRequests: MutableList<Pair<Int, Int>> = mutableListOf(),
+        hotRequests: MutableList<Pair<Int, Int>> = mutableListOf(),
     ): MusicPorts {
         val base = fakePorts(FakeMusicState())
         val catalog =
             object : CatalogPort by base.catalog {
-                override suspend fun today(): TodayUi = base.catalog.today().copy(newAlbums = albums, charts = charts)
+                override suspend fun today(): TodayUi =
+                    base.catalog.today().copy(
+                        hotPlaylists = hotPlaylists,
+                        newAlbums = albums,
+                        charts = charts,
+                    )
 
                 override suspend fun newAlbums(
                     offset: Int,
@@ -111,10 +149,28 @@ class CatalogPagesRobolectricTest {
                     return albums.drop(offset).take(limit)
                 }
 
+                override suspend fun hotPlaylists(
+                    offset: Int,
+                    limit: Int,
+                ): List<PlaylistUi> {
+                    hotRequests += offset to limit
+                    return hotPlaylists.drop(offset).take(limit)
+                }
+
                 override suspend fun charts(): List<PlaylistUi> = charts
             }
         return base.copy(catalog = catalog)
     }
+
+    private fun hotPlaylist(index: Int): PlaylistUi =
+        PlaylistUi(
+            id = 2000L + index,
+            title = "推荐 $index",
+            subtitle = "热门歌单",
+            songCount = 50,
+            kind = PlaylistKindUi.Playlist,
+            stableKey = "hot:$index",
+        )
 
     private fun album(index: Int): PlaylistUi =
         PlaylistUi(

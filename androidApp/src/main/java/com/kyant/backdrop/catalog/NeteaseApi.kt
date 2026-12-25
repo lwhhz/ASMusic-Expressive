@@ -201,8 +201,13 @@ class NeteaseApi(
         limit: Int,
     ): List<Playlist>? = null
 
-    override suspend fun hotPlaylists(limit: Int): List<Playlist>? {
-        val j = get("/personalized/playlist?limit=$limit") ?: return null
+    override suspend fun hotPlaylists(
+        offset: Int,
+        limit: Int,
+    ): List<Playlist>? {
+        val safeLimit = limit.coerceIn(1, 100)
+        val safeOffset = offset.coerceAtLeast(0)
+        val j = get("/personalized/playlist?limit=$safeLimit&offset=$safeOffset") ?: return null
         val arr = j.optJSONArray("result") ?: return null
         return (0 until arr.length())
             .mapNotNull { i ->

@@ -199,6 +199,12 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 - 真机：`adb -s 3B15AV00WL600000 install -r` 覆盖安装到 PLK110 成功并保留数据，`dumpsys package` 确认 `versionCode=92` / `versionName=1.4.0-pre.11-expressive`；按用户要求未做功能自测，由用户自行验收。
 - 发布：推送 `origin main` 与 tag `v1.4.0-pre.11-expressive`，在 GitHub 创建 pre-release 并上传 APK、源码快照与 `SHA256SUMS.txt`，远端 digest 与本地一致。详见 Redesign 文档第 55 节。
 
-## 36. 首页新碟/排行榜调整与“查看全部”二级页（未发 release）
+## 36. 首页新碟/排行榜调整与“查看全部”二级页（随 pre.12 发布）
 
-- 2026-12-25：首页“新碟上架”缩到 4 张；“排行榜”由横向滑动改为同级网格并展示 4 个；两处“去发现”改为“查看全部”，分别进入新增的 `NewAlbumsScreen`（24 条一页、滑到底自动加载，点进专辑）与 `ChartsScreen`（全量榜单网格，点进歌单）。目录层 `newAlbums` 增加 offset/limit 分页，Netease 直接请求、缓存 key 按页区分，代理路径保持降级。测试见 Redesign 第 56 节；`ktlintCheck`、边界校验与 185 + 416 项单测全过，Debug 包已推 PLK110 由用户验收。
+- 2026-12-25：首页“新碟上架”缩到 4 张；“排行榜”由横向滑动改为同级网格并展示 4 个；两处“去发现”改为“查看全部”，分别进入新增的 `NewAlbumsScreen`（24 条一页、滑到底自动加载，点进专辑）与 `ChartsScreen`（全量榜单网格，点进歌单）。目录层 `newAlbums` 增加 offset/limit 分页，Netease 直接请求、缓存 key 按页区分，代理路径保持降级。测试见 Redesign 第 56 节；`ktlintCheck`、边界校验与 185 + 416 项单测全过。
+
+## 37. 热门推荐“查看全部”与 1.4.0-pre.12-expressive 发布
+
+- 2026-12-25：按用户要求“热门推荐也这样改”并升版发布。首页热门推荐去重后只展示前 4 个并增加“查看全部”，新增 `HotPlaylistsScreen`（与 `NewAlbumsScreen` 共用 `PagedCatalogScreen`，每页 24 条自动分页）；目录层 `hotPlaylists` 增加 offset/limit 参数并贯通 Netease 直连、代理与缓存 key（默认 12 条继续使用 `hotplaylists` key）。
+- 验证：`CatalogPagesRobolectricTest` 4 项通过；`:expressive-ui:testDebugUnitTest` 186 项、`:androidApp:testDebugUnitTest` 416 项、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:ktlintCheck`、`:androidApp:ktlintCheck`、`:androidApp:assembleRelease`（R8 + `lintVitalRelease` 0 errors / 0 warnings）全部通过。
+- 发布：版本升至 `1.4.0-pre.12-expressive`（`versionCode` 93，`README.md` 同步）；产物 `dist/ASMusic-1.4.0-pre.12-expressive-arm64.apk` 24,115,888 B、SHA-256 `2275370232cbd98a23e90ce403aa152a48128e9ab779d9b62453d7a6a64dfe10`，`apksigner verify` v2 / v3 通过；`adb -s 3B15AV00WL600000 install -r` 覆盖安装 PLK110 成功，`dumpsys package` 确认 `versionCode=93` / `versionName=1.4.0-pre.12-expressive`；推送 `origin main` 与 tag `v1.4.0-pre.12-expressive`，GitHub pre-release 上传 APK、源码快照与 `SHA256SUMS.txt`，远端 digest 与本地一致。详见 Redesign 第 57 节。

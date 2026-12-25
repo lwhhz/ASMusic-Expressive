@@ -42,7 +42,10 @@ interface MusicApi {
         limit: Int = 12,
     ): List<Playlist>?
 
-    suspend fun hotPlaylists(limit: Int = 12): List<Playlist>? = null
+    suspend fun hotPlaylists(
+        offset: Int = 0,
+        limit: Int = 12,
+    ): List<Playlist>? = null
 
     suspend fun playlistSquare(
         category: String,

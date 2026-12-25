@@ -726,6 +726,12 @@ class LegacyMusicAdapter(
             ): List<PlaylistUi> =
                 safe(emptyList()) { bridge.newAlbums(offset = offset, limit = limit) }.map { it.toUi(PlaylistKindUi.Album) }
 
+            override suspend fun hotPlaylists(
+                offset: Int,
+                limit: Int,
+            ): List<PlaylistUi> =
+                safe(emptyList()) { bridge.hotPlaylists(offset = offset, limit = limit) }.map { it.toUi(PlaylistKindUi.Playlist) }
+
             override suspend fun charts(): List<PlaylistUi> = safe(emptyList()) { bridge.toplists() }.map { it.toUi(PlaylistKindUi.Chart) }
 
             override suspend fun playlistSquare(

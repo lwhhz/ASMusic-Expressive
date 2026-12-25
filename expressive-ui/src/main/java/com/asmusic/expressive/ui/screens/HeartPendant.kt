@@ -60,9 +60,9 @@ private const val PENDANT_GRAVITY_DP = 1450f
 private const val PENDANT_STIFFNESS = 95f
 private const val PENDANT_DAMPING = 1.9f
 private const val PENDANT_MAX_LAUNCH_VELOCITY_DP = 2400f
-private const val PENDANT_BADGE_SIZE_DP = 34f
+private const val PENDANT_BADGE_SIZE_DP = 42f
 private const val PENDANT_BADGE_RADIUS_DP = PENDANT_BADGE_SIZE_DP / 2f
-private const val PENDANT_TOUCH_SIZE_DP = 48f
+private const val PENDANT_TOUCH_SIZE_DP = 56f
 private const val PENDANT_PREVIEW_HOLD_MS = 220L
 private const val PENDANT_RETRACT_BASE_MS = 120f
 private const val PENDANT_RETRACT_SCALE_MS = 240f
@@ -372,7 +372,7 @@ internal fun HeartPendantOverlay(
                     Icon(
                         imageVector = Icons.Rounded.Favorite,
                         contentDescription = null,
-                        modifier = Modifier.size(17.dp),
+                        modifier = Modifier.size(21.dp),
                     )
                 }
             }

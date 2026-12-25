@@ -2,7 +2,15 @@
 
 package com.asmusic.expressive.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,7 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,7 +36,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -40,19 +46,19 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +86,8 @@ import com.asmusic.expressive.ui.design.responsiveGridColumns
 import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.port.TrackUi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import java.util.Calendar
 
 @Composable
@@ -210,7 +218,6 @@ fun HomeScreen(
                         DailyFeatureCard(
                             playlist = dailyPlaylist,
                             tracks = today.daily,
-                            note = today.note,
                             compact = false,
                             onOpen = { dailyPlaylist?.let { controller.push(AppRoute.PlaylistDetail(it)) } },
                             onPlay = { controller.playAll(today.daily) },
@@ -358,47 +365,42 @@ private fun LazyListScope.playlistGridRows(
 }
 
 private val HeroCardShape = RoundedCornerShape(32.dp)
-private val HeroCoverShape = RoundedCornerShape(22.dp)
-private val HeroShadowOffset = 8.dp
+private val FanCardShape = RoundedCornerShape(14.dp)
+private val FanSlotAngles = listOf(-22f, -11f, 0f, 11f, 22f)
+private val FanSlotOffsetXDp = listOf(-82f, -41f, 0f, 41f, 82f)
+private val FanSlotOffsetYDp = listOf(18f, 9f, 5f, 9f, 18f)
+private const val FAN_BASE_WIDTH_DP = 290f
+private const val FAN_BASE_HEIGHT_DP = 150f
+private const val FAN_CARD_WIDTH_DP = 88f
+private const val FAN_CARD_HEIGHT_DP = 114f
+private const val DAILY_COVER_ROTATE_MS = 3200L
 
 @Composable
 private fun DailyFeatureCard(
     playlist: PlaylistUi?,
     tracks: List<TrackUi>,
-    note: String,
     compact: Boolean,
     onOpen: () -> Unit,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val artists =
-        remember(tracks) {
-            tracks
-                .map { it.artist }
-                .filter { it.isNotBlank() }
-                .distinct()
-                .take(2)
-                .joinToString(" / ")
-        }
-    val supporting =
-        remember(playlist, artists, tracks.size) {
-            if (playlist == null) {
-                note.ifBlank { "登录后每天更新 30 首为你挑选的歌曲" }
-            } else {
-                listOf(playlist.subtitle.ifBlank { "${tracks.size} 首歌曲" }, artists)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · ")
+    val covers: List<String?> =
+        remember(playlist, tracks) {
+            val urls = linkedSetOf<String>()
+            val playlistCover = playlist?.coverUrl?.trim().orEmpty()
+            if (playlistCover.isNotEmpty()) urls.add(playlistCover)
+            tracks.forEach { track ->
+                val url = track.coverUrl?.trim().orEmpty()
+                if (url.isNotEmpty()) urls.add(url)
             }
+            if (urls.isEmpty()) listOf(null) else urls.toList()
         }
     HeroCard(
         title = playlist?.title ?: "每日精选",
         label = "今日",
         labelIcon = Icons.Rounded.StarRate,
-        supporting = supporting,
-        coverUrl = playlist?.coverUrl,
-        coverBadgeShape = MaterialShapes.Cookie6Sided.toShape(),
-        coverBadgeIcon = Icons.Rounded.MusicNote,
+        covers = covers,
         containerColor = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         primaryLabel = "播放 ${tracks.size} 首",
@@ -419,14 +421,85 @@ private fun DailyFeatureCard(
 }
 
 @Composable
+private fun FannedCoverDeck(
+    covers: List<String?>,
+    modifier: Modifier = Modifier,
+) {
+    val safeCovers = if (covers.isEmpty()) listOf(null) else covers
+    val reduceMotion = LocalReduceMotion.current
+    var cycle by remember(safeCovers) { mutableIntStateOf(0) }
+    LaunchedEffect(safeCovers, reduceMotion) {
+        if (reduceMotion || safeCovers.size <= 1) return@LaunchedEffect
+        while (isActive) {
+            delay(DAILY_COVER_ROTATE_MS)
+            cycle = (cycle + 1) % safeCovers.size
+        }
+    }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val scale = (maxWidth.value / FAN_BASE_WIDTH_DP).coerceIn(0.82f, 1f)
+        val cardWidth = (FAN_CARD_WIDTH_DP * scale).dp
+        val cardHeight = (FAN_CARD_HEIGHT_DP * scale).dp
+        val deckHeight = (FAN_BASE_HEIGHT_DP * scale).dp
+        val borderColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+        val placeholderColor = MaterialTheme.colorScheme.surfaceContainerHighest
+        Box(
+            modifier = Modifier.fillMaxWidth().height(deckHeight),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            repeat(FanSlotAngles.size) { slot ->
+                val cover = safeCovers[(cycle + slot) % safeCovers.size]
+                Box(
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .offset(
+                                x = (FanSlotOffsetXDp[slot] * scale).dp,
+                                y = (FanSlotOffsetYDp[slot] * scale).dp,
+                            ).size(width = cardWidth, height = cardHeight)
+                            .graphicsLayer {
+                                rotationZ = FanSlotAngles[slot]
+                                shadowElevation = 4.dp.toPx()
+                                shape = FanCardShape
+                                clip = true
+                            }.border(1.dp, borderColor, FanCardShape)
+                            .background(placeholderColor),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AnimatedContent(
+                        targetState = cover,
+                        modifier = Modifier.fillMaxSize(),
+                        transitionSpec = {
+                            (
+                                fadeIn(animationSpec = tween(340)) +
+                                    scaleIn(initialScale = 0.88f, animationSpec = tween(340))
+                            ) togetherWith (
+                                fadeOut(animationSpec = tween(240)) +
+                                    scaleOut(targetScale = 0.92f, animationSpec = tween(240))
+                            )
+                        },
+                        label = "daily-fan-$slot",
+                        contentAlignment = Alignment.Center,
+                    ) { url ->
+                        CoverArt(
+                            url = url,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            shape = FanCardShape,
+                            edgeDp = 256,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HeroCard(
     title: String,
     label: String,
     labelIcon: ImageVector,
-    supporting: String,
-    coverUrl: String?,
-    coverBadgeShape: Shape,
-    coverBadgeIcon: ImageVector,
+    covers: List<String?>,
     containerColor: Color,
     contentColor: Color,
     primaryLabel: String,
@@ -444,7 +517,6 @@ private fun HeroCard(
     onSecondaryAction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shadowColor = Color.Black.copy(alpha = if (containerColor.luminance() < 0.5f) 0.55f else 0.82f)
     ShapedPanel(
         onClick = onCardClick,
         modifier = modifier,
@@ -456,7 +528,7 @@ private fun HeroCard(
             val horizontalPadding = if (compact) 8.dp else 16.dp
             val verticalPadding = if (compact) 12.dp else 16.dp
             val stackActions = maxWidth - horizontalPadding * 2 < 120.dp
-            val coverMaxWidth = if (compact) 240.dp else 200.dp
+            val coverMaxWidth = if (compact) 280.dp else 300.dp
             Column(
                 modifier =
                     Modifier
@@ -494,58 +566,13 @@ private fun HeroCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
-                Box(
+                FannedCoverDeck(
+                    covers = covers,
                     modifier =
                         Modifier
                             .align(Alignment.CenterHorizontally)
                             .widthIn(max = coverMaxWidth)
                             .fillMaxWidth(),
-                ) {
-                    Box(Modifier.fillMaxWidth().padding(end = HeroShadowOffset, bottom = HeroShadowOffset)) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .matchParentSize()
-                                        .offset(HeroShadowOffset, HeroShadowOffset)
-                                        .clip(HeroCoverShape)
-                                        .background(shadowColor),
-                            )
-                            CoverArt(
-                                url = coverUrl,
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                shape = HeroCoverShape,
-                                edgeDp = 512,
-                            )
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(8.dp)
-                                        .size(34.dp)
-                                        .clip(coverBadgeShape)
-                                        .background(MaterialTheme.colorScheme.primary),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = coverBadgeIcon,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(17.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
-                Text(
-                    text = supporting,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = contentColor.copy(alpha = 0.80f),
-                    minLines = 2,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
                 if (stackActions) {

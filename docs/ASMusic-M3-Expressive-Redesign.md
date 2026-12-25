@@ -1187,3 +1187,11 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 调整：`HeartModePreviewOverlay` 参数改为 `peekFraction`（0..1 的最大露出比例），`HeartPendant.kt` 负责把拖动进度经 `heartPagePeekFraction` 映射后传入；新增 `retracting`、`retractStartFraction`、`retractFraction` 状态和 `LaunchedEffect(retracting)` 帧循环。未触发松手/取消时记录当前露出比例并开始缩回：`remaining = start * (1 - t²)`，持续时长 `120 + 240 * startFraction` 毫秒，从静止（t=0 速度 0）开始逐渐加速向上移动，到达顶部时页面与影子同时完全消失。
 - 预览页 `HeartModePreviewOverlay` 按 `heartModeMaxPeekDp * peekFraction` 计算露出高度，影子仍随露出高度渐变；缩回过程中绳子顶部锚点继续跟随页面底边向上移动，徽章摆动参考系同步更新。缩回期间若再次按住挂件，会取消缩回并按新的拖动/按住计时重新开始。
 - 验证：`:expressive-ui:ktlintCheck`、`:androidApp:assembleDebug` 通过；按用户要求未做真机自测，直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。
+
+## 50. 挂件加大易按、每日精选卡片五封面扇形轮播（未升版，2026-12-25）
+
+- 挂件尺寸（`HeartPendant.kt`）：`PENDANT_BADGE_SIZE_DP` 由 34f 调至 42f、`PENDANT_TOUCH_SIZE_DP` 由 48f 调至 56f，心形图标由 17dp 调至 21dp；静置/弹性、锚点位置与拉距规则不变，触控区更大更好按。
+- 每日精选卡片（`HomeScreen.kt`）：移除封面下方原 `supporting` 小字（歌单副标题/艺人）及其计算逻辑，`DailyFeatureCard` 不再接收 `note`；封面由单张大图改为 `FannedCoverDeck` 五张封面扇形（调研单手展开扑克牌效果：卡片沿弧线排布、下缘收拢、上缘展开、相邻重叠并带旋转）。
+  - 布局参数：卡片 88×114dp（圆角 14dp），槽位角度 -22/-11/0/11/22°，水平偏移 -82/-41/0/41/82dp，纵向偏移 18/9/5/9/18dp；以 290dp 基准宽度自适应缩放（0.82–1 倍），右侧卡片压在左侧之上；每张卡带 4dp 阴影、主题色细描边和占位底色。
+  - 轮播数据：`DailyFeatureCard` 用 `LinkedHashSet` 收集歌单封面 + 歌单内所有歌曲封面去重；`FannedCoverDeck` 每 3200ms 将 `cycle` 前进一位，五个槽位按 `(cycle + slot) % covers.size` 轮换展示全部封面；每张卡用 `AnimatedContent` 做 340ms 淡入+缩放、240ms 淡出+缩放；`LocalReduceMotion` 开启或仅 1 张封面时停止自动轮播。
+- 验证：`:expressive-ui:ktlintCheck`、`:expressive-ui:compileDebugKotlin`、`:expressive-ui:compileDebugUnitTestKotlin`、`:androidApp:assembleDebug` 通过；按用户要求未做真机自测，直接覆盖安装到 PLK110 由用户查看效果；未升版本号、未发 GitHub release。

@@ -171,3 +171,7 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 29. 心动页松手加速缩回（未升版）
 
 - 2026-12-25：挂件未触发掉落松手/取消时不再瞬间隐藏预览页，改为记录当前露出比例并按 `start * (1 - t²)` 逐渐加速缩回顶部（120–360ms），影子与绳子上端锚点随页面底边一起回退，到顶后自然消失。`:expressive-ui:ktlintCheck` 与 `:androidApp:assembleDebug` 通过，按用户要求未真机自测，直接覆盖安装到 PLK110 由用户验收。详见 Redesign 文档第 49 节。
+
+## 30. 挂件加大与每日精选五封面扇形轮播（未升版）
+
+- 2026-12-25：挂件徽章 34→42dp、触控区 48→56dp、图标 17→21dp。每日精选卡片去掉封面下方小字，封面改为五张 88×114dp 卡片按 -22°~+22° 扇形展开（沿弧线/重叠/微阴影描边），收集歌单及歌曲全部封面去重后每 3.2s 轮播一位并带淡入缩放过渡。`:expressive-ui:ktlintCheck` 与 `:androidApp:assembleDebug` 通过，按用户要求未真机自测，直接覆盖安装到 PLK110 由用户查看效果。详见 Redesign 文档第 50 节。

@@ -1,0 +1,469 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
+package com.asmusic.expressive.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.asmusic.expressive.ui.AppController
+import com.asmusic.expressive.ui.AppRoute
+import com.asmusic.expressive.ui.AppUiState
+import com.asmusic.expressive.ui.components.CoverArt
+import com.asmusic.expressive.ui.components.DetailTopBar
+import com.asmusic.expressive.ui.components.EmptyBlock
+import com.asmusic.expressive.ui.components.ErrorBlock
+import com.asmusic.expressive.ui.components.LoadingBlock
+import com.asmusic.expressive.ui.components.PlaylistCard
+import com.asmusic.expressive.ui.components.SectionHeader
+import com.asmusic.expressive.ui.components.ShapedPanel
+import com.asmusic.expressive.ui.components.TrackRow
+import com.asmusic.expressive.ui.design.AppSpacing
+import com.asmusic.expressive.ui.design.ExpressiveShapes
+import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
+import com.asmusic.expressive.ui.design.toExpressiveShape
+import com.asmusic.expressive.ui.port.ArtistUi
+import com.asmusic.expressive.ui.port.DetailUi
+import com.asmusic.expressive.ui.port.PlaylistUi
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+
+@Composable
+fun PlaylistDetailScreen(
+    route: AppRoute.PlaylistDetail,
+    controller: AppController,
+    state: AppUiState,
+) {
+    val load =
+        rememberLoad("playlist", route.playlist.stableKey, state.refreshToken) {
+            controller.ports.catalog.playlistDetail(route.playlist)
+        }
+    DetailBody(topTitle = "歌单", load = load, controller = controller, state = state)
+}
+
+@Composable
+fun AlbumDetailScreen(
+    route: AppRoute.AlbumDetail,
+    controller: AppController,
+    state: AppUiState,
+) {
+    val load =
+        rememberLoad("album", route.album.stableKey, state.refreshToken) {
+            controller.ports.catalog.albumDetail(route.album)
+        }
+    DetailBody(topTitle = "专辑", load = load, controller = controller, state = state)
+}
+
+@Composable
+fun LocalPlaylistDetailScreen(
+    route: AppRoute.LocalPlaylistDetail,
+    controller: AppController,
+    state: AppUiState,
+) {
+    val load =
+        rememberLoad("local-playlist", route.playlist.stableKey, state.refreshToken) {
+            controller.ports.library.localPlaylistTracks(route.playlist)
+        }
+    DetailBody(topTitle = "本地歌单", load = load, controller = controller, state = state)
+}
+
+@Composable
+fun LikedDetailScreen(
+    controller: AppController,
+    state: AppUiState,
+) {
+    val load =
+        rememberLoad("liked-detail", state.refreshToken) {
+            val tracks = controller.ports.library.likedTracks()
+            DetailUi(
+                title = "我喜欢的音乐",
+                subtitle = if (tracks.isEmpty()) "还没有喜欢的歌曲" else "${tracks.size} 首歌曲",
+                coverUrl = tracks.firstOrNull()?.coverUrl,
+                description = "在歌曲行或播放页点亮喜欢后，歌曲会收集在这里。",
+                tracks = tracks,
+            )
+        }
+    DetailBody(topTitle = "我喜欢", load = load, controller = controller, state = state)
+}
+
+private data class ArtistPageData(
+    val detail: DetailUi,
+    val albums: List<PlaylistUi>,
+)
+
+@Composable
+fun ArtistDetailScreen(
+    route: AppRoute.ArtistDetail,
+    controller: AppController,
+    state: AppUiState,
+) {
+    val artist: ArtistUi = route.artist
+    val load =
+        rememberLoad("artist", artist.stableKey, state.refreshToken) {
+            coroutineScope {
+                val detail = async { controller.ports.catalog.artistDetail(artist) }
+                val albums =
+                    async {
+                        try {
+                            controller.ports.catalog.artistAlbums(artist)
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (_: Throwable) {
+                            emptyList()
+                        }
+                    }
+                ArtistPageData(detail.await(), albums.await())
+            }
+        }
+    when (load) {
+        LoadState.Loading -> {
+            DetailBody(topTitle = "歌手", load = LoadState.Loading, controller = controller, state = state)
+        }
+
+        is LoadState.Failure -> {
+            DetailBody(topTitle = "歌手", load = LoadState.Failure(load.message), controller = controller, state = state)
+        }
+
+        is LoadState.Success -> {
+            DetailBody(
+                topTitle = "歌手",
+                load = LoadState.Success(load.value.detail),
+                controller = controller,
+                state = state,
+                circularArt = true,
+                albums = load.value.albums,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetailBody(
+    topTitle: String,
+    load: LoadState<DetailUi>,
+    controller: AppController,
+    state: AppUiState,
+    circularArt: Boolean = false,
+    albums: List<PlaylistUi> = emptyList(),
+) {
+    Column(Modifier.fillMaxSize()) {
+        DetailTopBar(title = topTitle, onBack = controller::back)
+        when (load) {
+            LoadState.Loading -> {
+                LoadingBlock("正在加载$topTitle")
+            }
+
+            is LoadState.Failure -> {
+                ErrorBlock(message = load.message, onRetry = controller::refresh)
+            }
+
+            is LoadState.Success -> {
+                val detail = load.value
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val wideDetail = maxWidth >= 600.dp
+                    val expanded = maxWidth >= 840.dp
+                    if (wideDetail) {
+                        Row(Modifier.fillMaxSize()) {
+                            Column(
+                                modifier =
+                                    Modifier
+                                        .width(if (expanded) 360.dp else 264.dp)
+                                        .fillMaxHeight()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(vertical = AppSpacing.md),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                DetailHero(
+                                    detail = detail,
+                                    circularArt = circularArt,
+                                    controller = controller,
+                                    coverSize = if (expanded) 220.dp else 164.dp,
+                                    titleStyle =
+                                        if (expanded) {
+                                            MaterialTheme.typography.headlineSmallEmphasized
+                                        } else {
+                                            MaterialTheme.typography.titleLargeEmphasized
+                                        },
+                                    modifier = Modifier.padding(horizontal = AppSpacing.md),
+                                    stackActions = true,
+                                )
+                            }
+                            LazyColumn(
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                contentPadding = PaddingValues(top = AppSpacing.sm, bottom = 140.dp + LocalBottomOverlayInset.current),
+                                verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+                            ) {
+                                detailSupplementalItems(detail, albums, controller, state)
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(top = AppSpacing.xs, bottom = 140.dp + LocalBottomOverlayInset.current),
+                            verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+                        ) {
+                            item(key = "hero") {
+                                DetailHero(
+                                    detail = detail,
+                                    circularArt = circularArt,
+                                    controller = controller,
+                                    coverSize = 188.dp,
+                                    titleStyle = MaterialTheme.typography.headlineMediumEmphasized,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md),
+                                )
+                            }
+                            detailSupplementalItems(detail, albums, controller, state)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DetailHero(
+    detail: DetailUi,
+    circularArt: Boolean,
+    controller: AppController,
+    coverSize: Dp,
+    titleStyle: TextStyle,
+    modifier: Modifier = Modifier,
+    stackActions: Boolean = false,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val artShape =
+            if (circularArt) {
+                ExpressiveShapes.avatar(detail.title).toExpressiveShape()
+            } else {
+                ExpressiveShapes.playlistCover(detail.title).toExpressiveShape()
+            }
+        CoverArt(
+            url = detail.coverUrl,
+            contentDescription = "${detail.title} 封面",
+            modifier = Modifier.size(coverSize),
+            shape = artShape,
+            edgeDp = 512,
+        )
+        Spacer(Modifier.height(AppSpacing.md))
+        Text(
+            text = detail.title,
+            style = titleStyle,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (detail.subtitle.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = detail.subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (detail.description.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = detail.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 6,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = AppSpacing.xs),
+            )
+        }
+        Spacer(Modifier.height(AppSpacing.md))
+        if (stackActions) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                DetailPlayAllButton(detail, controller, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DetailShuffleButton(detail, controller)
+                    DetailDownloadButton(detail, controller)
+                }
+            }
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                DetailPlayAllButton(detail, controller)
+                DetailShuffleButton(detail, controller)
+                DetailDownloadButton(detail, controller)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailPlayAllButton(
+    detail: DetailUi,
+    controller: AppController,
+    modifier: Modifier = Modifier,
+) {
+    Button(
+        onClick = { controller.playAll(detail.tracks) },
+        enabled = detail.tracks.isNotEmpty(),
+        modifier = modifier,
+    ) {
+        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.size(4.dp))
+        Text("播放全部")
+    }
+}
+
+@Composable
+private fun DetailShuffleButton(
+    detail: DetailUi,
+    controller: AppController,
+) {
+    FilledTonalButton(
+        onClick = { controller.shuffleAll(detail.tracks) },
+        enabled = detail.tracks.isNotEmpty(),
+    ) {
+        Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.size(4.dp))
+        Text("随机")
+    }
+}
+
+@Composable
+private fun DetailDownloadButton(
+    detail: DetailUi,
+    controller: AppController,
+) {
+    FilledTonalButton(
+        onClick = { controller.requestDownload(detail.tracks) },
+        enabled = detail.tracks.isNotEmpty(),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.size(4.dp))
+        Text("下载")
+    }
+}
+
+private fun LazyListScope.detailSupplementalItems(
+    detail: DetailUi,
+    albums: List<PlaylistUi>,
+    controller: AppController,
+    state: AppUiState,
+) {
+    if (!detail.warning.isNullOrBlank()) {
+        item(key = "warning") {
+            ShapedPanel(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md),
+                shape = ExpressiveShapes.container("detail-warning"),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                Text(
+                    detail.warning,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        }
+    }
+    if (detail.tracks.isEmpty()) {
+        item(key = "empty") {
+            EmptyBlock(
+                title = "这里还没有歌曲",
+                body = "换一个内容看看，或者稍后刷新重试。",
+                actionLabel = "刷新",
+                onAction = controller::refresh,
+            )
+        }
+    } else {
+        item(key = "tracks-header") {
+            SectionHeader(
+                title = "歌曲 · ${detail.tracks.size}",
+                actionLabel = "播放",
+                onAction = { controller.playAll(detail.tracks) },
+            )
+        }
+        itemsIndexed(detail.tracks, key = { _, track -> "detail-${track.key}" }) { index, track ->
+            val current = state.player.current?.key == track.key
+            TrackRow(
+                track = track,
+                index = index,
+                isCurrent = current,
+                isPlaying = current && state.player.isPlaying,
+                onClick = { controller.playFrom(detail.tracks, track) },
+            )
+        }
+    }
+    if (albums.isNotEmpty()) {
+        item(key = "albums-header") { SectionHeader("专辑") }
+        items(
+            albums.chunked(2),
+            key = { row -> "artist-albums-${row.joinToString("|") { it.stableKey }}" },
+        ) { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                row.forEach { album ->
+                    PlaylistCard(
+                        playlist = album,
+                        modifier = Modifier.weight(1f),
+                        onClick = { controller.push(AppRoute.AlbumDetail(album)) },
+                    )
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+    item(key = "bottom-space") { Spacer(Modifier.height(AppSpacing.xl)) }
+}

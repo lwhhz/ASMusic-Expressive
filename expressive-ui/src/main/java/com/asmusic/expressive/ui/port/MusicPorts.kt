@@ -1,0 +1,682 @@
+package com.asmusic.expressive.ui.port
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.flow.StateFlow
+
+@Immutable
+data class TrackUi(
+    val key: String,
+    val title: String,
+    val artist: String,
+    val album: String = "",
+    val coverUrl: String? = null,
+    val durationMs: Long = 0L,
+    val platformId: String = "",
+    val platformLabel: String = "",
+    val albumId: Long = 0L,
+    val artistId: Long = 0L,
+    val isLocal: Boolean = false,
+    val downloaded: Boolean = false,
+) {
+    val durationText: String
+        get() {
+            val total = (durationMs / 1000).coerceAtLeast(0)
+            val minutes = total / 60
+            val seconds = total % 60
+            return "$minutes:${seconds.toString().padStart(2, '0')}"
+        }
+}
+
+/** One selectable download quality tier shown in the download-quality sheet. */
+@Immutable
+data class DownloadQualityUi(
+    val level: String,
+    val label: String,
+    val shortLabel: String = "",
+    /** e.g. "320 kbps · 约 8.4 MB" or "需要会员". */
+    val detail: String = "",
+    val available: Boolean = true,
+)
+
+/**
+ * Fallback tiers used when a song's real availability cannot be queried (other platforms,
+ * offline, or batches mixing several songs). Levels match the AudioQuality protocol levels.
+ */
+fun defaultDownloadQualities(durationMs: Long = 0L): List<DownloadQualityUi> {
+    val tiers =
+        listOf(
+            Triple("hires", "Hi-Res", "HR") to 1600,
+            Triple("lossless", "无损", "SQ") to 900,
+            Triple("exhigh", "极高", "320K") to 320,
+            Triple("standard", "标准", "128K") to 128,
+        )
+    return tiers.map { (tier, kbps) ->
+        val (level, label, short) = tier
+        DownloadQualityUi(
+            level = level,
+            label = label,
+            shortLabel = short,
+            detail = listOf("$kbps kbps", estimatedSizeText(durationMs, kbps)).filter { it.isNotBlank() }.joinToString(" · "),
+            available = true,
+        )
+    }
+}
+
+private fun estimatedSizeText(
+    durationMs: Long,
+    kbps: Int,
+): String {
+    if (durationMs <= 0L) return ""
+    val bytes = durationMs / 1000.0 * kbps * 1000.0 / 8.0
+    return "约 " + String.format(java.util.Locale.ROOT, "%.1f", bytes / (1024.0 * 1024.0)) + " MB"
+}
+
+enum class PlaylistKindUi {
+    Playlist,
+    Album,
+    Artist,
+    NewRelease,
+    Chart,
+    Liked,
+    Local,
+    Daily,
+    Heart,
+}
+
+@Immutable
+data class PlaylistUi(
+    val id: Long,
+    val title: String,
+    val subtitle: String = "",
+    val coverUrl: String? = null,
+    val songCount: Int = 0,
+    val kind: PlaylistKindUi = PlaylistKindUi.Playlist,
+    val stableKey: String = "playlist:$id",
+    val platformId: String = "wy",
+    val sourceId: String = "",
+)
+
+@Immutable
+data class ArtistUi(
+    val id: Long,
+    val name: String,
+    val subtitle: String = "",
+    val avatarUrl: String? = null,
+    val platformLabel: String = "",
+    val stableKey: String = "artist:$id",
+    val platformId: String = "wy",
+    val sourceId: String = "",
+)
+
+@Immutable
+data class TodayUi(
+    val daily: List<TrackUi> = emptyList(),
+    val heartPool: List<TrackUi> = emptyList(),
+    val playlists: List<PlaylistUi> = emptyList(),
+    val newReleases: List<PlaylistUi> = emptyList(),
+    val note: String = "",
+    val dailyPlaylist: PlaylistUi? = null,
+    val heartPlaylist: PlaylistUi? = null,
+    val hotPlaylists: List<PlaylistUi> = emptyList(),
+    val newAlbums: List<PlaylistUi> = emptyList(),
+    val charts: List<PlaylistUi> = emptyList(),
+)
+
+@Immutable
+data class SearchUiResult(
+    val songs: List<TrackUi> = emptyList(),
+    val albums: List<PlaylistUi> = emptyList(),
+    val artists: List<ArtistUi> = emptyList(),
+    val warnings: List<String> = emptyList(),
+) {
+    val isEmpty: Boolean get() = songs.isEmpty() && albums.isEmpty() && artists.isEmpty()
+}
+
+@Immutable
+data class PageData<T>(
+    val value: T,
+    val warning: String? = null,
+)
+
+@Immutable
+data class DetailUi(
+    val title: String,
+    val subtitle: String = "",
+    val coverUrl: String? = null,
+    val description: String = "",
+    val tracks: List<TrackUi> = emptyList(),
+    val warning: String? = null,
+)
+
+@Immutable
+data class LyricWordUi(
+    val timeMs: Long,
+    val durationMs: Long,
+    val text: String,
+)
+
+@Immutable
+data class LyricLineUi(
+    val timeMs: Long,
+    val text: String,
+    val translation: String? = null,
+    /** Karaoke timings when the source (Netease yrc / Kugou KRC) provides them. */
+    val words: List<LyricWordUi> = emptyList(),
+)
+
+@Immutable
+data class LyricsUi(
+    val trackKey: String,
+    val lines: List<LyricLineUi> = emptyList(),
+    val message: String? = null,
+)
+
+@Immutable
+data class CommentUi(
+    val id: Long,
+    val user: String,
+    val avatarUrl: String? = null,
+    val content: String,
+    val liked: Int = 0,
+    val time: String = "",
+    val userId: Long = 0L,
+    val likedByMe: Boolean = false,
+    val timeMs: Long = 0L,
+    val replyCount: Int = 0,
+    val replyToUser: String? = null,
+    val replyToContent: String? = null,
+)
+
+@Immutable
+data class CommentPageUi(
+    val total: Int = 0,
+    val comments: List<CommentUi> = emptyList(),
+    val hotComments: List<CommentUi> = emptyList(),
+    val hasMore: Boolean = false,
+    val warning: String? = null,
+)
+
+@Immutable
+data class CommentActionResultUi(
+    val ok: Boolean = false,
+    val message: String? = null,
+    val comment: CommentUi? = null,
+)
+
+enum class PlayModeUi(
+    val label: String,
+) {
+    Sequential("顺序播放"),
+    LoopAll("列表循环"),
+    RepeatOne("单曲循环"),
+    Shuffle("随机播放"),
+    ;
+
+    fun next(): PlayModeUi = entries[(ordinal + 1) % entries.size]
+}
+
+@Immutable
+data class AccountUi(
+    val platformId: String,
+    val label: String,
+    val loggedIn: Boolean = false,
+    val nickname: String? = null,
+    val avatarUrl: String? = null,
+)
+
+@Immutable
+data class PlayerUiState(
+    val current: TrackUi? = null,
+    val isPlaying: Boolean = false,
+    val isLiked: Boolean = false,
+    val queue: List<TrackUi> = emptyList(),
+    val queueIndex: Int = 0,
+    val playMode: PlayModeUi = PlayModeUi.LoopAll,
+    val loggedIn: Boolean = false,
+    val nickname: String? = null,
+    val avatarUrl: String? = null,
+    val accounts: List<AccountUi> = emptyList(),
+    val downloadedKeys: Set<String> = emptySet(),
+    val motionReduced: Boolean = false,
+    val heartMode: Boolean = false,
+)
+
+@Immutable
+data class PlaybackProgress(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+)
+
+/** One ~30ms analysis window of the currently playing audio, normalised to 0..1 per band. */
+@Immutable
+data class AudioEnergyFrame(
+    val level: Float = 0f,
+    val bass: Float = 0f,
+    val mid: Float = 0f,
+    val treble: Float = 0f,
+    val timestampNanos: Long = 0L,
+) {
+    val isSilent: Boolean get() = level <= 0.01f
+}
+
+/**
+ * Read-only tap of decoded playback audio. Implementations must be cheap and allocation-free to
+ * call from the UI frame loop; the platform adapter publishes the latest window into a volatile
+ * snapshot, while previews/tests can leave the default silent implementation in place.
+ */
+fun interface AudioReactivePort {
+    fun sample(): AudioEnergyFrame
+
+    companion object {
+        val Silent: AudioReactivePort = AudioReactivePort { AudioEnergyFrame() }
+    }
+}
+
+enum class ThemeModeUi(
+    val label: String,
+) {
+    System("跟随系统"),
+    Light("浅色"),
+    Dark("深色"),
+}
+
+enum class MotionModeUi(
+    val label: String,
+) {
+    System("跟随系统"),
+    Full("完整动效"),
+    Reduced("减少动态"),
+}
+
+enum class CoverColorModeUi(
+    val label: String,
+) {
+    Off("关闭"),
+    Global("全局"),
+    PlayerOnly("仅播放页"),
+}
+
+@Immutable
+data class UiPreferences(
+    val themeMode: ThemeModeUi = ThemeModeUi.System,
+    val dynamicColor: Boolean = false,
+    val coverColorMode: CoverColorModeUi = CoverColorModeUi.Off,
+    val motionMode: MotionModeUi = MotionModeUi.Full,
+    val lyricFont: Float = 23f,
+    val showMiniLyrics: Boolean = false,
+    val showTranslation: Boolean = true,
+    val wordByWord: Boolean = true,
+    val weekGoalMinutes: Int = 700,
+    val wifiQuality: String = "exhigh",
+    val mobileQuality: String = "exhigh",
+    val prefetchNext: Boolean = true,
+    val waitForCache: Boolean = true,
+    val audioCacheLimitMb: Int = 1024,
+    val searchHistory: List<String> = emptyList(),
+    /** Selected player artwork shape id; "auto" follows the per-track shape. */
+    val playerCoverShape: String = "auto",
+    /** Remember the last lyrics presentation (false = normal, true = immersive). */
+    val lyricsImmersive: Boolean = false,
+)
+
+@Immutable
+data class CacheUi(
+    val dataBytes: Long = 0L,
+    val imageBytes: Long = 0L,
+    val audioBytes: Long = 0L,
+    val songCount: Int = 0,
+) {
+    val totalBytes: Long get() = dataBytes + imageBytes + audioBytes
+}
+
+enum class CacheScopeUi {
+    All,
+    Data,
+    Images,
+    Audio,
+}
+
+@Immutable
+data class StatRowUi(
+    val name: String,
+    val subtitle: String = "",
+    val value: Int,
+)
+
+@Immutable
+data class StatsUi(
+    val totalPlays: Int = 0,
+    val todayMinutes: Int = 0,
+    val weekMinutes: Int = 0,
+    val streakDays: Int = 0,
+    val topSongs: List<StatRowUi> = emptyList(),
+    val topArtists: List<StatRowUi> = emptyList(),
+    val hourly: List<Int> = List(24) { 0 },
+    val note: String = "",
+)
+
+@Immutable
+data class ProfileUi(
+    val nickname: String,
+    val avatarUrl: String? = null,
+    val vip: Boolean = false,
+)
+
+enum class QrStateUi {
+    Waiting,
+    Scanned,
+    Confirmed,
+    Expired,
+    Failed,
+}
+
+@Immutable
+data class QrStartUi(
+    val key: String,
+    val bitmap: ImageBitmap?,
+    val error: String? = null,
+)
+
+@Immutable
+data class QrPollUi(
+    val state: QrStateUi,
+    val message: String,
+    val nickname: String? = null,
+)
+
+@Immutable
+data class SelfCheckRowUi(
+    val label: String,
+    val detail: String,
+    val level: Int,
+    val group: String = "",
+)
+
+@Immutable
+data class ScriptUi(
+    val id: String,
+    val name: String,
+    val version: String,
+    val description: String,
+    val enabled: Boolean,
+    val catalogId: String = "",
+    val sourceUrl: String = "",
+)
+
+@Immutable
+data class ScriptSourceUi(
+    val id: String,
+    val name: String,
+    val url: String,
+    val sha256: String,
+)
+
+interface PlayerPort {
+    val session: StateFlow<PlayerUiState>
+    val progress: StateFlow<PlaybackProgress>
+
+    fun play(
+        tracks: List<TrackUi>,
+        startKey: String,
+    )
+
+    fun toggle()
+
+    fun next()
+
+    fun previous()
+
+    fun seekTo(positionMs: Long)
+
+    fun playQueueIndex(index: Int)
+
+    fun moveQueueItem(
+        from: Int,
+        to: Int,
+    )
+
+    fun setPlayMode(mode: PlayModeUi)
+
+    suspend fun setLiked(
+        track: TrackUi,
+        like: Boolean,
+    ): Boolean
+
+    fun setPlaybackQuality(level: String?)
+
+    fun enterHeartMode(fromHome: Boolean)
+
+    fun exitHeartMode()
+
+    fun sendAppToBack()
+}
+
+interface CatalogPort {
+    suspend fun today(): TodayUi
+
+    suspend fun newReleases(): List<PlaylistUi>
+
+    suspend fun newAlbums(): List<PlaylistUi>
+
+    suspend fun charts(): List<PlaylistUi>
+
+    /** 分类歌单广场（发现页）：按分类与偏移分页。 */
+    suspend fun playlistSquare(
+        category: String,
+        offset: Int,
+        limit: Int = 20,
+    ): List<PlaylistUi> = emptyList()
+
+    suspend fun search(query: String): SearchUiResult
+
+    suspend fun playlistDetail(playlist: PlaylistUi): DetailUi
+
+    suspend fun albumDetail(album: PlaylistUi): DetailUi
+
+    suspend fun artistDetail(artist: ArtistUi): DetailUi
+
+    suspend fun artistAlbums(artist: ArtistUi): List<PlaylistUi>
+
+    fun searchHistory(): List<String>
+
+    fun recordSearch(query: String)
+
+    fun removeSearchHistory(query: String)
+
+    fun clearSearchHistory()
+}
+
+interface LibraryPort {
+    suspend fun personalPlaylists(): List<PlaylistUi>
+
+    suspend fun localPlaylists(): List<PlaylistUi>
+
+    suspend fun localTracks(): List<TrackUi>
+
+    suspend fun downloadedTracks(): List<TrackUi>
+
+    suspend fun recentTracks(): List<TrackUi>
+
+    suspend fun likedTracks(): List<TrackUi>
+
+    suspend fun localPlaylistTracks(playlist: PlaylistUi): DetailUi
+
+    fun hasLocalPermission(): Boolean
+
+    suspend fun requestLocalPermission(): Boolean
+
+    /** Quality choices for the download sheet; single tracks report real availability. */
+    suspend fun downloadQualities(tracks: List<TrackUi>): List<DownloadQualityUi> = defaultDownloadQualities()
+
+    /** Queues [tracks] for offline download at [qualityLevel] (null follows the default quality). */
+    fun download(
+        tracks: List<TrackUi>,
+        qualityLevel: String? = null,
+    )
+
+    /** Deletes one completed download; returns true when the file and index entry are gone. */
+    suspend fun deleteDownload(track: TrackUi): Boolean = false
+}
+
+interface LyricsPort {
+    suspend fun lyrics(track: TrackUi): LyricsUi
+
+    suspend fun comments(track: TrackUi): List<CommentUi>
+
+    fun sharePoster(
+        track: TrackUi,
+        line: String?,
+        translation: String?,
+    )
+}
+
+interface CommentsPort {
+    /** Whether the NetEase session is logged in (required for like/reply/post/delete). */
+    val isLoggedIn: Boolean
+        get() = false
+
+    /** Logged-in NetEase user id, used to show the delete action on own comments. */
+    val currentUserId: Long
+        get() = 0L
+
+    suspend fun page(
+        track: TrackUi,
+        offset: Int,
+        limit: Int = 20,
+    ): CommentPageUi
+
+    suspend fun replies(
+        track: TrackUi,
+        parentId: Long,
+        offset: Int = 0,
+        limit: Int = 20,
+    ): CommentPageUi
+
+    suspend fun like(
+        track: TrackUi,
+        commentId: Long,
+        like: Boolean,
+    ): CommentActionResultUi
+
+    suspend fun post(
+        track: TrackUi,
+        content: String,
+        replyTo: CommentUi? = null,
+    ): CommentActionResultUi
+
+    suspend fun delete(
+        track: TrackUi,
+        commentId: Long,
+    ): CommentActionResultUi
+}
+
+interface AccountsPort {
+    suspend fun createQr(platformId: String): QrStartUi
+
+    suspend fun pollQr(
+        platformId: String,
+        key: String,
+    ): QrPollUi
+
+    fun logout(platformId: String)
+
+    suspend fun stats(): StatsUi
+
+    suspend fun profile(): ProfileUi?
+}
+
+interface SettingsPort {
+    val preferences: StateFlow<UiPreferences>
+
+    fun setThemeMode(mode: ThemeModeUi)
+
+    fun setDynamicColor(enabled: Boolean)
+
+    fun setCoverColorMode(mode: CoverColorModeUi)
+
+    fun setMotionMode(mode: MotionModeUi)
+
+    fun setPlayerCoverShape(shapeId: String)
+
+    fun setLyricsImmersive(enabled: Boolean)
+
+    fun setLyricFont(sizeSp: Float)
+
+    fun setShowMiniLyrics(enabled: Boolean)
+
+    fun setShowTranslation(enabled: Boolean)
+
+    fun setWordByWord(enabled: Boolean)
+
+    fun setWeekGoal(minutes: Int)
+
+    fun setWifiQuality(level: String)
+
+    fun setMobileQuality(level: String)
+
+    fun setPrefetchNext(enabled: Boolean)
+
+    fun setWaitForCache(enabled: Boolean)
+
+    fun setAudioCacheLimit(mb: Int)
+
+    suspend fun cacheInfo(): CacheUi
+
+    suspend fun clearCache(scope: CacheScopeUi)
+
+    suspend fun fullSelfCheck(): List<SelfCheckRowUi>
+
+    suspend fun selfRepair(): List<SelfCheckRowUi>
+
+    fun appVersion(): String
+}
+
+interface ScriptsPort {
+    val scripts: StateFlow<List<ScriptUi>>
+
+    /** Short commit hash of the pinned built-in script catalog. */
+    val catalogCommit: String
+
+    val catalogSources: List<ScriptSourceUi>
+
+    /** Opens the host file picker; the chosen .js file is imported by the host. */
+    fun openFilePicker()
+
+    fun setEnabled(
+        id: String,
+        enabled: Boolean,
+    )
+
+    fun remove(id: String)
+
+    fun loadSample()
+
+    suspend fun importFromUrl(
+        url: String,
+        catalogId: String = "",
+        expectedSha256: String = "",
+    ): ScriptUi?
+}
+
+interface ArtworkPort {
+    suspend fun image(
+        url: String,
+        maxEdge: Int,
+    ): ImageBitmap?
+
+    suspend fun palette(url: String): List<Int>?
+}
+
+data class MusicPorts(
+    val player: PlayerPort,
+    val catalog: CatalogPort,
+    val library: LibraryPort,
+    val lyrics: LyricsPort,
+    val comments: CommentsPort,
+    val accounts: AccountsPort,
+    val settings: SettingsPort,
+    val scripts: ScriptsPort,
+    val artwork: ArtworkPort,
+    val audio: AudioReactivePort = AudioReactivePort.Silent,
+)

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Record deck: outer disc, inner groove and a warm center label. -->
+    <path
+        android:fillColor="#C5D1FF"
+        android:pathData="M54,31a23,23 0,1 1,0 46a23,23 0,1 1,0 -46z" />
+    <path
+        android:fillColor="#1B2868"
+        android:pathData="M54,42a12,12 0,1 1,0 24a12,12 0,1 1,0 -24z" />
+    <path
+        android:fillColor="#FFD166"
+        android:pathData="M54,50a4,4 0,1 1,0 8a4,4 0,1 1,0 -8z" />
+    <!-- Expressive tonearm notch on the upper right. -->
+    <path
+        android:fillColor="#A9BBFF"
+        android:pathData="M71,27h5v19h-5z" />
+    <path
+        android:fillColor="#A9BBFF"
+        android:pathData="M68,24h11v6h-11z" />
+</vector>

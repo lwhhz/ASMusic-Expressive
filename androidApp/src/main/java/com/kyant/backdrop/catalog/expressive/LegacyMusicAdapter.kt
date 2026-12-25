@@ -1,0 +1,1379 @@
+package com.kyant.backdrop.catalog.expressive
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.snapshotFlow
+import com.asmusic.expressive.ui.port.AccountUi
+import com.asmusic.expressive.ui.port.AccountsPort
+import com.asmusic.expressive.ui.port.ArtistUi
+import com.asmusic.expressive.ui.port.ArtworkPort
+import com.asmusic.expressive.ui.port.AudioEnergyFrame
+import com.asmusic.expressive.ui.port.AudioReactivePort
+import com.asmusic.expressive.ui.port.CacheScopeUi
+import com.asmusic.expressive.ui.port.CacheUi
+import com.asmusic.expressive.ui.port.CatalogPort
+import com.asmusic.expressive.ui.port.CommentActionResultUi
+import com.asmusic.expressive.ui.port.CommentPageUi
+import com.asmusic.expressive.ui.port.CommentUi
+import com.asmusic.expressive.ui.port.CommentsPort
+import com.asmusic.expressive.ui.port.CoverColorModeUi
+import com.asmusic.expressive.ui.port.DetailUi
+import com.asmusic.expressive.ui.port.DownloadQualityUi
+import com.asmusic.expressive.ui.port.LibraryPort
+import com.asmusic.expressive.ui.port.LyricsPort
+import com.asmusic.expressive.ui.port.LyricsUi
+import com.asmusic.expressive.ui.port.MotionModeUi
+import com.asmusic.expressive.ui.port.MusicPorts
+import com.asmusic.expressive.ui.port.PageData
+import com.asmusic.expressive.ui.port.PlayModeUi
+import com.asmusic.expressive.ui.port.PlaybackProgress
+import com.asmusic.expressive.ui.port.PlayerPort
+import com.asmusic.expressive.ui.port.PlayerUiState
+import com.asmusic.expressive.ui.port.PlaylistKindUi
+import com.asmusic.expressive.ui.port.PlaylistUi
+import com.asmusic.expressive.ui.port.ProfileUi
+import com.asmusic.expressive.ui.port.QrPollUi
+import com.asmusic.expressive.ui.port.QrStartUi
+import com.asmusic.expressive.ui.port.QrStateUi
+import com.asmusic.expressive.ui.port.ScriptSourceUi
+import com.asmusic.expressive.ui.port.ScriptUi
+import com.asmusic.expressive.ui.port.ScriptsPort
+import com.asmusic.expressive.ui.port.SearchUiResult
+import com.asmusic.expressive.ui.port.SelfCheckRowUi
+import com.asmusic.expressive.ui.port.SettingsPort
+import com.asmusic.expressive.ui.port.StatRowUi
+import com.asmusic.expressive.ui.port.StatsUi
+import com.asmusic.expressive.ui.port.ThemeModeUi
+import com.asmusic.expressive.ui.port.TodayUi
+import com.asmusic.expressive.ui.port.TrackUi
+import com.asmusic.expressive.ui.port.UiPreferences
+import com.asmusic.expressive.ui.port.defaultDownloadQualities
+import com.kyant.backdrop.catalog.MusicRuntime
+import com.kyant.backdrop.catalog.appstore.music.AlbumBrief
+import com.kyant.backdrop.catalog.appstore.music.ArtistBrief
+import com.kyant.backdrop.catalog.appstore.music.ArtistInfo
+import com.kyant.backdrop.catalog.appstore.music.AudioQuality
+import com.kyant.backdrop.catalog.appstore.music.CacheScope
+import com.kyant.backdrop.catalog.appstore.music.CommentItem
+import com.kyant.backdrop.catalog.appstore.music.CommentPage
+import com.kyant.backdrop.catalog.appstore.music.LocalPlaylist
+import com.kyant.backdrop.catalog.appstore.music.LyricLine
+import com.kyant.backdrop.catalog.appstore.music.MusicBridge
+import com.kyant.backdrop.catalog.appstore.music.MusicLoadError
+import com.kyant.backdrop.catalog.appstore.music.MusicLoadErrorKind
+import com.kyant.backdrop.catalog.appstore.music.MusicLoadResult
+import com.kyant.backdrop.catalog.appstore.music.MusicPlatform
+import com.kyant.backdrop.catalog.appstore.music.MusicState
+import com.kyant.backdrop.catalog.appstore.music.PDONE_CATALOG_COMMIT
+import com.kyant.backdrop.catalog.appstore.music.PdoneScriptSources
+import com.kyant.backdrop.catalog.appstore.music.PlayMode
+import com.kyant.backdrop.catalog.appstore.music.PlayStats
+import com.kyant.backdrop.catalog.appstore.music.Playlist
+import com.kyant.backdrop.catalog.appstore.music.PlaylistKind
+import com.kyant.backdrop.catalog.appstore.music.QrLoginStatus
+import com.kyant.backdrop.catalog.appstore.music.QrPayload
+import com.kyant.backdrop.catalog.appstore.music.QrState
+import com.kyant.backdrop.catalog.appstore.music.ScriptInfo
+import com.kyant.backdrop.catalog.appstore.music.SelfCheckItem
+import com.kyant.backdrop.catalog.appstore.music.SelfCheckLevel
+import com.kyant.backdrop.catalog.appstore.music.Song
+import com.kyant.backdrop.catalog.appstore.music.syntheticSongId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.resume
+
+/**
+ * Bridges the Expressive front end to the existing runtime via [MusicPorts]. Every legacy type is
+ * converted here; the :expressive-ui module never sees Song, MusicBridge, Haze or the old theme.
+ */
+class LegacyMusicAdapter(
+    private val bridge: MusicBridge,
+    context: Context,
+    private val scope: CoroutineScope,
+) {
+    private val appContext = context.applicationContext
+    private val state: MusicState = bridge.state
+    private val trackCache = ConcurrentHashMap<String, Song>()
+    private val expressivePrefs: SharedPreferences =
+        appContext.getSharedPreferences("expressive_ui_preferences", Context.MODE_PRIVATE)
+    private val onlineMatchesPrefs: SharedPreferences =
+        appContext.getSharedPreferences("expressive_local_matches_v1", Context.MODE_PRIVATE)
+    private val legacyDownloadDetails = ConcurrentHashMap<Long, Song>()
+
+    /** Matches device-local songs to online entries for their cover and lyrics. */
+    private val localMatcher: LocalTrackMatcher by lazy {
+        LocalTrackMatcher(
+            storage =
+                object : OnlineMatchStorage {
+                    override fun read(key: String): String? = onlineMatchesPrefs.getString(key, null)
+
+                    override fun write(
+                        key: String,
+                        value: String,
+                    ) {
+                        onlineMatchesPrefs.edit().putString(key, value).apply()
+                    }
+                },
+            search = { query -> bridge.search(query) },
+            scope = scope,
+        )
+    }
+
+    private val sessionFlow = MutableStateFlow(PlayerUiState())
+    private val progressFlow = MutableStateFlow(PlaybackProgress())
+    private val expressiveUiPrefsFlow = MutableStateFlow(readExpressivePrefs())
+
+    private val audioPort =
+        AudioReactivePort {
+            val frame = MusicRuntime.playerOrNull()?.audioAnalyzer?.frame()
+            if (frame == null) {
+                AudioEnergyFrame()
+            } else {
+                AudioEnergyFrame(
+                    level = frame.level,
+                    bass = frame.bass,
+                    mid = frame.mid,
+                    treble = frame.treble,
+                    timestampNanos = frame.timestampNanos,
+                )
+            }
+        }
+
+    val ports: MusicPorts by lazy {
+        MusicPorts(
+            player = playerPort,
+            catalog = catalogPort,
+            library = libraryPort,
+            lyrics = lyricsPort,
+            comments = commentsPort,
+            accounts = accountsPort,
+            settings = settingsPort,
+            scripts = scriptsPort,
+            artwork = artworkPort,
+            audio = audioPort,
+        )
+    }
+
+    // region conversion
+    private fun Song.toUi(): TrackUi =
+        toExpressiveTrack(state.downloadedSongKeys)
+            .withOnlineCoverHint(this)
+            .also { trackCache[it.key] = this }
+
+    private fun Song.toUi(downloadedOverride: Boolean): TrackUi =
+        toExpressiveTrack(state.downloadedSongKeys, downloadedOverride)
+            .withOnlineCoverHint(this)
+            .also { trackCache[it.key] = this }
+
+    /**
+     * Local songs and legacy downloads without a saved cover get a pseudo cover URL that
+     * ArtworkPort resolves lazily through [localMatcher], so online covers reach every CoverArt
+     * slot without blocking library scans on network search.
+     */
+    private fun TrackUi.withOnlineCoverHint(song: Song): TrackUi {
+        if (!coverUrl.isNullOrBlank()) return this
+        if (!isLocal && !downloaded) return this
+        val hint = coverHintFor(song) ?: return this
+        return copy(coverUrl = hint)
+    }
+
+    private fun coverHintFor(song: Song): String? {
+        val cachedCover = localMatcher.cached(song.name, song.artist, song.durationMs)?.coverUrl
+        if (!cachedCover.isNullOrBlank()) return cachedCover
+        if (song.name.isBlank()) return null
+        return LocalOnlineCover.urlFor(song.name, song.artist, song.durationMs)
+    }
+
+    private fun songOf(track: TrackUi): Song? =
+        trackCache[track.key] ?: track
+            .toLegacySong()
+            ?.let { song ->
+                // The pseudo cover URL is an expressive-UI detail; never leak it into legacy layers.
+                if (LocalOnlineCover.parse(song.coverUrl.orEmpty()) != null) song.copy(coverUrl = null) else song
+            }?.also { trackCache[track.key] = it }
+
+    /**
+     * Legacy downloads only stored key → URI, so scans can only recover their platform/sourceId
+     * and a file-name title. Resolve the online entry once and persist the metadata so their
+     * cover, artist and album match newly downloaded songs.
+     */
+    private suspend fun enrichLegacyDownload(song: Song): Song {
+        if (song.platform == MusicPlatform.Local) return song
+        if (!song.coverUrl.isNullOrBlank() && song.artist.isNotBlank() && song.artist != "未知艺人") return song
+        legacyDownloadDetails[song.id]?.let { return mergeDownloadedDetail(song, it) }
+        val detail = safe(null) { bridge.songDetail(song.id) } ?: return song
+        val merged = mergeDownloadedDetail(song, detail)
+        legacyDownloadDetails[song.id] = merged
+        runCatching { bridge.rememberDownloadedMeta(merged) }
+        return merged
+    }
+
+    private fun mergeDownloadedDetail(
+        local: Song,
+        detail: Song,
+    ): Song =
+        local.copy(
+            name = detail.name.ifBlank { local.name },
+            artist = detail.artist.ifBlank { local.artist },
+            artists = detail.artists.ifEmpty { local.artists },
+            album = detail.album.ifBlank { local.album },
+            albumId = detail.albumId.takeIf { it != 0L } ?: local.albumId,
+            artistId = detail.artistId.takeIf { it != 0L } ?: local.artistId,
+            durationMs = if (local.durationMs > 0L) local.durationMs else detail.durationMs,
+            coverUrl = detail.coverUrl?.takeIf { it.isNotBlank() } ?: local.coverUrl,
+            bitrateKbps = if (local.bitrateKbps > 0) local.bitrateKbps else detail.bitrateKbps,
+            platformExtra = detail.platformExtra.ifBlank { local.platformExtra },
+            albumSourceId = detail.albumSourceId.ifBlank { local.albumSourceId },
+            artistSourceId = detail.artistSourceId.ifBlank { local.artistSourceId },
+            downloaded = true,
+        )
+
+    private fun Playlist.toUi(kindOverride: PlaylistKindUi? = null): PlaylistUi = toExpressivePlaylist(kindOverride)
+
+    private fun LocalPlaylist.toUi(): PlaylistUi = toExpressivePlaylist()
+
+    private fun AlbumBrief.toUi(): PlaylistUi = toExpressivePlaylist()
+
+    private fun ArtistBrief.toUi(): ArtistUi = toExpressiveArtist()
+
+    private fun PlayMode.toUi(): PlayModeUi = toPortPlayMode()
+
+    private fun PlayModeUi.toLegacy(): PlayMode = toLegacyPlayMode()
+
+    private fun QrState.toUi(): QrStateUi =
+        when (this) {
+            QrState.Waiting -> QrStateUi.Waiting
+            QrState.Scanned -> QrStateUi.Scanned
+            QrState.Confirmed -> QrStateUi.Confirmed
+            QrState.Expired -> QrStateUi.Expired
+            QrState.Failed -> QrStateUi.Failed
+        }
+
+    private fun SelfCheckItem.toUi(): SelfCheckRowUi =
+        SelfCheckRowUi(
+            label = label,
+            detail = detail,
+            level =
+                when (level) {
+                    SelfCheckLevel.Pass -> 0
+                    SelfCheckLevel.Warn -> 1
+                    SelfCheckLevel.Fail -> 2
+                },
+            group = group,
+        )
+
+    private fun ScriptInfo.toUi(): ScriptUi =
+        ScriptUi(
+            id = id,
+            name = name,
+            version = version,
+            description = description,
+            enabled = enabled,
+            catalogId = catalogId,
+            sourceUrl = sourceUrl,
+        )
+
+    private suspend fun <T> safe(
+        fallback: T,
+        block: suspend () -> T,
+    ): T =
+        try {
+            block()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            fallback
+        }
+    // endregion
+
+    // region player
+    private val playerPort =
+        object : PlayerPort {
+            override val session: StateFlow<PlayerUiState> = sessionFlow.asStateFlow()
+            override val progress: StateFlow<PlaybackProgress> = progressFlow.asStateFlow()
+
+            override fun play(
+                tracks: List<TrackUi>,
+                startKey: String,
+            ) {
+                val songs = tracks.mapNotNull(::songOf)
+                if (songs.isEmpty()) return
+                val start = songOf(tracks.firstOrNull { it.key == startKey } ?: tracks.first()) ?: songs.first()
+                bridge.playFrom(songs, start)
+            }
+
+            override fun toggle() = bridge.toggle()
+
+            override fun next() = bridge.next()
+
+            override fun previous() = bridge.previous()
+
+            override fun seekTo(positionMs: Long) = bridge.seek(positionMs.coerceAtLeast(0L))
+
+            override fun playQueueIndex(index: Int) = bridge.playQueueIndex(index)
+
+            override fun moveQueueItem(
+                from: Int,
+                to: Int,
+            ) = bridge.moveQueueItem(from, to)
+
+            override fun setPlayMode(mode: PlayModeUi) = bridge.setPlayMode(mode.toLegacy())
+
+            override suspend fun setLiked(
+                track: TrackUi,
+                like: Boolean,
+            ): Boolean {
+                val song = songOf(track) ?: return false
+                return bridge.likeSong(song.id, like)
+            }
+
+            override fun setPlaybackQuality(level: String?) = bridge.setPlaybackQuality(level)
+
+            override fun enterHeartMode(fromHome: Boolean) = bridge.enterHeartMode(fromHome)
+
+            override fun exitHeartMode() = bridge.exitHeartMode()
+
+            override fun sendAppToBack() = bridge.sendAppToBack()
+        }
+
+    private val artworkPort =
+        object : ArtworkPort {
+            override suspend fun image(
+                url: String,
+                maxEdge: Int,
+            ) = withContext(Dispatchers.IO) {
+                resolveOnlineCoverUrl(url)?.let { bridge.image(it, maxEdge) }
+            }
+
+            override suspend fun palette(url: String): List<Int>? =
+                withContext(Dispatchers.IO) {
+                    resolveOnlineCoverUrl(url)?.let { bridge.coverPalette(it) }
+                }
+        }
+
+    /** Resolves pseudo local-cover URLs to real online artwork URLs (null when unmatched). */
+    private suspend fun resolveOnlineCoverUrl(url: String): String? {
+        val query = LocalOnlineCover.parse(url) ?: return url
+        val match = safe(null) { localMatcher.match(query.first, query.second, query.third) } ?: return null
+        return match.coverUrl?.takeIf { it.isNotBlank() }
+    }
+    // endregion
+
+    // region catalog
+    private val catalogPort =
+        object : CatalogPort {
+            override suspend fun today(): TodayUi =
+                coroutineScope {
+                    val loggedIn = state.loggedIn
+                    val dailyDeferred = async { safe(emptyList<Song>()) { bridge.dailySongs() } }
+                    val heartDeferred = async { safe(emptyList<Song>()) { bridge.heartPoolSongs() } }
+                    val playlistsDeferred =
+                        async {
+                            safe(emptyList<Playlist>()) { bridge.personalPlaylists() }
+                                .filterNot { it.kind == PlaylistKind.Liked || it.name.contains("喜欢的音乐") }
+                                .take(10)
+                                .map { it.toUi(PlaylistKindUi.Playlist) }
+                        }
+                    val newReleasesDeferred =
+                        async {
+                            safe(emptyList<Playlist>()) { bridge.newReleases() }
+                                .take(8)
+                                .map { it.toUi(PlaylistKindUi.NewRelease) }
+                        }
+                    val hotPlaylistsDeferred =
+                        async {
+                            safe(emptyList<Playlist>()) { bridge.hotPlaylists() }
+                                .take(10)
+                                .map { it.toUi(PlaylistKindUi.Playlist) }
+                        }
+                    val newAlbumsDeferred =
+                        async {
+                            safe(emptyList<Playlist>()) { bridge.newAlbums() }
+                                .take(10)
+                                .map { it.toUi(PlaylistKindUi.Album) }
+                        }
+                    val chartsDeferred =
+                        async {
+                            safe(emptyList<Playlist>()) { bridge.toplists() }
+                                .take(6)
+                                .map { it.toUi(PlaylistKindUi.Chart) }
+                        }
+                    val daily = dailyDeferred.await()
+                    val heartPool = heartDeferred.await()
+                    val playlists = playlistsDeferred.await()
+                    val newReleases = newReleasesDeferred.await()
+                    val hotPlaylists = hotPlaylistsDeferred.await()
+                    val newAlbums = newAlbumsDeferred.await()
+                    val charts = chartsDeferred.await()
+                    val note =
+                        when {
+                            daily.isNotEmpty() -> ""
+                            !loggedIn -> "登录网易云音乐后可获取每日推荐"
+                            else -> "每日推荐暂时没有返回内容"
+                        }
+                    TodayUi(
+                        daily = daily.map { it.toUi() },
+                        heartPool = heartPool.map { it.toUi() },
+                        playlists = playlists,
+                        newReleases = newReleases,
+                        note = note,
+                        dailyPlaylist = daily.toDailyPlaylist(),
+                        heartPlaylist = heartPool.toHeartPlaylist(),
+                        hotPlaylists = hotPlaylists,
+                        newAlbums = newAlbums,
+                        charts = charts,
+                    )
+                }
+
+            override suspend fun newReleases(): List<PlaylistUi> =
+                safe(emptyList()) { bridge.newReleases() }.map { it.toUi(PlaylistKindUi.NewRelease) }
+
+            override suspend fun newAlbums(): List<PlaylistUi> =
+                safe(emptyList()) { bridge.newAlbums() }.map { it.toUi(PlaylistKindUi.Album) }
+
+            override suspend fun charts(): List<PlaylistUi> = safe(emptyList()) { bridge.toplists() }.map { it.toUi(PlaylistKindUi.Chart) }
+
+            override suspend fun playlistSquare(
+                category: String,
+                offset: Int,
+                limit: Int,
+            ): List<PlaylistUi> = safe(emptyList()) { bridge.playlistSquare(category, offset, limit) }.map { it.toUi() }
+
+            override suspend fun search(query: String): SearchUiResult {
+                val results =
+                    try {
+                        bridge.searchMulti(query)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (throwable: Throwable) {
+                        return SearchUiResult(
+                            warnings = listOf("搜索失败：${throwable.message ?: "请检查网络后重试"}"),
+                        )
+                    }
+                return SearchUiResult(
+                    songs = results.songs.map { it.toUi() },
+                    albums = results.albums.map { it.toUi() },
+                    artists = results.artists.map { it.toUi() },
+                    warnings = results.platformErrors.map { "${it.platform.label}：${it.message}" },
+                )
+            }
+
+            override suspend fun playlistDetail(playlist: PlaylistUi): DetailUi {
+                if (playlist.kind == PlaylistKindUi.Daily || playlist.kind == PlaylistKindUi.Heart) {
+                    val songs =
+                        try {
+                            if (playlist.kind == PlaylistKindUi.Daily) {
+                                bridge.dailySongs()
+                            } else {
+                                bridge.heartPoolSongs()
+                            }
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (_: Throwable) {
+                            emptyList()
+                        }
+                    return DetailUi(
+                        title = playlist.title,
+                        subtitle = playlist.subtitle,
+                        coverUrl = songs.firstOrNull()?.coverUrl ?: playlist.coverUrl,
+                        description =
+                            if (playlist.kind == PlaylistKindUi.Daily) {
+                                "根据你的口味每日更新，可播放全部或随机播放。"
+                            } else {
+                                "为你保留的心动推荐，可播放全部或随机播放。"
+                            },
+                        tracks = songs.map { it.toUi() },
+                        warning = if (songs.isEmpty()) "暂时没有可播放的歌曲，请稍后重试" else null,
+                    )
+                }
+                val result = bridge.playlistSongsResult(playlist.id)
+                return DetailUi(
+                    title = playlist.title,
+                    subtitle = playlist.subtitle,
+                    coverUrl = playlist.coverUrl,
+                    description = "",
+                    tracks = result.value.map { it.toUi() },
+                    warning = result.error?.message,
+                )
+            }
+
+            override suspend fun albumDetail(album: PlaylistUi): DetailUi {
+                val platform = MusicPlatform.fromId(album.platformId) ?: MusicPlatform.Netease
+                return if (platform == MusicPlatform.Netease) {
+                    val albumId = album.sourceId.toLongOrNull() ?: album.id
+                    val songs: List<Song>? = safe<List<Song>?>(null) { bridge.albumSongs(albumId) }
+                    val description = safe<String?>(null) { bridge.albumDescription(albumId) }
+                    DetailUi(
+                        title = album.title,
+                        subtitle = album.subtitle.ifBlank { "专辑" },
+                        coverUrl = album.coverUrl,
+                        description = description.orEmpty(),
+                        tracks = songs.orEmpty().map { it.toUi() },
+                        warning = if (songs == null) "专辑加载失败，请检查网络或稍后重试" else null,
+                    )
+                } else {
+                    val detail = safe(null) { bridge.albumDetail(platform, album.sourceId.ifBlank { album.id.toString() }) }
+                    if (detail == null) {
+                        DetailUi(
+                            title = album.title,
+                            subtitle = album.subtitle,
+                            coverUrl = album.coverUrl,
+                            warning = "该平台专辑暂时无法加载，可能尚未登录或音源服务未就绪",
+                        )
+                    } else {
+                        DetailUi(
+                            title = detail.name.ifBlank { album.title },
+                            subtitle = detail.artist.ifBlank { album.subtitle },
+                            coverUrl = detail.coverUrl ?: album.coverUrl,
+                            description = listOf(detail.desc, detail.publishDate).filter { it.isNotBlank() }.joinToString("\n"),
+                            tracks = detail.songs.map { it.toUi() },
+                        )
+                    }
+                }
+            }
+
+            override suspend fun artistDetail(artist: ArtistUi): DetailUi {
+                val platform = MusicPlatform.fromId(artist.platformId) ?: MusicPlatform.Netease
+                return if (platform == MusicPlatform.Netease) {
+                    val info = safe<ArtistInfo?>(null) { bridge.artistInfo(artist.id) }
+                    val songs = safe(emptyList<Song>()) { bridge.artistSongs(artist.id) }
+                    DetailUi(
+                        title = artist.name,
+                        subtitle = "歌手",
+                        coverUrl = info?.avatarUrl ?: artist.avatarUrl,
+                        description = listOfNotNull(info?.brief, info?.desc).filter { it.isNotBlank() }.distinct().joinToString("\n"),
+                        tracks = songs.map { it.toUi() },
+                    )
+                } else {
+                    val detail = safe(null) { bridge.artistDetail(platform, artist.sourceId.ifBlank { artist.id.toString() }) }
+                    if (detail == null) {
+                        DetailUi(
+                            title = artist.name,
+                            subtitle = "${platform.label} · 歌手",
+                            coverUrl = artist.avatarUrl,
+                            warning = "该平台歌手信息暂时无法加载，可能尚未登录或音源服务未就绪",
+                        )
+                    } else {
+                        DetailUi(
+                            title = detail.name.ifBlank { artist.name },
+                            subtitle = "${platform.label} · 歌手",
+                            coverUrl = detail.avatarUrl ?: artist.avatarUrl,
+                            description = listOf(detail.brief, detail.desc).filter { it.isNotBlank() }.distinct().joinToString("\n"),
+                            tracks = detail.hotSongs.map { it.toUi() },
+                        )
+                    }
+                }
+            }
+
+            override suspend fun artistAlbums(artist: ArtistUi): List<PlaylistUi> {
+                val platform = MusicPlatform.fromId(artist.platformId) ?: MusicPlatform.Netease
+                return if (platform == MusicPlatform.Netease) {
+                    safe(emptyList()) { bridge.artistAlbums(artist.id) }.map { it.toUi(PlaylistKindUi.Album) }
+                } else {
+                    val detail = safe(null) { bridge.artistDetail(platform, artist.sourceId.ifBlank { artist.id.toString() }) }
+                    detail?.albums.orEmpty().map { ref ->
+                        PlaylistUi(
+                            id = syntheticSongId(platform, ref.sourceId),
+                            title = ref.name,
+                            subtitle = ref.artist,
+                            coverUrl = ref.coverUrl,
+                            kind = PlaylistKindUi.Album,
+                            stableKey = "album:${platform.id}:${ref.sourceId}",
+                            platformId = platform.id,
+                            sourceId = ref.sourceId,
+                        )
+                    }
+                }
+            }
+
+            override fun searchHistory(): List<String> = bridge.searchHistory()
+
+            override fun recordSearch(query: String) = bridge.addSearchHistory(query)
+
+            override fun removeSearchHistory(query: String) = bridge.removeSearchHistory(query)
+
+            override fun clearSearchHistory() = bridge.clearSearchHistory()
+        }
+    // endregion
+
+    // region library / lyrics / accounts
+    private val libraryPort =
+        object : LibraryPort {
+            override suspend fun personalPlaylists(): List<PlaylistUi> =
+                safe(emptyList()) { bridge.personalPlaylists() }
+                    .filterNot { it.kind == PlaylistKind.Liked || it.name.contains("喜欢的音乐") }
+                    .map { it.toUi(PlaylistKindUi.Playlist) }
+
+            override suspend fun localPlaylists(): List<PlaylistUi> =
+                safe(emptyList()) { bridge.localPlaylists() }
+                    .sortedBy { it.order }
+                    .map { local ->
+                        val ui = local.toUi()
+                        val cover = ui.coverUrl?.takeIf { it.isNotBlank() } ?: local.songs.firstOrNull()?.let(::coverHintFor)
+                        if (cover == null) ui else ui.copy(coverUrl = cover)
+                    }
+
+            override suspend fun localTracks(): List<TrackUi> = safe(emptyList()) { bridge.scanLocalMusic() }.map { it.toUi() }
+
+            override suspend fun downloadedTracks(): List<TrackUi> =
+                safe(emptyList()) { bridge.scanDownloadedMusic() }
+                    .map { enrichLegacyDownload(it) }
+                    .map { it.toUi(downloadedOverride = true) }
+
+            override suspend fun recentTracks(): List<TrackUi> = state.recentSongs.map { it.toUi() }
+
+            override suspend fun likedTracks(): List<TrackUi> {
+                val playlists = safe(emptyList()) { bridge.personalPlaylists() }
+                val liked =
+                    playlists.firstOrNull { it.kind == PlaylistKind.Liked || it.name.contains("喜欢的音乐") }
+                        ?: return emptyList()
+                val result = safe(MusicLoadResult(emptyList<Song>())) { bridge.playlistSongsResult(liked.id) }
+                return result.value.map { it.toUi() }
+            }
+
+            override suspend fun localPlaylistTracks(playlist: PlaylistUi): DetailUi {
+                val local = safe(emptyList()) { bridge.localPlaylists() }.firstOrNull { it.id == playlist.sourceId }
+                return if (local == null) {
+                    DetailUi(
+                        title = playlist.title,
+                        subtitle = playlist.subtitle,
+                        coverUrl = playlist.coverUrl,
+                        warning = "本地歌单不存在或已被删除",
+                    )
+                } else {
+                    DetailUi(
+                        title = local.name,
+                        subtitle = "${local.songs.size} 首歌曲",
+                        coverUrl = local.coverUrl?.takeIf { it.isNotBlank() } ?: local.songs.firstOrNull()?.let(::coverHintFor),
+                        tracks = local.songs.map { it.toUi() },
+                    )
+                }
+            }
+
+            override fun hasLocalPermission(): Boolean = bridge.hasLocalMusicPermission()
+
+            override suspend fun requestLocalPermission(): Boolean =
+                suspendCancellableCoroutine { continuation ->
+                    runCatching {
+                        bridge.requestLocalMusicPermission { granted ->
+                            if (continuation.isActive) continuation.resume(granted)
+                        }
+                    }.onFailure {
+                        if (continuation.isActive) continuation.resume(false)
+                    }
+                }
+
+            override fun download(
+                tracks: List<TrackUi>,
+                qualityLevel: String?,
+            ) {
+                val songs = tracks.mapNotNull(::songOf).filter { it.platform != MusicPlatform.Local }
+                if (songs.isNotEmpty()) bridge.downloadSongs(songs, qualityLevel)
+            }
+
+            override suspend fun downloadQualities(tracks: List<TrackUi>): List<DownloadQualityUi> {
+                val songs = tracks.mapNotNull(::songOf).filter { it.platform != MusicPlatform.Local }
+                if (songs.isEmpty()) return emptyList()
+                if (songs.size == 1) {
+                    val song = songs.first()
+                    val qualities =
+                        if (song.platform == MusicPlatform.Netease) {
+                            safe(emptyList()) { bridge.songQualities(song.sourceId.toLongOrNull() ?: song.id) }
+                        } else {
+                            emptyList()
+                        }
+                    return buildDownloadQualities(qualities, song.durationMs, singleTrack = true)
+                }
+                val averageDuration =
+                    songs
+                        .map { it.durationMs }
+                        .filter { it > 0L }
+                        .average()
+                        .takeIf { !it.isNaN() }
+                        ?.toLong() ?: 0L
+                return defaultDownloadQualities(averageDuration)
+            }
+
+            override suspend fun deleteDownload(track: TrackUi): Boolean {
+                val song = songOf(track) ?: return false
+                return safe(false) { bridge.deleteDownloadedSong(song) }
+            }
+        }
+
+    private val lyricsPort =
+        object : LyricsPort {
+            override suspend fun lyrics(track: TrackUi): LyricsUi =
+                withContext(Dispatchers.IO) {
+                    val original = songOf(track) ?: return@withContext LyricsUi(track.key, message = "无法识别歌曲来源")
+                    val song =
+                        if (original.platform == MusicPlatform.Local) {
+                            // Local files have no platform id: match them online first, then reuse the
+                            // matched catalogue entry for lyrics.
+                            val match =
+                                safe(null) { localMatcher.match(original.name, original.artist, original.durationMs) }
+                                    ?: return@withContext LyricsUi(track.key, message = "未匹配到在线歌词")
+                            match.toSong()
+                        } else {
+                            original
+                        }
+                    val load: MusicLoadResult<List<LyricLine>> =
+                        if (song.platform == MusicPlatform.Netease) {
+                            try {
+                                bridge.lyricResult(song.sourceId.toLongOrNull() ?: song.id)
+                            } catch (cancellation: CancellationException) {
+                                throw cancellation
+                            } catch (throwable: Throwable) {
+                                MusicLoadResult(
+                                    emptyList(),
+                                    MusicLoadError(MusicLoadErrorKind.Unknown, throwable.message ?: "歌词加载失败"),
+                                )
+                            }
+                        } else {
+                            try {
+                                MusicLoadResult(bridge.lyricFor(song) ?: emptyList())
+                            } catch (cancellation: CancellationException) {
+                                throw cancellation
+                            } catch (throwable: Throwable) {
+                                MusicLoadResult(
+                                    emptyList(),
+                                    MusicLoadError(MusicLoadErrorKind.Unknown, throwable.message ?: "歌词加载失败"),
+                                )
+                            }
+                        }
+                    val lines = load.value.map { it.toPortLine() }
+                    val message =
+                        when {
+                            load.error != null -> load.error?.message ?: "歌词加载失败"
+                            lines.isEmpty() -> "这首歌暂时没有歌词"
+                            else -> null
+                        }
+                    LyricsUi(trackKey = track.key, lines = lines, message = message)
+                }
+
+            override suspend fun comments(track: TrackUi): List<CommentUi> {
+                val song = songOf(track) ?: return emptyList()
+                val comments: List<CommentItem> =
+                    try {
+                        bridge.commentsFor(song)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        emptyList()
+                    }
+                return comments.map { it.toUi() }
+            }
+
+            override fun sharePoster(
+                track: TrackUi,
+                line: String?,
+                translation: String?,
+            ) {
+                val song = songOf(track) ?: return
+                if (!song.coverUrl.isNullOrBlank()) {
+                    bridge.shareLyricPoster(song, line, translation)
+                    return
+                }
+                val hint = track.coverUrl?.let(LocalOnlineCover::parse)
+                if (song.platform == MusicPlatform.Local || hint != null) {
+                    scope.launch {
+                        val match =
+                            safe(null) {
+                                if (hint != null) {
+                                    localMatcher.match(hint.first, hint.second, hint.third)
+                                } else {
+                                    localMatcher.match(song.name, song.artist, song.durationMs)
+                                }
+                            }
+                        val posterSong = match?.coverUrl?.takeIf { it.isNotBlank() }?.let { song.copy(coverUrl = it) } ?: song
+                        bridge.shareLyricPoster(posterSong, line, translation)
+                    }
+                } else {
+                    bridge.shareLyricPoster(song, line, translation)
+                }
+            }
+        }
+
+    private fun CommentItem.toUi(): CommentUi =
+        CommentUi(
+            id = id,
+            user = user,
+            avatarUrl = avatarUrl,
+            content = content,
+            liked = liked,
+            time = time,
+            userId = userId,
+            likedByMe = likedByMe,
+            timeMs = timeMs,
+            replyCount = replyCount,
+            replyToUser = replyToUser,
+            replyToContent = replyToContent,
+        )
+
+    private fun CommentPage.toUi(
+        offset: Int,
+        limit: Int,
+    ): CommentPageUi =
+        CommentPageUi(
+            total = total,
+            comments = comments.map { it.toUi() },
+            hotComments = if (offset == 0) hotComments.map { it.toUi() } else emptyList(),
+            hasMore = total > offset + comments.size || comments.size >= limit,
+        )
+
+    private fun requireNeteaseCommentId(track: TrackUi): Long? {
+        if (track.platformId.isNotBlank() && track.platformId != "wy") return null
+        return songOf(track)?.id ?: trackCache.entries
+            .firstOrNull { it.key == track.key }
+            ?.value
+            ?.id
+    }
+
+    private val commentsPort =
+        object : CommentsPort {
+            override val isLoggedIn: Boolean
+                get() = state.loggedIn
+
+            override val currentUserId: Long
+                get() =
+                    state.accounts
+                        .firstOrNull { it.platform == MusicPlatform.Netease && it.loggedIn }
+                        ?.userId
+                        ?.toLongOrNull()
+                        ?: 0L
+
+            override suspend fun page(
+                track: TrackUi,
+                offset: Int,
+                limit: Int,
+            ): CommentPageUi {
+                val id = requireNeteaseCommentId(track) ?: return CommentPageUi(warning = "当前歌曲暂不支持网易云评论")
+                val page =
+                    try {
+                        bridge.commentPage(id, offset, limit)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        null
+                    }
+                return page?.toUi(offset, limit) ?: CommentPageUi(warning = "评论加载失败，请稍后重试")
+            }
+
+            override suspend fun replies(
+                track: TrackUi,
+                parentId: Long,
+                offset: Int,
+                limit: Int,
+            ): CommentPageUi {
+                val id = requireNeteaseCommentId(track) ?: return CommentPageUi(warning = "当前歌曲暂不支持网易云评论")
+                val page =
+                    try {
+                        bridge.commentReplies(id, parentId, offset, limit)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        null
+                    }
+                return page?.toUi(0, limit) ?: CommentPageUi(warning = "回复加载失败，请稍后重试")
+            }
+
+            override suspend fun like(
+                track: TrackUi,
+                commentId: Long,
+                like: Boolean,
+            ): CommentActionResultUi {
+                val id = requireNeteaseCommentId(track) ?: return CommentActionResultUi(message = "当前歌曲暂不支持评论操作")
+                val ok =
+                    try {
+                        bridge.likeComment(id, commentId, like)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        false
+                    }
+                return if (ok) CommentActionResultUi(ok = true) else CommentActionResultUi(message = "操作失败，请确认已登录后重试")
+            }
+
+            override suspend fun post(
+                track: TrackUi,
+                content: String,
+                replyTo: CommentUi?,
+            ): CommentActionResultUi {
+                val id = requireNeteaseCommentId(track) ?: return CommentActionResultUi(message = "当前歌曲暂不支持评论操作")
+                val result =
+                    try {
+                        bridge.postComment(id, content, replyTo?.id)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        null
+                    }
+                return result?.let { r ->
+                    CommentActionResultUi(ok = r.ok, message = r.message, comment = r.comment?.toUi())
+                } ?: CommentActionResultUi(message = "网络异常，请稍后再试")
+            }
+
+            override suspend fun delete(
+                track: TrackUi,
+                commentId: Long,
+            ): CommentActionResultUi {
+                val id = requireNeteaseCommentId(track) ?: return CommentActionResultUi(message = "当前歌曲暂不支持评论操作")
+                val result =
+                    try {
+                        bridge.deleteComment(id, commentId)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        null
+                    }
+                return result?.let { CommentActionResultUi(ok = it.ok, message = it.message) }
+                    ?: CommentActionResultUi(message = "网络异常，请稍后再试")
+            }
+        }
+
+    private val accountsPort =
+        object : AccountsPort {
+            override suspend fun createQr(platformId: String): QrStartUi {
+                val platform = MusicPlatform.fromId(platformId) ?: return QrStartUi("", null, "未知平台")
+                val channel = bridge.loginChannel(platform) ?: return QrStartUi("", null, "${platform.label} 暂不支持扫码登录")
+                var payload: QrPayload? = null
+                val failure =
+                    try {
+                        payload = channel.createQr()
+                        if (payload == null) channel.lastError() ?: "暂时无法获取二维码，请稍后重试" else null
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (throwable: Throwable) {
+                        throwable.message ?: "获取二维码失败"
+                    }
+                val created = payload
+                return if (created == null || failure != null) {
+                    QrStartUi("", null, failure ?: "暂时无法获取二维码")
+                } else {
+                    QrStartUi(key = created.key, bitmap = created.bitmap)
+                }
+            }
+
+            override suspend fun pollQr(
+                platformId: String,
+                key: String,
+            ): QrPollUi {
+                val platform = MusicPlatform.fromId(platformId) ?: return QrPollUi(QrStateUi.Failed, "未知平台")
+                val channel = bridge.loginChannel(platform) ?: return QrPollUi(QrStateUi.Failed, "该平台暂不支持扫码登录")
+                val status: QrLoginStatus =
+                    try {
+                        channel.checkQr(key)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (throwable: Throwable) {
+                        return QrPollUi(QrStateUi.Failed, throwable.message ?: "登录状态查询失败")
+                    }
+                return QrPollUi(
+                    state = status.state.toUi(),
+                    message = status.message,
+                    nickname = status.nickname,
+                )
+            }
+
+            override fun logout(platformId: String) {
+                val platform = MusicPlatform.fromId(platformId) ?: return
+                runCatching { bridge.loginChannel(platform)?.logout() }
+            }
+
+            override suspend fun stats(): StatsUi {
+                val stats: PlayStats = safe(PlayStats(0, 0, 0, 0, emptyList(), emptyList(), List(24) { 0 })) { bridge.stats() }
+                val hourly = stats.hourly.take(24).let { if (it.size < 24) it + List(24 - it.size) { 0 } else it }
+                return StatsUi(
+                    totalPlays = stats.totalPlays,
+                    todayMinutes = stats.todayMinutes,
+                    weekMinutes = stats.weekMinutes,
+                    streakDays = stats.streakDays,
+                    topSongs = stats.topSongs.map { StatRowUi(name = it.name, subtitle = it.artist, value = it.plays) },
+                    topArtists = stats.topArtists.map { StatRowUi(name = it.name, value = it.plays) },
+                    hourly = hourly,
+                    note = stats.note,
+                )
+            }
+
+            override suspend fun profile(): ProfileUi? =
+                safe(null) { bridge.profile() }?.let { ProfileUi(nickname = it.nickname, avatarUrl = it.avatarUrl, vip = it.vip) }
+        }
+    // endregion
+
+    // region settings
+    private val settingsPort =
+        object : SettingsPort {
+            override val preferences: StateFlow<UiPreferences> =
+                combine(
+                    snapshotFlow {
+                        OldPrefsSnapshot(
+                            lyricFont = state.lyricFont,
+                            showTranslation = state.showTranslation,
+                            wordByWord = state.wordByWord,
+                            weekGoalMinutes = state.weekGoalMinutes,
+                            wifiQuality = state.wifiQuality,
+                            mobileQuality = state.mobileQuality,
+                            prefetchNext = state.prefetchNext,
+                            waitForCache = state.waitForCache,
+                            audioCacheLimitMb = state.audioCacheLimitMb,
+                            reduceMotion = state.reduceMotion,
+                            searchHistory = state.searchHistory,
+                        )
+                    }.distinctUntilChanged(),
+                    expressiveUiPrefsFlow,
+                ) { old, own ->
+                    UiPreferences(
+                        themeMode = own.themeMode,
+                        dynamicColor = own.dynamicColor,
+                        coverColorMode = own.coverColorMode,
+                        motionMode = own.motionMode,
+                        lyricFont = old.lyricFont,
+                        showMiniLyrics = own.showMiniLyrics,
+                        playerCoverShape = own.playerCoverShape,
+                        lyricsImmersive = own.lyricsImmersive,
+                        showTranslation = old.showTranslation,
+                        wordByWord = old.wordByWord,
+                        weekGoalMinutes = old.weekGoalMinutes,
+                        wifiQuality = old.wifiQuality,
+                        mobileQuality = old.mobileQuality,
+                        prefetchNext = old.prefetchNext,
+                        waitForCache = old.waitForCache,
+                        audioCacheLimitMb = old.audioCacheLimitMb,
+                        searchHistory = old.searchHistory,
+                    )
+                }.stateIn(
+                    scope = scope,
+                    started = SharingStarted.Eagerly,
+                    initialValue = currentPreferences(),
+                )
+
+            override fun setThemeMode(mode: ThemeModeUi) {
+                updateExpressivePrefs { it.copy(themeMode = mode) }
+            }
+
+            override fun setDynamicColor(enabled: Boolean) {
+                updateExpressivePrefs { it.copy(dynamicColor = enabled) }
+            }
+
+            override fun setCoverColorMode(mode: CoverColorModeUi) {
+                updateExpressivePrefs { it.copy(coverColorMode = mode) }
+            }
+
+            override fun setMotionMode(mode: MotionModeUi) {
+                updateExpressivePrefs { it.copy(motionMode = mode) }
+            }
+
+            override fun setPlayerCoverShape(shapeId: String) {
+                updateExpressivePrefs { it.copy(playerCoverShape = shapeId) }
+            }
+
+            override fun setLyricsImmersive(enabled: Boolean) {
+                updateExpressivePrefs { it.copy(lyricsImmersive = enabled) }
+            }
+
+            override fun setLyricFont(sizeSp: Float) = bridge.setLyricFont(sizeSp)
+
+            override fun setShowMiniLyrics(enabled: Boolean) {
+                updateExpressivePrefs { it.copy(showMiniLyrics = enabled) }
+            }
+
+            override fun setShowTranslation(enabled: Boolean) = bridge.setShowTranslation(enabled)
+
+            override fun setWordByWord(enabled: Boolean) = bridge.setWordByWord(enabled)
+
+            override fun setWeekGoal(minutes: Int) = bridge.setWeekGoal(minutes)
+
+            override fun setWifiQuality(level: String) = bridge.setWifiQuality(level)
+
+            override fun setMobileQuality(level: String) = bridge.setMobileQuality(level)
+
+            override fun setPrefetchNext(enabled: Boolean) = bridge.setPrefetchNext(enabled)
+
+            override fun setWaitForCache(enabled: Boolean) = bridge.setWaitForCache(enabled)
+
+            override fun setAudioCacheLimit(mb: Int) = bridge.setAudioCacheLimitMb(mb)
+
+            override suspend fun cacheInfo(): CacheUi {
+                val info = bridge.cacheInfo()
+                return CacheUi(
+                    dataBytes = info.dataBytes,
+                    imageBytes = info.imageBytes,
+                    audioBytes = info.audioBytes,
+                    songCount = info.songCount,
+                )
+            }
+
+            override suspend fun clearCache(scope: CacheScopeUi) {
+                val legacyScope =
+                    when (scope) {
+                        CacheScopeUi.All -> CacheScope.All
+                        CacheScopeUi.Data -> CacheScope.Data
+                        CacheScopeUi.Images -> CacheScope.Images
+                        CacheScopeUi.Audio -> CacheScope.Audio
+                    }
+                bridge.clearCache(legacyScope)
+            }
+
+            override suspend fun fullSelfCheck(): List<SelfCheckRowUi> = bridge.fullSelfCheck().map { it.toUi() }
+
+            override suspend fun selfRepair(): List<SelfCheckRowUi> = bridge.selfRepair().map { it.toUi() }
+
+            override fun appVersion(): String = bridge.appVersion
+        }
+
+    private val scriptsPort =
+        object : ScriptsPort {
+            override val scripts: StateFlow<List<ScriptUi>> =
+                snapshotFlow { state.scripts.map { it.toUi() } }
+                    .stateIn(
+                        scope = scope,
+                        started = SharingStarted.Eagerly,
+                        initialValue = state.scripts.map { it.toUi() },
+                    )
+
+            override val catalogCommit: String = PDONE_CATALOG_COMMIT.take(7)
+
+            override val catalogSources: List<ScriptSourceUi> =
+                PdoneScriptSources.map { source ->
+                    ScriptSourceUi(
+                        id = source.id,
+                        name = source.name,
+                        url = source.url,
+                        sha256 = source.sha256,
+                    )
+                }
+
+            override fun openFilePicker() {
+                bridge.openScriptPicker()
+            }
+
+            override fun setEnabled(
+                id: String,
+                enabled: Boolean,
+            ) {
+                bridge.setScriptEnabled(id, enabled)
+            }
+
+            override fun remove(id: String) {
+                bridge.removeScript(id)
+            }
+
+            override fun loadSample() {
+                bridge.loadSampleScript()
+            }
+
+            override suspend fun importFromUrl(
+                url: String,
+                catalogId: String,
+                expectedSha256: String,
+            ): ScriptUi? = bridge.importScriptFromUrl(url, catalogId, expectedSha256)?.toUi()
+        }
+
+    private fun readExpressivePrefs(): ExpressivePrefs {
+        val theme =
+            runCatching { ThemeModeUi.valueOf(expressivePrefs.getString(KEY_THEME, ThemeModeUi.System.name) ?: "") }
+                .getOrDefault(ThemeModeUi.System)
+        val motion =
+            runCatching { MotionModeUi.valueOf(expressivePrefs.getString(KEY_MOTION, MotionModeUi.Full.name) ?: "") }
+                .getOrDefault(MotionModeUi.Full)
+        val dynamic = expressivePrefs.getBoolean(KEY_DYNAMIC_COLOR, false)
+        val showMiniLyrics = expressivePrefs.getBoolean(KEY_MINI_LYRICS, false)
+        val coverColor =
+            runCatching {
+                CoverColorModeUi.valueOf(expressivePrefs.getString(KEY_COVER_COLOR, CoverColorModeUi.Off.name) ?: "")
+            }.getOrDefault(CoverColorModeUi.Off)
+        return ExpressivePrefs(
+            themeMode = theme,
+            dynamicColor = dynamic,
+            coverColorMode = coverColor,
+            motionMode = motion,
+            showMiniLyrics = showMiniLyrics,
+            playerCoverShape = expressivePrefs.getString(KEY_PLAYER_COVER_SHAPE, "auto") ?: "auto",
+            lyricsImmersive = expressivePrefs.getBoolean(KEY_LYRICS_IMMERSIVE, false),
+        )
+    }
+
+    private fun updateExpressivePrefs(transform: (ExpressivePrefs) -> ExpressivePrefs) {
+        val next = transform(expressiveUiPrefsFlow.value)
+        expressiveUiPrefsFlow.value = next
+        expressivePrefs
+            .edit()
+            .putString(KEY_THEME, next.themeMode.name)
+            .putBoolean(KEY_DYNAMIC_COLOR, next.dynamicColor)
+            .putString(KEY_COVER_COLOR, next.coverColorMode.name)
+            .putString(KEY_MOTION, next.motionMode.name)
+            .putBoolean(KEY_MINI_LYRICS, next.showMiniLyrics)
+            .putString(KEY_PLAYER_COVER_SHAPE, next.playerCoverShape)
+            .putBoolean(KEY_LYRICS_IMMERSIVE, next.lyricsImmersive)
+            .apply()
+    }
+
+    private fun currentPreferences(): UiPreferences {
+        val own = expressiveUiPrefsFlow.value
+        return UiPreferences(
+            themeMode = own.themeMode,
+            dynamicColor = own.dynamicColor,
+            coverColorMode = own.coverColorMode,
+            motionMode = own.motionMode,
+            lyricFont = state.lyricFont,
+            showMiniLyrics = own.showMiniLyrics,
+            playerCoverShape = own.playerCoverShape,
+            lyricsImmersive = own.lyricsImmersive,
+            showTranslation = state.showTranslation,
+            wordByWord = state.wordByWord,
+            weekGoalMinutes = state.weekGoalMinutes,
+            wifiQuality = state.wifiQuality,
+            mobileQuality = state.mobileQuality,
+            prefetchNext = state.prefetchNext,
+            waitForCache = state.waitForCache,
+            audioCacheLimitMb = state.audioCacheLimitMb,
+            searchHistory = state.searchHistory,
+        )
+    }
+    // endregion
+
+    init {
+        scope.launch(Dispatchers.Main.immediate) {
+            snapshotFlow {
+                SessionSnapshot(
+                    current = state.currentSong,
+                    playing = state.playing,
+                    queue = state.playQueue.toList(),
+                    queueIndex = state.queueIndex,
+                    playMode = state.playMode,
+                    likedIds = state.likedIds,
+                    loggedIn = state.loggedIn,
+                    nickname = state.nickname,
+                    avatarUrl = state.avatarUrl,
+                    accounts = state.accounts.toList(),
+                    downloadedKeys = state.downloadedSongKeys.toSet(),
+                    motionReduced = state.motionReduced,
+                    heartMode = state.heartMode,
+                )
+            }.distinctUntilChanged().collect { snapshot ->
+                publishSession(snapshot)
+            }
+        }
+        scope.launch(Dispatchers.Main.immediate) {
+            snapshotFlow { state.positionMs to state.durationMs }
+                .distinctUntilChanged()
+                .collect { (positionMs, durationMs) ->
+                    progressFlow.value = PlaybackProgress(positionMs = positionMs, durationMs = durationMs)
+                }
+        }
+    }
+
+    private fun publishSession(snapshot: SessionSnapshot) {
+        val currentSong = snapshot.current
+        val currentUi = currentSong?.let { it.toUi() }
+        val queueUi = snapshot.queue.map { it.toUi() }
+        val accountsUi =
+            MusicPlatform.remote.map { platform ->
+                val account = snapshot.accounts.firstOrNull { it.platform == platform }
+                when {
+                    account != null -> {
+                        AccountUi(
+                            platformId = platform.id,
+                            label = platform.label,
+                            loggedIn = account.loggedIn,
+                            nickname = account.nickname,
+                            avatarUrl = account.avatarUrl,
+                        )
+                    }
+
+                    platform == MusicPlatform.Netease && snapshot.loggedIn -> {
+                        AccountUi(
+                            platformId = platform.id,
+                            label = platform.label,
+                            loggedIn = true,
+                            nickname = snapshot.nickname,
+                            avatarUrl = snapshot.avatarUrl,
+                        )
+                    }
+
+                    else -> {
+                        AccountUi(platformId = platform.id, label = platform.label)
+                    }
+                }
+            }
+        sessionFlow.value =
+            PlayerUiState(
+                current = currentUi,
+                isPlaying = snapshot.playing,
+                isLiked = currentSong != null && snapshot.likedIds.contains(currentSong.id),
+                queue = queueUi,
+                queueIndex = clampQueueIndex(queueUi.size, snapshot.queueIndex),
+                playMode = snapshot.playMode.toUi(),
+                loggedIn = snapshot.loggedIn,
+                nickname = snapshot.nickname,
+                avatarUrl = snapshot.avatarUrl,
+                accounts = accountsUi,
+                downloadedKeys = snapshot.downloadedKeys,
+                motionReduced = snapshot.motionReduced,
+                heartMode = snapshot.heartMode,
+            )
+    }
+
+    private data class ExpressivePrefs(
+        val themeMode: ThemeModeUi,
+        val dynamicColor: Boolean,
+        val coverColorMode: CoverColorModeUi,
+        val motionMode: MotionModeUi,
+        val showMiniLyrics: Boolean,
+        val playerCoverShape: String,
+        val lyricsImmersive: Boolean,
+    )
+
+    private data class OldPrefsSnapshot(
+        val lyricFont: Float,
+        val showTranslation: Boolean,
+        val wordByWord: Boolean,
+        val weekGoalMinutes: Int,
+        val wifiQuality: String,
+        val mobileQuality: String,
+        val prefetchNext: Boolean,
+        val waitForCache: Boolean,
+        val audioCacheLimitMb: Int,
+        val reduceMotion: Boolean,
+        val searchHistory: List<String>,
+    )
+
+    private data class SessionSnapshot(
+        val current: Song?,
+        val playing: Boolean,
+        val queue: List<Song>,
+        val queueIndex: Int,
+        val playMode: PlayMode,
+        val likedIds: Set<Long>,
+        val loggedIn: Boolean,
+        val nickname: String?,
+        val avatarUrl: String?,
+        val accounts: List<com.kyant.backdrop.catalog.appstore.music.PlatformAccount>,
+        val downloadedKeys: Set<String>,
+        val motionReduced: Boolean,
+        val heartMode: Boolean,
+    )
+
+    private companion object {
+        const val KEY_THEME = "theme_mode"
+        const val KEY_DYNAMIC_COLOR = "dynamic_color"
+        const val KEY_COVER_COLOR = "cover_color_mode"
+        const val KEY_MOTION = "motion_mode"
+        const val KEY_MINI_LYRICS = "mini_player_lyrics"
+        const val KEY_PLAYER_COVER_SHAPE = "player_cover_shape"
+        const val KEY_LYRICS_IMMERSIVE = "lyrics_immersive"
+    }
+}

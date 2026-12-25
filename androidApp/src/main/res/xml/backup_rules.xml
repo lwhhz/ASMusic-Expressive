@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and below Auto Backup rules. Keystore-encrypted credentials and the
+     debug-only external cookie recovery file are never included in backups. -->
+<fullBackupContent xmlns:android="http://schemas.android.com/apk/res/android">
+    <exclude domain="sharedpref" path="music_credentials.xml" />
+    <exclude domain="file" path="cookie.txt" />
+    <exclude domain="external" path="cookie.txt" />
+</fullBackupContent>

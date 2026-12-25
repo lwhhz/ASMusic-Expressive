@@ -1,0 +1,45 @@
+package com.kyant.backdrop.catalog
+
+import com.kyant.backdrop.catalog.appstore.music.MusicPlatform
+import com.kyant.backdrop.catalog.appstore.music.Song
+import org.json.JSONObject
+
+/**
+ * 音源脚本取流的纯规则（从 [MusicBridgeImpl.resolveStream] / [MusicBridgeImpl.probeUrl] /
+ * [MusicBridgeImpl.resolveCandidates] 抽出）：
+ * - 探测结果判定：任何 2xx / 3xx 都算可用；416 表示 Range 不被支持，需要改用 HEAD 再探一次；
+ * - 候选排序：丢弃空链接，按延迟升序，去重；
+ * - 脚本检索协议用的歌曲 JSON：本地歌曲不需要脚本解析（返回 null）；平台内真实 ID 为空时
+ *   回落到歌曲 id，并同时写入 sourceId / songmid / hash 三个字段。
+ */
+internal object StreamCandidatePolicy {
+    fun isAcceptableProbeCode(code: Int?): Boolean = code != null && code in 200..399
+
+    fun shouldRetryWithHead(code: Int?): Boolean = code == 416
+
+    fun orderCandidates(results: List<NodeScriptResult>): List<String> =
+        results
+            .filter { !it.url.isNullOrBlank() }
+            .sortedBy { it.latencyMs }
+            .mapNotNull { it.url }
+            .distinct()
+
+    fun songQuery(song: Song): String? {
+        if (song.platform == MusicPlatform.Local) return null
+        val sourceId = song.sourceId.ifBlank { song.id.toString() }
+        return JSONObject()
+            .put("id", song.id)
+            .put("name", song.name)
+            .put("artist", song.artist)
+            .put("album", song.album)
+            .put("duration", song.durationMs)
+            .put("cover", song.coverUrl ?: "")
+            // 多平台：脚本协议用 source 选平台（wy/tx/kg），用平台内真实 ID 检索。
+            .put("source", song.platform.id)
+            .put("sourceId", sourceId)
+            .put("songmid", sourceId)
+            .put("hash", sourceId)
+            .put("albumId", song.albumId)
+            .toString()
+    }
+}

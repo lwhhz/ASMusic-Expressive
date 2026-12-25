@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ cloud backup and device-to-device transfer rules. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="music_credentials.xml" />
+        <exclude domain="file" path="cookie.txt" />
+        <exclude domain="external" path="cookie.txt" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="music_credentials.xml" />
+        <exclude domain="file" path="cookie.txt" />
+        <exclude domain="external" path="cookie.txt" />
+    </device-transfer>
+</data-extraction-rules>

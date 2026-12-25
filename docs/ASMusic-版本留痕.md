@@ -1,0 +1,69 @@
+# ASMusic 版本留痕约定
+
+2026-11-22 · 首次建立。此前所有改动只能靠文档记录，无法 diff 回溯；本文件定义此后所有整改的留痕方式。
+
+## 1. 仓库现状
+
+| 项 | 值 |
+|---|---|
+| 位置 | 工作区根目录（`D:\AI项目\ASMusic-1.3.68`） |
+| 初始化 | 2026-11-22，`git init -b main`，仅本地，**无远端** |
+| 基线提交 | `293bdc8` `chore: 建立版本留痕基线（阶段 0–3 成果快照）` |
+| 跟踪文件 | 937 个（基线 293bdc8 为 935，加入本文件与回归清单后为 937）；含 Node 运行时 .so 三件套 |
+| 仓库体积 | `.git` 约 38 MB |
+| 行尾处理 | `core.autocrlf=false`，以工作区原样入库 |
+
+## 2. 什么入库
+
+- 源码：`app/`、`androidApp/`、`backdrop/`、`server/`、`iosApp/`、`web/`
+- 文档：`docs/`（阶段文档、复核、回归清单）
+- 脚本：`scripts/`（构建与测量脚本，含 `measure-stage3*.sh`）
+- 设计资源：`artworks/`、图标与截图资源
+- 构建配置：`build.gradle.kts`、`settings.gradle.kts`、`gradle/`、`gradle.properties`、`.gitattributes`、`.gitignore`
+
+## 3. 什么不入库
+
+| 排除项 | 原因 |
+|---|---|
+| `artifacts/` | APK、截图、原始 gfxinfo 抓取，约 1.5 GB；按 [测量数据说明](<../artifacts/stage3-measure/README.md>) 复跑即可 |
+| `build/`、`*/build/`、`.gradle/`、`.kotlin/` | 构建产物与缓存 |
+| `keys/`、`local.properties` | 签名材料与本机 SDK 路径 |
+| `.idea/`、`.vscode/` | IDE 配置 |
+
+## 4. 提交约定
+
+- **一个小批次一次提交**：一次只包含一个可验收的改动（例如"本地歌单改惰性列表"），不要把多个不相关改动混在一起。
+- **消息格式**：`type(scope): 摘要`，type 取 `feat`、`fix`、`perf`、`refactor`、`docs`、`test`、`chore`。
+- **性能类提交必须带对照**：消息正文里写清改动前后的关键读数，并注明设备显示模式（60 Hz / 120 Hz）与构建类型（调试包 / 接近发布包）。原因见[阶段 3 复核第 5.1 节](<ASMusic-阶段3-性能基线复核.md>)。
+- **验收记录**：阶段级验收写在 `docs/ASMusic-阶段N-*.md`，提交消息引用该文档路径。
+- **不做的事**：不 amend 已作为验收依据的提交；不在同一个提交里同时改文档与无关代码（除非该文档就是这次改动的说明）。
+
+## 5. 如何复核一次改动
+
+```bash
+git log --oneline                     # 看批次顺序
+git show --stat 293bdc8               # 看某个提交包含哪些文件
+git diff 293bdc8 HEAD -- app/src      # 只看某目录的累计改动
+git log -p -- androidApp/src/main/java/com/kyant/backdrop/catalog/MusicBridgeImpl.kt
+```
+
+## 6. 已知冲突（需要决策）
+
+`.gitattributes` 只有一行注释："仓库不使用 Git LFS：Node 运行时 .so 由 scripts/fetch-node-libs.sh 下载，不入库。"
+而 `.gitignore` 里的注释写的是"三个 .so 必须入库，否则 clone 下来 JS 音乐源整体不可用"。
+
+两处说法相反。**2026-11-22 决定：三个 .so 保留入库**（完整性优先，仓库因此约 38 MB），`.gitattributes` 的注释已同步改为同一说法。若日后改为脚本获取：
+
+```bash
+git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
+  androidApp/src/main/jniLibs/arm64-v8a/libnode_exec.so \
+  androidApp/src/main/jniLibs/arm64-v8a/libc++_shared.so
+```
+
+并在 `.gitignore` 增加对应规则、同步修正两处注释。需要你确认后再执行。
+
+## 7. 限制与建议
+
+- **无远端**：磁盘损坏即丢失全部历史。建议至少定期 `git bundle create` 备份到另一块盘，或建私有远端。
+- **证据不在仓库里**：`artifacts/` 只在磁盘上；如果换机器或清理磁盘，阶段 0–3 的截图与原始抓取会丢失。重要证据建议另存。
+- 仓库含 47 MB 二进制，`git clone` 会比纯源码慢；如需瘦身见第 6 节。

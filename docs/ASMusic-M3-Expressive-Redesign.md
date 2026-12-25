@@ -860,4 +860,38 @@ classic 已废弃，不再作为性能或体验对照基线。
 ### 31.4 自查评审与下一批
 - 扩展性：不可用是 `TrackUi` 的数据状态，`TrackRow` 无来源分支；本地 URI 规则集中在 `LocalPlaybackPolicy`，`SharedMusic` 与歌单行探测复用同一规则；自动跳过防循环为纯逻辑可单测。
 - 局限：行级不可读探测对 SAF 文档逐个 `openAssetFileDescriptor`（仅在打开歌单详情时于 IO 线程执行，超大歌单会有相应耗时）；自动跳过的「是否前进」依赖 `st.currentSong` / `queueIndex` 的同步变化，顺序播放到最后一首或队列仅一首时只提示不循环；`isTreeUri` 收紧后仅影响把带 `/document/...` 的 URI 当树 URI 的旧（错误）用法，既有合法 tree URI 调用不受影响。
-- 下一批：任务 2 真机验收（`e91fb0f` 连接后）与 APK 重构建——覆盖多级子目录递归、取消 / 无权限 / 空目录 / 损坏文件结果、强杀重启后直接播放、撤销授权后「文件不可用」行显示与播放全部自动跳过、重新授权入口、适配后显示信息与重启保留；通过后按发布流程重构建并更新留痕。
+- 下一批：任务 2 真机验收与 APK 重构建（实际使用 PLK110，序列号 `3B15AV00WL600000`）——覆盖多级子目录递归、取消 / 无权限 / 空目录 / 损坏文件结果、强杀重启后直接播放、撤销授权后「文件不可用」行显示与播放全部自动跳过、重新授权入口、适配后显示信息与重启保留；通过后按发布流程重构建并更新留痕，详见第 32 节。
+
+## 32. 任务 2 真机验收、缺陷修复与 1.4.0-pre.6-expressive Release（2026-12-25）
+
+### 32.1 真机验收（PLK110，序列号 `3B15AV00WL600000`）
+- 设备：`3B15AV00WL600000`（PLK110，Android 17 / API 37，1080×2354，density 480），Debug 包验收后再覆盖安装 Release 包；未使用此前文档中的 `e91fb0f`。
+- 测试素材：在 `/sdcard/Music/ASMusicAccept` 建立多级目录，从用户既有 `/sdcard/Music/ASMusic` 拷贝 4 首真实 MP3（ID3 无标题 / 歌手，走文件名解析），按 `TrackFileNameParser` 约定 `歌手 - 歌名` 重命名为根级 `ReoNa - Amore.mp3`、`一级/子目录A/YOASOBI - 勇者.mp3`、`一级/子目录A/再下一级/星野源 - 喜劇.mp3`、`一级/子目录B/milet - Anytime Anywhere.mp3`；另放非音频 `一级/说明.txt`、`空目录/readme.txt` 与 8192 B 随机字节的 `损坏/未知歌手 - 坏文件.mp3`。
+- 选择器与扫描：
+  - 系统目录选择器取消 → 流程页「已取消选择文件夹，未创建歌单」+ 重新选择 / 返回。
+  - 选 `空目录` → 「没有找到音频…已跳过 1 项非音频或不可读内容」。
+  - 选 `ASMusicAccept` → 递归发现 5/5 首音频、跳过 2 项非音频；「已读取 5 首，1 首回退文件名信息」；创建歌单 `ASMusicAccept`，`files/user_data/local_playlists.json` 顶层 `{"v":[...]}`，`meta.folderTreeUri`、`folderLastScanStatus=ok`、适配统计与 `platform=Local`、`sourceId` 为授权树内 SAF 文档 URI。
+- 重扫：重命名文件后「重新扫描」结果「保留 0 首，新增 5 首，移除 5 首；已跳过 2 项」，歌曲 URI / 元数据更新。
+- 联网适配（创建后自动与手动各一次）：均 **2/5 匹配**（`Amore`→ReoNa/Amore、`勇者`→YOASOBI/勇者，写入专辑与网易云封面）；`喜劇`/星野源、`Anytime Anywhere`/milet、坏文件/未知歌手未匹配并保留本地信息；状态「5 首歌曲 · 部分未匹配」，强杀重启后保留。
+- SAF 播放（MediaSession 验证 `state=PLAYING`、position 递增、metadata 正确）：`Amore`、`勇者`、`Anytime Anywhere`、`喜劇` 均可由 ExoPlayer 播放，上一首 / 下一首 / 播放全部正常；损坏文件触发 ExoPlayer 错误后自动跳到下一首（列尾回环 `Amore`），修复 A 后显示 Snackbar「《坏文件》文件不可用，已自动跳过」。
+- 强杀重启（`am force-stop`）：歌单卡片 / 详情、适配信息与封面保留；无需重选目录；修复 B 后冷启动直接点恢复的当前曲目或其它曲目均可起播。
+- 文件移出授权树（单文件 `喜劇` 及整目录隐藏）：行副标题前缀「文件不可用 · …」；播放全部自动跳过，全部不可用时停止（MediaSession `state=NONE`）并显示 Snackbar「文件不可用，请重新扫描或重新授权」。
+- 授权失效与重新授权：adb 无直接撤销系统 SAF 持久授权的命令且 `run-as` 无法读取 `/sdcard`，通过改写 `local_playlists.json` 的 `folderTreeUri` 为不存在的 `tree/primary%3AMusic%2FASMusicMissing` 模拟撤销——详情页显示横幅「文件夹授权已失效，歌曲暂时不可用；请在歌单菜单中点击「重新授权」」，落盘 `folderLastScanStatus=permissionRevoked`（此时行未标不可用是系统仍持有真实授权导致的模拟残留）；随后经「歌单管理 → 重新授权 →」系统选择器重选 `ASMusicAccept`，结果「已更新文件夹授权《ASMusicAccept》：保留 5 首，新增 0 首，移除 0 首；已跳过 2 项」，`meta` 恢复真实 `treeUri`、`folderLastScanStatus=ok`、`folderAdaptStatus=partial`，横幅消失且播放恢复。
+- 歌单管理与清理：重命名为 `ASMusicAccept2` 成功落盘并显示 Snackbar「已重命名为《ASMusicAccept2》」；删除歌单成功（JSON 变空数组、Snackbar「已删除歌单《ASMusicAccept2》」）；已删除设备测试目录 `/sdcard/Music/ASMusicAccept`，用户原有 `/sdcard/Music/ASMusic` 20 个文件未改动。
+
+### 32.2 真机验收发现并修复的缺陷
+- 修复 A（宿主 toast 未显示在 Expressive Snackbar）：`MusicBridgeImpl.showToast` 仅写 `MusicState.toast`，Expressive UI 未消费。`MusicPorts` 新增 `messages: Flow<String> = emptyFlow()`；`ExpressiveApp` 以 `LaunchedEffect(ports)` 收集并调用 `controller.showMessage(it)`；`LegacyMusicAdapter` 用 `MutableSharedFlow<String>` 配合 `snapshotFlow { state.toast }`（读到后清空）接入；新增 Robolectric 测试 `ExpressiveAppRobolectricTest.hostMessageFromPortsShowsSnackbar`。真机复测坏文件跳过与全部不可用 Snackbar 可见。
+- 修复 B（冷启动恢复的当前曲目无法起播）：`MusicBridgeImpl.playFrom` 在 `QueueEntryPolicy.shouldResumeInsteadOfRestart` 分支原先直接 `player.toggle()`；进程重启后 `MusicPlayer` 尚无 media item，`player.play()` 空转。改为 `if (!st.playing) toggle()`，走 `PlaybackToggleHandler` 的 `start(song)` 重起播链路与 pendingSeek。真机验证冷启动后点恢复曲目可播、点坏文件自动跳到 `Amore` 并提示跳过、点 `喜劇` 正常播放、全部不可用时停止并提示重新扫描 / 重新授权。
+- 说明：真实系统选择器返回 `PermissionDenied` 未能在真机 UI 触发，由既有单测覆盖；真实系统层 SAF 授权撤销未通过 adb 触发，采用元数据模拟撤销 + 真实重新授权流程验证。
+
+### 32.3 版本、验证与 Release 产物
+- 版本号：`androidApp/build.gradle.kts` `versionCode` 86 → 87，`versionName` `1.4.0-pre.5-expressive` → `1.4.0-pre.6-expressive`（任务 1–2 全部改动均在 pre.5 之后，故升为 pre.6）；`README.md` 同步。
+- 最终门禁（修复 B 后）：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest` **138 项**（+1）、`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest` **267 项** 全通过（0 失败）。
+- Release 构建：`:androidApp:assembleRelease` 成功，`lintVitalRelease` 0 errors / 0 warnings；unsigned 23,978,361 B 经 `zipalign -p 4` 对齐后用 Android 调试证书（别名 `androiddebugkey`，SHA-256 `7c81667e8bdc2adc769112a4a5728ed3ce2c6830820d417bee8d056881f4e3fa`）签名，产物 `dist/ASMusic-1.4.0-pre.6-expressive-arm64.apk` 23,993,008 B、SHA-256 `96cb635b1e695c1536cd9440af4a9c97bc69582be06cffe010162d73501046c7`，包名 `com.asmusic.app.expressive`、versionCode 87 / `1.4.0-pre.6-expressive`，仅 `arm64-v8a`（6 个 so：`libandroidx.graphics.path`、`libc++_shared`、`libdatastore_shared_counter`、`libnode`、`libnode_exec`、`libquickjs`）。
+- Release 真机覆盖安装（`3B15AV00WL600000`）：`adb install -r` 保留数据成功；`dumpsys package` 确认 `versionCode=87`、`versionName=1.4.0-pre.6-expressive`；冷启动进入首页、用户数据正常、logcat 无 `FATAL EXCEPTION`；在 Release 包上旧测试队列残留触发「文件不可用，请重新扫描或重新授权」Snackbar（确认本地不可用提示在 R8 包生效），随后播放每日精选 MediaSession `PLAYING`、暂停后 `PAUSED`，播放队列已替换为正常在线歌单。
+- 附件与留痕：`dist/` 更新 `ASMusic-1.4.0-pre.6-expressive-arm64.apk`、`.apk.idsig`、`ASMusic-1.4.0-pre.6-expressive-source.zip`、`RELEASE_NOTES.md`、`SHA256SUMS.txt`；`docs/ASMusic-版本留痕.md` 第 16 节；提交并带本地代理推送 `origin main` 与 tag `v1.4.0-pre.6-expressive`。
+
+### 32.4 自查评审与下一批
+- 扩展性：真机验收未改变既有扩展结构；修复 A 让宿主消息经 `MusicPorts.messages` 通用流进入 UI Snackbar，不依赖具体来源；修复 B 复用既有 `toggle()` 重起播链路，无新增分支。
+- 局限：`TrackFileNameParser` 仍约定 `歌手 - 歌名`，下载文件名 `歌名 - 歌手` 会被反解析（既有取舍，后续如需可单独评估）；SAF 逐行可读探测与自动跳过仍受限于系统授权状态；系统 `PermissionDenied` 选择器结果与真实撤销授权只有单测覆盖，真机用元数据模拟替代。
+- 下一批：按总计划推进 **任务 3：导入歌单分享链接，转换为本地歌单并自动匹配平台可播歌曲**（`PlaylistLinkResolverRegistry` + 扩展 `TrackMetadataMatcher` + 通用导入流程与结果页，先探测并固化网易云 / QQ / 酷狗公开歌单 fixture）。

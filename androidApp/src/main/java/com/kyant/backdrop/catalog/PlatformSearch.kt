@@ -11,52 +11,63 @@ import java.net.URLEncoder
  * 走内置 Node 服务的搜索客户端（M3/T8）。
  *
  * 只做「上游 JSON → Song」的映射：
- *  - QQ 的 songmid、酷狗的 FileHash 都是字符串，统一折成合成 id（见 syntheticSongId）；
+ *  - QQ 搜索走 asmusic-host 的 `/asmusic/search`（musicu.fcg，需 `/asmusic/restore`
+ *    同步到 Node 的登录 cookie）；`file.media_mid` 写入 platformExtra（取流 mediaId），
+ *    songmid 写入 sourceId；
+ *  - 酷狗搜索走 `/search`，登录 cookie 与设备 dfid 通过 Authorization 头传入（不进 URL 日志）；
  *  - 上游字段名不稳定/有多个版本，因此每个字段都带候选键兜底。
  */
 internal object NodeSearch {
     private const val QQ_BASE = "http://127.0.0.1:32124"
     private const val KG_BASE = "http://127.0.0.1:32125"
+    private const val QQ_CODE_LOGIN_REQUIRED = 2001
+    private const val QQ_LOGIN_REQUIRED_MESSAGE = "QQ 音乐搜索需要先登录，请先在账号页登录 QQ 音乐"
+    private val highlightTag = Regex("</?em>", RegexOption.IGNORE_CASE)
 
     /** Returns null when the local service or upstream request failed; empty list is a real no-result. */
     suspend fun qq(
         keyword: String,
         limit: Int = 20,
     ): List<Song>? {
-        val url =
-            QQ_BASE + "/getSearchByKey?key=" + encode(keyword) +
-                "&limit=" + limit + "&page=1&catZhida=1"
-        val json = NodeHttp.get(url) ?: return null
-        val list =
-            json
-                .optJSONObject("response")
-                ?.optJSONObject("data")
-                ?.optJSONObject("song")
-                ?.optJSONArray("list") ?: return null
+        // musicu.fcg 的请求体（comm 登录字段）由 asmusic-host 组装：cookie 只在 Node 侧，
+        // 避免把登录凭据再复制一份到搜索调用方。
+        val body = JSONObject().put("keyword", keyword).put("limit", limit).toString()
+        val json = NodeHttp.postJson(QQ_BASE + "/asmusic/search", body) ?: return null
+        val code = json.optInt("code", -1)
+        if (code == QQ_CODE_LOGIN_REQUIRED) throw PlatformSearchException(QQ_LOGIN_REQUIRED_MESSAGE)
+        if (code != 0) return null
+        return parseQqSearch(json.optJSONObject("data"))
+    }
+
+    /** 解析 musicu.fcg 的 `req.data`（`body.item_song[]`）；结构缺失返回 null。 */
+    internal fun parseQqSearch(data: JSONObject?): List<Song>? {
+        val list = data?.optJSONObject("body")?.optJSONArray("item_song") ?: return null
         val songs = ArrayList<Song>(list.length())
         for (i in 0 until list.length()) {
             val o = list.optJSONObject(i) ?: continue
-            val mid = o.optString("songmid").ifBlank { o.optString("songmid") }
+            val mid = firstNonBlank(o, "mid", "songmid")
             if (mid.isBlank()) continue
-            val albumMid = o.optString("albummid")
+            val album = o.optJSONObject("album")
+            val albumMid = firstNonBlank(album, "mid", "albummid").ifBlank { o.optString("albummid") }
             val cover =
-                if (albumMid.isBlank()) {
-                    null
-                } else {
-                    "https://y.gtimg.cn/music/photo_new/T002R300x300M000" + albumMid + ".jpg"
+                albumMid.takeIf { it.isNotBlank() }?.let {
+                    "https://y.gtimg.cn/music/photo_new/T002R300x300M000$it.jpg"
                 }
+            // 取流（/getMusicPlay）必须传 mediaId=file.media_mid，不能用 songmid 兜底，
+            // 缺失时才退回 songmid（与旧缓存格式保持可解析）。
+            val mediaMid = firstNonBlank(o.optJSONObject("file"), "media_mid").ifBlank { mid }
             val seconds = o.optLong("interval", 0L)
             songs +=
                 Song(
                     id = syntheticSongId(MusicPlatform.QQMusic, mid),
-                    name = o.optString("songname").ifBlank { o.optString("title") },
-                    artist = singersOf(o).ifBlank { o.optString("singername") },
-                    album = o.optString("albumname"),
+                    name = clean(firstNonBlank(o, "name", "title", "songname")),
+                    artist = clean(singersOf(o)).ifBlank { clean(o.optString("singername")) },
+                    album = clean(firstNonBlank(album, "name", "title")).ifBlank { clean(o.optString("albumname")) },
                     durationMs = if (seconds > 0) seconds * 1000L else 210_000L,
                     coverUrl = cover,
                     platform = MusicPlatform.QQMusic,
                     sourceId = mid,
-                    platformExtra = o.optString("songid"),
+                    platformExtra = mediaMid,
                     albumSourceId = albumMid,
                     artistSourceId = firstSingerMid(o),
                 )
@@ -68,10 +79,17 @@ internal object NodeSearch {
     suspend fun kugou(
         keyword: String,
         limit: Int = 20,
+        cookie: String? = null,
     ): List<Song>? {
         val url = KG_BASE + "/search?keywords=" + encode(keyword) + "&limit=" + limit
-        val json = NodeHttp.get(url) ?: return null
-        val list: JSONArray = json.optJSONObject("data")?.optJSONArray("lists") ?: return null
+        // 酷狗 Node 上游会把 Authorization 头解析进 query.cookie，登录 token 与 dfid 都从这里走。
+        val headers = cookie?.takeIf { it.isNotBlank() }?.let { mapOf("Authorization" to it) }.orEmpty()
+        val json = NodeHttp.get(url, headers) ?: return null
+        return parseKugouSearch(json)
+    }
+
+    internal fun parseKugouSearch(json: JSONObject?): List<Song>? {
+        val list: JSONArray = json?.optJSONObject("data")?.optJSONArray("lists") ?: return null
         val songs = ArrayList<Song>(list.length())
         for (i in 0 until list.length()) {
             val o = list.optJSONObject(i) ?: continue
@@ -102,8 +120,14 @@ internal object NodeSearch {
         return arr.optJSONObject(0)?.optString("mid").orEmpty()
     }
 
-    /** 酷狗歌手 id：优先 SingerId，其次 Singers JSON 里的第一个 id。 */
+    /** 酷狗歌手 id：SingerId 在 /search 里是数字数组，其次 Singers JSON 里的第一个 id。 */
     private fun kgArtistId(o: JSONObject): String {
+        o.optJSONArray("SingerId")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val id = arr.optString(i).trim()
+                if (id.isNotBlank()) return id
+            }
+        }
         val direct = firstNonBlank(o, "SingerId")
         if (direct.isNotBlank()) return direct
         val raw = firstNonBlank(o, "Singers")
@@ -132,15 +156,17 @@ internal object NodeSearch {
         val image = firstNonBlank(o, "Image", "AlbumImage", "imgurl")
         if (image.isBlank()) return null
         // 酷狗返回的是模板 URL：http://imge.kugou.com/stdmusic/{size}/...，
-        // 必须把 {size} 换成具体档位，否则客户端拿到的是带花括号的非法地址（封面显示不出来）。
+        // 必须把 {size} 换成具体档位并升 https（全局明文 HTTP 被拦截，http 封面加载不出来）。
         val sized = image.replace("{size}", "240")
-        return if (sized.startsWith("http")) sized else "https://imge.kugou.com/stdmusic/240/" + sized
+        val upgraded = if (sized.startsWith("http://")) "https://" + sized.removePrefix("http://") else sized
+        return if (upgraded.startsWith("https://")) upgraded else "https://imge.kugou.com/stdmusic/240/" + upgraded
     }
 
     private fun firstNonBlank(
-        o: JSONObject,
+        o: JSONObject?,
         vararg keys: String,
     ): String {
+        if (o == null) return ""
         keys.forEach { key ->
             val value = o.optString(key)
             if (value.isNotBlank()) return value
@@ -158,6 +184,9 @@ internal object NodeSearch {
         }
         return 0L
     }
+
+    /** musicu.fcg 的 highlight=1 会给歌名/专辑名包 `<em>`，展示前统一剥掉。 */
+    private fun clean(value: String): String = value.replace(highlightTag, "").trim()
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 }

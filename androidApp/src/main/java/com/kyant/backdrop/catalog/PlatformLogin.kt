@@ -232,10 +232,13 @@ internal class NodeQrChannel(
         }
     }
 
-    /** 尽力而为：拿不到昵称/头像不影响登录成功。 */
+    /** 尽力而为：拿不到昵称/头像不影响登录成功。凭据走 Authorization 头，避免进访问日志。 */
     private suspend fun fetchKugouProfile(credential: String): Pair<String?, String?>? {
-        val encoded = URLEncoder.encode(credential, "UTF-8")
-        val json = NodeHttp.get(baseUrl + "/user/detail?cookie=" + encoded) ?: return null
+        val json =
+            NodeHttp.get(
+                baseUrl + "/user/detail",
+                mapOf("Authorization" to credential),
+            ) ?: return null
         val data = json.optJSONObject("data") ?: return null
         val nickname = data.optString("nickname").takeIf { it.isNotBlank() }
         val avatar = data.optString("pic").takeIf { it.isNotBlank() }
@@ -273,7 +276,10 @@ internal object NodeHttp {
             NodeProcess.authToken?.let { header(TOKEN_HEADER, it) }
         }
 
-    suspend fun get(url: String): JSONObject? =
+    suspend fun get(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+    ): JSONObject? =
         withContext(Dispatchers.IO) {
             runCatching {
                 client
@@ -282,6 +288,7 @@ internal object NodeHttp {
                             .Builder()
                             .url(url)
                             .get()
+                            .apply { headers.forEach { (name, value) -> header(name, value) } }
                             .authorized()
                             .build(),
                     ).execute()

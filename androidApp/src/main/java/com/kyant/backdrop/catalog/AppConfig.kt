@@ -612,7 +612,21 @@ class AppConfig(
             prefs.edit().putString("scripts", arr.toString()).apply()
         }
 
+    /**
+     * 酷狗设备标识 dfid（`/register/dev` 返回，24 位）。
+     *
+     * 取流 `/song/url` 必须随 cookie 携带 dfid，否则上游返回 errcode=20028；
+     * 它不是登录凭据，但需要跨启动复用，所以存普通偏好而不是 Keystore。
+     */
+    var kgDfid: String?
+        get() = prefs.getString(KEY_KG_DFID, null)?.trim()?.takeIf { it.isNotBlank() }
+        set(value) {
+            val next = value?.trim()?.takeIf { it.isNotBlank() }
+            if (next == null) prefs.edit().remove(KEY_KG_DFID).apply() else prefs.edit().putString(KEY_KG_DFID, next).apply()
+        }
+
     private companion object {
+        const val KEY_KG_DFID = "kg_dfid_v1"
         const val SECRET_COOKIE = "cookie"
         const val SECRET_COOKIE_TX = "cookie_tx"
         const val SECRET_COOKIE_KG = "cookie_kg"

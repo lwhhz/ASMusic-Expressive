@@ -146,6 +146,7 @@ internal class SearchAggregator(
         // v8：上一版酷狗封面是未替换 {size} 的模板 URL，换 key 强制重取。
         // v9：上一版结果没有平台的专辑/歌手标识（T18），换 key 强制重取。
         // v10：结果开始带平台专辑/艺人分组（T18f），换 key 强制重取。
+        // v11：QQ 搜索切到 musicu.fcg（platformExtra 改为 media_mid，取流要用），换 key 强制重取。
         val cacheKey = CACHE_KEY_PREFIX + targets.joinToString("+") { it.id } + ":" + q.lowercase()
         readCache(cacheKey)?.let { cached ->
             val value = searchFromJson(cached)
@@ -233,7 +234,7 @@ internal class SearchAggregator(
         }
 
     companion object {
-        private const val CACHE_KEY_PREFIX = "search10:"
+        private const val CACHE_KEY_PREFIX = "search11:"
         private const val NODE_TIMEOUT_MS = 15_000L
         private const val FAST_TIMEOUT_MS = 3_500L
         private const val QQ_ERROR = "QQ 音乐搜索失败，请检查网络或本地服务"

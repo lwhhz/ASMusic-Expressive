@@ -949,3 +949,27 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 自动化：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（24 套件 / **159 项**，0 失败）、`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest`（57 套件 / **318 项**，0 失败）全通过；修复提交 `fix(expressive): 修复导入页键盘双倍边衬并恢复最近搜索标准标签`。
 - 真机：debug 包（同 versionCode 88 / pre.7 版本名）`adb install -r` 保留数据；截图与 UI dump 确认两项修复；探测期间临时文件与 `adb forward` 已清理，未改业务代码。
 - 下一批：**4.4.1 登录态修复**（酷狗 `cookie_kg` 透传到搜索/取流/详情、`/register/dev` 获取并持久化 `dfid`、登录态恢复测试；QQ restore 已验证可用，补 search comm 登录字段），随后进入 4.4.2 搜索/详情与 4.4.3 取流/音质。
+
+## 35. 任务 4 进行中：4.4.1 登录态修复（2026-12-25）
+
+### 35.1 改动摘要
+- **QQ 搜索接入 musicu.fcg 登录字段**：`music-api-host/asmusic-host.js` 新增 `POST /asmusic/search`，在 Node 侧读取 `/asmusic/restore` 同步到 `global.userInfo` 的 cookie，解析 `qq` / `qqmusic_key`（或 `qm_keyst`）并组装 `comm.qq` / `comm.authst` / `comm.tmeLoginType`（非 `W_X_` 开头为 `2`）、随机 36 位 `QIMEI36`，`req` 为 `music.search.SearchCgiService / DoSearchForQQMusicMobile`（`searchid/search_type=0/num_per_page/page_num/highlight=1/grp=1`），并附完整 Cookie 头与 Referer/Origin；返回上游 `req`（`code/data.body.item_song[]`）。`PlatformSearch.kt` 删掉失效的 `/getSearchByKey` 调用，改 `POST /asmusic/search`：`code=2001` 抛 `PlatformSearchException("QQ 音乐搜索需要先登录，请先在账号页登录 QQ 音乐")`，其余非 0 返回 null；解析新 schema 时剥离 `<em>`，`file.media_mid` 写入 `Song.platformExtra`（其余字段：`sourceId=mid`、`albumSourceId=album.mid`、`artistSourceId=singer[0].mid`、封面 `T002R300x300M000<albummid>.jpg` HTTPS）。因缓存里的 QQ `platformExtra` 与封面字段变化，`SearchAggregator` 聚合缓存 key 前缀 `search10:` → `search11:`。
+- **酷狗 dfid 注册、持久化与 cookie 透传**：`AppConfig` 新增 `kgDfid`（数据键 `kg_dfid_v1`，普通偏好）；新增 `KugouNodeAuth`（`composeCookie` 合并登录 cookie 与 dfid，`;` 分隔不带空格，适配 Node 侧 Authorization 解析不 trim key）与 `KugouNodeSession`（`ensureDfid` 持久化值优先、并发只注册一次、失败不落盘可重试、缓存后不再请求；`cookieParam` 在无 dfid 且未登录时返回 null）。`NodeReadinessChecker` 新增 `prepareKugou` 钩子，酷狗上游首次 `ready` 时调用 `ensureDfid()`（失败不阻塞就绪）；`MusicBridgeImpl` 用 `NodeHttp.get("/register/dev?_t=...")` 注入并给 `NodeSearch.kugou` 传 `Authorization` 头。`NodeSearch.kugou` 支持 cookie 参数、`NodeHttp.get` 支持自定义请求头、`NodeQrChannel.fetchKugouProfile` 改走 Authorization 头，避免 token 进入 `/user/detail?cookie=` 访问日志；`MusicApiBundle.VERSION` 5 → 6，确保宿主胶水更新后重新解压到 `music-api/6`。
+- **酷狗搜索字段修正**：`Image` 模板替换 `{size}=240` 后把 `http://` 升为 `https://`；`SingerId` 为数字数组时取首个 id（原实现 `optString` 会得到 `"[77]"`）。
+- **登录态 / 凭据存储测试**：`CredentialStore` 抽出可注入的 `Codec` 与 `SharedPreferences` 内部构造（生产仍用 Android Keystore AES-GCM，公开构造签名不变）；新增 7 个测试类共 44 项：`PlatformSearchTest`（QQ 新 schema / 空结果 / 缺结构、酷狗坏行与封面升 https）、`KugouNodeSessionTest`（cookie 拼接、dfid 解析、持久化复用、并发单次注册、失败重试、注册失败降级）、`NodeReadinessCheckerTest`（QQ/KG 钩子、失败不阻塞、down/missing 立即失败、重试耗尽）、`QqProfileSyncerTest`（push→fetch 顺序、资料回填与缺字段保留）、`AccountStoreTest`（账号与搜索参与标记往返、坏 JSON / 未知平台容错、网易云优先投影）、`PlatformAccountSessionTest`（确认登录 / 登出分支）、`CredentialStoreTest`（密文落盘、跨实例解密、空白/损坏清理、加密失败保留旧值、旧明文迁移及失败保留）；`SearchAggregatorTest` 同步缓存 key。
+
+### 35.2 自动化验证
+- 最终门禁：`:expressive-ui:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（24 套件 / **159 项**，0 失败）、`:androidApp:ktlintCheck`、`:androidApp:testDebugUnitTest`（64 套件 / **362 项**，0 失败；4.4.0 时为 57 套件 / 318 项）全部通过。
+- 宿主 JS `node --check` 语法通过；`androidApp` 主代码 ktlint 与编译通过（仅保留既有告警）。
+
+### 35.3 真机验证（PLK110，序列号 `3B15AV00WL600000`，debug 同版本覆盖安装保留数据）
+- **首次搜索（冷启动首次拉起 Node）**：搜索「周杰伦」，`files/music-api/` 自动生成 `6/`；logcat `NODEJS-MOBILE` 依次出现 `[OK] /register/dev?_t=...`、`[OK] /search?keywords=周杰伦&limit=20`（URL 无 cookie/token），`ASMusicTiming: multi-search wy+tx+kg 1545ms songs=46 errors=0`；页面显示「歌曲 · 46」且无平台错误条；logcat 未出现 `token=` / `userid=` / `dfid=` 泄漏。
+- **dfid 持久化**：`run-as` 拉取 `files/datastore/asmusic_settings.preferences_pb` 可见 `kg_dfid_v1` = 24 位 `0QfBQR21JU780p0VNn3pnwN5`。
+- **node 接口直测**：`adb forward` + 进程 environ 中 `ASMUSIC_TOKEN` 调 `POST /asmusic/search`（keyword=好不容易, limit=3）返回 `code=0`、3 条 `item_song`（含 `file.media_mid`）；调酷狗 `GET /search` 取免费歌 hash 后，带 `Authorization: dummy=1;dfid=<dfid>` 请求 `/song/url?hash=...&quality=128` 返回 `status=1`，返回地址路径含小写 dfid `df0qfbqr21ju780p0vnn3pnwn5`，证明 Node 侧按我们拼装的多键 Authorization 头解析到 dfid（无空格分号格式可用）。
+- **强杀重启后恢复**：`am force-stop` 再启动并点最近搜索「indian summer」，新 Node 进程日志中不再出现 `/register/dev`（复用已持久化 dfid），仅 `[OK] /search?keywords=indian+summer&limit=20`；`multi-search wy+tx+kg 2516ms songs=52 errors=0`，页面「歌曲 · 52」；QQ 登录态由 `/asmusic/restore` 在重启后重新同步成功。
+- 已清理 `adb forward` 与临时探测文件；未改动真机登录数据（未卸载 / 未清数据）。
+
+### 35.4 自查评审与下一批
+- 扩展性：QQ 搜索的登录字段全部封装在宿主路由 `asmusic-host.js`，Kotlin 侧只传 `keyword/limit`；酷狗凭据拼装集中 `KugouNodeAuth`/`KugouNodeSession`，后续 4.4.3 取流直接复用 `cookieParam`；`NodeReadinessChecker` 通过平台钩子扩展，不把平台逻辑写进探测循环。
+- 局限：QQ `code=2001`（未登录）只在代码路径处理，未在真机验证（当前账号保持登录，未执行登出）；酷狗登录态 `cookie_kg`（token/userid）对 `/song/url` 320/无损/付费歌的影响仍待 4.4.3 真机复核；`/asmusic/search` 依赖当前登录 cookie，未登录时 QQ 搜索会提示先登录（不再有匿名结果）。
+- 下一批：**4.4.2 官方搜索与详情**（QQ 详情接口补齐新 schema、酷狗详情改 `id` 参数、`PlatformMedia.qqSong` 兼容 `file.media_mid`、两家接入 `MetadataSourceRegistry` 供歌单导入匹配；复核 QQ `getSingerAlbum/getSingerDesc` 异常响应），随后 4.4.3 取流与音质。

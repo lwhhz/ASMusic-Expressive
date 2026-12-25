@@ -18,12 +18,19 @@ import javax.crypto.spec.GCMParameterSpec
  * touch SharedPreferences. The key never leaves the Keystore and ciphertext is kept
  * in a dedicated preferences file that backup rules exclude.
  */
-class CredentialStore(
-    context: Context,
-    private val prefsName: String = "music_credentials",
-    private val keyStoreAlias: String = "asmusic_credentials_v1",
+class CredentialStore internal constructor(
+    private val prefs: SharedPreferences,
+    private val codec: Codec,
 ) {
-    private val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+    constructor(
+        context: Context,
+        prefsName: String = "music_credentials",
+        keyStoreAlias: String = "asmusic_credentials_v1",
+    ) : this(
+        prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE),
+        codec = KeyStoreCodec(keyStoreAlias),
+    )
+
     private val cache = ConcurrentHashMap<String, String>()
 
     @Synchronized
@@ -31,7 +38,7 @@ class CredentialStore(
         cache[name]?.let { return it }
         val encoded = prefs.getString(name, null)?.takeIf { it.isNotBlank() } ?: return null
         val plain =
-            runCatching { decrypt(encoded) }
+            runCatching { codec.decrypt(encoded) }
                 .onFailure { Log.w(TAG, "decrypt failed for $name: ${it.javaClass.simpleName}") }
                 .getOrNull()
         if (plain == null) {
@@ -53,7 +60,7 @@ class CredentialStore(
             return true
         }
         val encoded =
-            runCatching { encrypt(value) }
+            runCatching { codec.encrypt(value) }
                 .onFailure { Log.w(TAG, "encrypt failed for $name: ${it.javaClass.simpleName}") }
                 .getOrNull() ?: return false
         prefs.edit().putString(name, encoded).apply()
@@ -89,40 +96,51 @@ class CredentialStore(
         if (changed) editor.apply()
     }
 
-    private fun encrypt(plain: String): String {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        val iv = cipher.iv
-        val body = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
-        return Base64.encodeToString(iv + body, Base64.NO_WRAP)
+    /** 加解密实现；生产环境是 [KeyStoreCodec]，单测可注入假实现验证存取/迁移语义。 */
+    internal interface Codec {
+        fun encrypt(plain: String): String
+
+        fun decrypt(encoded: String): String
     }
 
-    private fun decrypt(encoded: String): String {
-        val all = Base64.decode(encoded, Base64.NO_WRAP)
-        require(all.size > IV_BYTES) { "ciphertext too short" }
-        val iv = all.copyOfRange(0, IV_BYTES)
-        val body = all.copyOfRange(IV_BYTES, all.size)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-        return String(cipher.doFinal(body), Charsets.UTF_8)
-    }
+    private class KeyStoreCodec(
+        private val alias: String,
+    ) : Codec {
+        override fun encrypt(plain: String): String {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, key())
+            val iv = cipher.iv
+            val body = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+            return Base64.encodeToString(iv + body, Base64.NO_WRAP)
+        }
 
-    @Synchronized
-    private fun key(): SecretKey {
-        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getKey(keyStoreAlias, null) as? SecretKey)?.let { return it }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        generator.init(
-            KeyGenParameterSpec
-                .Builder(
-                    keyStoreAlias,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-                ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build(),
-        )
-        return generator.generateKey()
+        override fun decrypt(encoded: String): String {
+            val all = Base64.decode(encoded, Base64.NO_WRAP)
+            require(all.size > IV_BYTES) { "ciphertext too short" }
+            val iv = all.copyOfRange(0, IV_BYTES)
+            val body = all.copyOfRange(IV_BYTES, all.size)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+            return String(cipher.doFinal(body), Charsets.UTF_8)
+        }
+
+        @Synchronized
+        private fun key(): SecretKey {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+            generator.init(
+                KeyGenParameterSpec
+                    .Builder(
+                        alias,
+                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                    ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build(),
+            )
+            return generator.generateKey()
+        }
     }
 
     private companion object {

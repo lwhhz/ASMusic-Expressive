@@ -135,3 +135,9 @@
 - QQ `getSingerAlbum` / `getSingerDesc` 首探响应结构异常（`response` 为空/字段缺失），4.4.2 实施歌手页时再按真实响应兜底（缺失则降级为头像+简介）。
 - 酷狗 `cookie_kg` 登录态对 `/song/url`（320/无损/付费歌）的影响尚未验证，4.4.1 注入 cookie 后在 4.4.3 真机复核并回填本文。
 - 探测过程未改任何业务代码；定位到的 `imePadding` 双倍边衬与最近搜索标签恢复为标准 `InputChip` 属本轮顺手修复，另见代码提交。
+
+## 6. 4.4.1 登录态实施后回填（2026-12-25）
+
+- **QQ 搜索已改走宿主 `/asmusic/search`**：`asmusic-host.js` 代理 `musicu.fcg`，从 `global.userInfo.cookie` 读取 `qqmusic_key`/`qm_keyst` 组装 `comm.qq/authst/tmeLoginType` 并附 Cookie 头；`music-api/6` 解压后真机实测冷启动直接搜索「周杰伦」`multi-search wy+tx+kg songs=46 errors=0`，强杀重启后搜索「indian summer」`songs=52 errors=0`（`/asmusic/restore` 重新同步登录态成功）；`POST /asmusic/search` 直测 `keyword=好不容易` 返回 `code=0`、3 条 `item_song`；匿名 `code=2001` 由客户端提示先登录。
+- **酷狗 dfid 与 cookie 透传**：首次酷狗就绪调 `/register/dev` 并把 24 位 dfid 持久化到偏好键 `kg_dfid_v1`（真机 `preferences_pb` 可见）；强杀重启后不再重复注册。凭据改为通过 `Authorization` 请求头传递（`token=..;userid=..;dfid=..`，无空格分号分隔），不进 URL 访问日志；真机用 `Authorization: dummy=1;dfid=<已持久化 dfid>` 调 `/song/url?hash=<免费歌>&quality=128` 返回 `status=1`，地址路径含该 dfid 小写串，确认多键头解析生效。`/search` 的 URL 日志仅含 `keywords/limit`，logcat 未出现 token/dfid。
+- **仍待 4.4.3 复核**：酷狗 `cookie_kg`（token/userid）注入后 320/无损/付费歌的 `/song/url` 返回（本次只验证了 dfid 头解析与免费歌 128k）；QQ 非 VIP 账号的 320/无损档位仍按上游实际返回实现，不伪造。

@@ -210,7 +210,7 @@ class SearchAggregatorTest {
             val f = Fakes()
             val agg = aggregator(f)
             val cachedSong = song("缓存命中")
-            f.cache["search10:wy+tx:晴天"] = searchToJson(SearchResults(songs = listOf(cachedSong)))
+            f.cache["search11:wy+tx:晴天"] = searchToJson(SearchResults(songs = listOf(cachedSong)))
 
             val result = agg.searchMulti("晴天", listOf(MusicPlatform.QQMusic, MusicPlatform.Netease))
 
@@ -235,7 +235,7 @@ class SearchAggregatorTest {
             assertEquals(listOf("晴天"), f.qqCalls)
             assertEquals(1, result.songs.size)
             assertEquals(listOf(MusicPlatform.Netease, MusicPlatform.QQMusic), result.songs[0].tags)
-            assertEquals(listOf("search10:wy+tx:晴天"), f.cacheWrites)
+            assertEquals(listOf("search11:wy+tx:晴天"), f.cacheWrites)
             assertEquals(listOf(1), f.remembered)
             assertTrue(result.platformErrors.isEmpty())
         }

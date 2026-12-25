@@ -22,8 +22,8 @@ import java.util.zip.ZipInputStream
 internal object MusicApiBundle {
     private const val TAG = "MusicApiBundle"
 
-    /** 资源包版本；改动 music-api.zip 时必须同步加一。 */
-    const val VERSION = "5"
+    /** 资源包版本；改动 music-api.zip 或宿主胶水时必须同步加一（旧目录已有 .ready 不会覆盖）。 */
+    const val VERSION = "6"
 
     private const val ASSET_ZIP = "music-api.zip"
     private const val HOST_ASSET = "music-api-host/asmusic-host.js"

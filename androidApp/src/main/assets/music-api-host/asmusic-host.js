@@ -59,6 +59,89 @@ async function asmusicProfile() {
   return { uin: uin, nickname: nickname || 'QQ 音乐用户', avatar: avatar };
 }
 
+/**
+ * QQ 音乐搜索（musicu.fcg 的 DoSearchForQQMusicMobile）。
+ *
+ * 上游旧搜索接口 c.y.qq.com/soso/fcgi-bin/client_search_cp 已失效（HTTP 500），
+ * 新接口匿名会返回 code=2001，必须带登录态：
+ *  - comm 里的 qq / authst / tmeLoginType 来自 /asmusic/restore 同步到 global.userInfo 的 cookie；
+ *  - 同时附带完整 Cookie 头更稳（与登录态一致）。
+ * 返回上游的 req 对象：{ code, data: { body: { item_song: [...] } } }。
+ */
+async function asmusicSearch(body) {
+  const keyword = String((body && body.keyword) || '').trim();
+  const rawLimit = Number(body && body.limit);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 50) : 20;
+  if (!keyword) return { status: 400, body: { code: -1, error: 'keyword required' } };
+
+  const info = global.userInfo || {};
+  const cookie = String(info.cookie || '');
+  const jar = {};
+  cookie.split(';').forEach(function (part) {
+    const seg = part.trim();
+    const eq = seg.indexOf('=');
+    if (eq > 0) jar[seg.slice(0, eq).trim()] = seg.slice(eq + 1).trim();
+  });
+  const rawUin = String(info.uin || info.loginUin || jar.uin || '').replace(/^o/, '');
+  const musicKey = jar.qqmusic_key || jar.qm_keyst || '';
+  const comm = {
+    ct: '11',
+    cv: 13020508,
+    v: 13020508,
+    tmeAppID: 'qqmusic',
+    format: 'json',
+    inCharset: 'utf-8',
+    outCharset: 'utf-8',
+    uid: rawUin || '0',
+    QIMEI36: crypto.randomBytes(18).toString('hex'),
+  };
+  if (rawUin && musicKey) {
+    comm.qq = rawUin;
+    comm.authst = musicKey;
+    comm.tmeLoginType = musicKey.indexOf('W_X_') === 0 ? '1' : '2';
+  }
+  const payload = {
+    comm: comm,
+    req: {
+      module: 'music.search.SearchCgiService',
+      method: 'DoSearchForQQMusicMobile',
+      param: {
+        searchid: Date.now().toString(36) + crypto.randomBytes(12).toString('hex'),
+        query: keyword,
+        search_type: 0,
+        num_per_page: limit,
+        page_num: 1,
+        highlight: 1,
+        grp: 1,
+      },
+    },
+  };
+  const headers = {
+    'Content-Type': 'application/json',
+    'User-Agent': 'Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
+    Referer: 'https://y.qq.com/',
+    Origin: 'https://y.qq.com',
+  };
+  if (cookie) headers.Cookie = cookie;
+  const res = await fetch('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+    method: 'POST',
+    headers: headers,
+    body: JSON.stringify(payload),
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch (_) {
+    json = null;
+  }
+  const req = json && (json.req || (json.data && json.data.req));
+  if (!res.ok || !req) {
+    return { status: 502, body: { code: -1, error: 'upstream search failed: HTTP ' + res.status } };
+  }
+  return { status: 200, body: req };
+}
+
 module.exports.start = function start(port, host) {
   const app = new Koa();
   app.use(async function asmusicAuth(ctx, next) {
@@ -108,6 +191,28 @@ module.exports.start = function start(port, host) {
     if (ctx.path === '/asmusic/user') {
       ctx.type = 'application/json; charset=utf-8';
       ctx.body = JSON.stringify(await asmusicProfile());
+      return;
+    }
+    await next();
+  });
+  // QQ 音乐搜索（需登录态，凭据来自 /asmusic/restore 同步的 global.userInfo）。
+  app.use(async function asmusicSearchRoute(ctx, next) {
+    if (ctx.path === '/asmusic/search') {
+      ctx.type = 'application/json; charset=utf-8';
+      if (ctx.method !== 'POST') {
+        ctx.status = 405;
+        ctx.set('Allow', 'POST');
+        ctx.body = JSON.stringify({ ok: false, error: 'method not allowed' });
+        return;
+      }
+      try {
+        const result = await asmusicSearch(ctx.request.body);
+        ctx.status = result.status;
+        ctx.body = JSON.stringify(result.body);
+      } catch (err) {
+        ctx.status = 502;
+        ctx.body = JSON.stringify({ code: -1, error: String(err && err.message ? err.message : err) });
+      }
       return;
     }
     await next();

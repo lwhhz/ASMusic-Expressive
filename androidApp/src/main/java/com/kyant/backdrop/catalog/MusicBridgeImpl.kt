@@ -604,7 +604,7 @@ class MusicBridgeImpl(
             searchNetease = { q -> search(q) },
             ensureNodeReady = { platform -> ensureMusicApiReady(platform) },
             searchQq = { q -> NodeSearch.qq(q) },
-            searchKugou = { q -> NodeSearch.kugou(q) },
+            searchKugou = { q -> NodeSearch.kugou(q, cookie = kugouSession.cookieParam(config.cookieKg)) },
             effectivePlatforms = { effectiveSearchPlatforms() },
             log = { line -> timingLog(line) },
         )
@@ -941,12 +941,27 @@ class MusicBridgeImpl(
         )
     }
 
+    /**
+     * 酷狗设备标识 dfid：首次酷狗就绪时向 `/register/dev` 注册并持久化，
+     * 之后搜索 / 取流 / 详情都把 `dfid` 与登录 cookie（`cookie_kg`）合并成 Authorization 头。
+     */
+    private val kugouSession by lazy {
+        KugouNodeSession(
+            readDfid = { config.kgDfid },
+            writeDfid = { value -> config.kgDfid = value },
+            register = {
+                NodeHttp.get("http://127.0.0.1:32125/register/dev?_t=" + System.currentTimeMillis())
+            },
+        )
+    }
+
     private val nodeReadiness by lazy {
         NodeReadinessChecker(
             ensureNode = { NodeRuntime.ensure(appContext) },
             nodeLastError = { NodeRuntime.lastError },
             fetchHealth = { NodeHttp.get("http://127.0.0.1:32123/health") },
             syncQqProfile = { qqProfileSyncer.sync() },
+            prepareKugou = { kugouSession.ensureDfid() },
             delay = { ms -> delay(ms) },
         )
     }

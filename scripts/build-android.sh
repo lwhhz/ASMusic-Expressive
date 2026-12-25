@@ -19,7 +19,7 @@ case "$VARIANT" in
   expressive)
     TASK=":androidApp:assembleExpressiveDebug"
     APK_REL="androidApp/build/outputs/apk/expressive/debug/androidApp-expressive-debug.apk"
-    COMPONENT="com.asmusic.app.expressive/com.kyant.backdrop.catalog.expressive.ExpressiveActivity"
+    COMPONENT="com.explayer.app/com.kyant.backdrop.catalog.expressive.ExpressiveActivity"
     ;;
   *)
     echo "!! Unknown VARIANT=$VARIANT (expected classic or expressive)" >&2

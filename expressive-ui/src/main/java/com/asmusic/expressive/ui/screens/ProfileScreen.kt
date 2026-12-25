@@ -216,7 +216,7 @@ fun ProfileScreen(
         }
         item(key = "version") {
             Text(
-                text = "ASMusic Expressive · ${controller.ports.settings.appVersion()}",
+                text = "Explayer · ${controller.ports.settings.appVersion()}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md, vertical = AppSpacing.sm),

@@ -125,7 +125,7 @@ internal fun PlayerTopBar(
         ) {
             Text("正在播放", style = MaterialTheme.typography.labelLarge, maxLines = 1)
             Text(
-                "ASMusic Expressive",
+                "Explayer",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

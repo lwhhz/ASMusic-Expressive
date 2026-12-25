@@ -19,7 +19,7 @@ ADB=${ADB:-adb}
 export MSYS_NO_PATHCONV=1 2>/dev/null || true
 export MSYS2_ARG_CONV_EXCL='*'
 
-APP=com.asmusic.app.expressive
+APP=com.explayer.app
 ACT="$APP/com.kyant.backdrop.catalog.expressive.ExpressiveActivity"
 UI_XML=/sdcard/expressive_perf_ui.xml
 

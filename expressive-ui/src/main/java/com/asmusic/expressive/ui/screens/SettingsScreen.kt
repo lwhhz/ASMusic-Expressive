@@ -137,7 +137,7 @@ fun SettingsScreen(
                     SettingDivider()
                     SwitchSetting(
                         title = "动态取色",
-                        description = "Android 12 及以上使用系统壁纸色彩；关闭后使用 ASMusic 品牌蓝。",
+                        description = "Android 12 及以上使用系统壁纸色彩；关闭后使用 Explayer 品牌蓝。",
                         checked = prefs.dynamicColor,
                         onCheckedChange = settings::setDynamicColor,
                     )
@@ -309,7 +309,7 @@ fun SettingsScreen(
             item(key = "about") {
                 SettingSection("关于") {
                     Column(Modifier.padding(16.dp)) {
-                        Text("ASMusic Expressive", style = MaterialTheme.typography.titleMedium)
+                        Text("Explayer", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(2.dp))
                         Text(
                             "版本 ${settings.appVersion()} · 与经典界面独立安装的数据空间",

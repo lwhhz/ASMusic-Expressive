@@ -28,5 +28,5 @@ data class PosterConfig(
     val showInfoCard: Boolean = true,
     val showAvatar: Boolean = true,
     val showAlbum: Boolean = true,
-    val watermark: String = " By · ASMusic",
+    val watermark: String = " By · Explayer",
 )

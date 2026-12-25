@@ -546,7 +546,7 @@ class AppConfig(
         }
 
     var posterWatermark: String
-        get() = prefs.getString("poster_watermark", " By · ASMusic") ?: " By · ASMusic"
+        get() = prefs.getString("poster_watermark", " By · Explayer") ?: " By · Explayer"
         set(value) {
             prefs.edit().putString("poster_watermark", value).apply()
         }

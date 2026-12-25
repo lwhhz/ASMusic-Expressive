@@ -417,7 +417,7 @@ internal class SharedMusic(
                                 .replace(unsafeFileChars, "_")
                                 .trim(' ', '.')
                                 .take(56)
-                                .ifBlank { "ASMusic" }
+                                .ifBlank { "Explayer" }
                         val name = "$stem [$suffix].${format.extension}"
                         val result =
                             if (Build.VERSION.SDK_INT >= 29) {
@@ -465,7 +465,7 @@ internal class SharedMusic(
             ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/ASMusic/")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/Explayer/")
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
         val uri =
@@ -495,7 +495,7 @@ internal class SharedMusic(
         input: InputStream,
         declaredLength: Long,
     ): String {
-        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "ASMusic")
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Explayer")
         if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) throw IOException("无法创建音乐目录")
         // Hidden staging file on the same volume keeps a partial transfer out of MediaStore.
         val stage = File.createTempFile(".asmusic-", ".part", dir)

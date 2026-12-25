@@ -95,7 +95,7 @@ fun AccountsScreen(
         ) {
             item(key = "intro") {
                 Text(
-                    "登录后同步歌单、收藏与收听记录。Expressive 版本使用独立的数据空间，不会读取经典界面的登录状态。",
+                    "登录后同步歌单、收藏与收听记录。Explayer 使用独立的数据空间，不会读取其他客户端的登录状态。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = AppSpacing.xs),

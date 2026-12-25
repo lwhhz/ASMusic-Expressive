@@ -14,7 +14,7 @@ if /I "%VARIANT%"=="classic" (
 ) else if /I "%VARIANT%"=="expressive" (
   set "TASK=:androidApp:assembleExpressiveDebug"
   set "APK=%PROJ%\androidApp\build\outputs\apk\expressive\debug\androidApp-expressive-debug.apk"
-  set "COMPONENT=com.asmusic.app.expressive/com.kyant.backdrop.catalog.expressive.ExpressiveActivity"
+  set "COMPONENT=com.explayer.app/com.kyant.backdrop.catalog.expressive.ExpressiveActivity"
 ) else (
   echo !! Unknown VARIANT=%VARIANT% ^(expected classic or expressive^)
   exit /b 1

@@ -30,7 +30,7 @@ class AndroidBridge(
                 context.getSystemService(Context.CLIPBOARD_SERVICE)
                     as android.content.ClipboardManager
             clipboard.setPrimaryClip(
-                android.content.ClipData.newPlainText("ASMusic 自检结果", text),
+                android.content.ClipData.newPlainText("Explayer 自检结果", text),
             )
         }
     }

@@ -24,7 +24,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ASMusic_Expressive"
+rootProject.name = "Explayer"
 include(":app")
 include(":androidApp")
 include(":expressive-ui")

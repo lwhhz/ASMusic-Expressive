@@ -13,11 +13,11 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "com.asmusic.app.expressive"
+        applicationId = "com.explayer.app"
         minSdk = 24
         targetSdk = 37
-        versionCode = 93
-        versionName = "1.4.0-pre.12-expressive"
+        versionCode = 94
+        versionName = "1.4.0"
         androidResources.localeFilters += arrayOf("en")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Node 运行时 libnode/libnode_exec 仅提供 arm64-v8a（jniLibs 下只有这一个 ABI），
@@ -44,6 +44,8 @@ android {
                 }
             val store = rootProject.file("keys/appstore-release.jks")
             if (store.exists()) {
+                enableV2Signing = true
+                enableV3Signing = true
                 storeFile = store
                 storePassword = localProps.getProperty("RELEASE_STORE_PASSWORD")
                     ?: System.getenv("RELEASE_STORE_PASSWORD").orEmpty()

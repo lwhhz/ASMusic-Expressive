@@ -9,9 +9,8 @@ import java.net.URLEncoder
 import java.util.Locale
 
 /**
- * Pseudo cover URL carried by device-local songs (and legacy downloads without saved cover
- * metadata). ArtworkPort resolves it lazily through [LocalTrackMatcher] and then loads the
- * real online artwork, so every existing CoverArt slot gets an online cover without extra UI.
+ * Pseudo cover URL carried by device-local songs and legacy downloads without saved artwork.
+ * The source URI lets ArtworkPort load embedded art before checking for an online match.
  */
 internal object LocalOnlineCover {
     private const val PREFIX = "asmusic-online:"
@@ -20,18 +19,20 @@ internal object LocalOnlineCover {
         name: String,
         artist: String,
         durationMs: Long,
+        sourceUri: String? = null,
     ): String =
         PREFIX +
             URLEncoder.encode(name, Charsets.UTF_8.name()) +
             "|" +
             URLEncoder.encode(artist, Charsets.UTF_8.name()) +
             "|" +
-            durationMs
+            durationMs +
+            (sourceUri?.let { "|" + URLEncoder.encode(it, Charsets.UTF_8.name()) } ?: "")
 
     fun parse(url: String): Triple<String, String, Long>? {
         if (!url.startsWith(PREFIX)) return null
         val parts = url.removePrefix(PREFIX).split('|')
-        if (parts.size != 3) return null
+        if (parts.size !in 3..4) return null
         return runCatching {
             Triple(
                 URLDecoder.decode(parts[0], Charsets.UTF_8.name()),
@@ -39,6 +40,13 @@ internal object LocalOnlineCover {
                 parts[2].toLong(),
             )
         }.getOrNull()
+    }
+
+    fun sourceUri(url: String): String? {
+        if (!url.startsWith(PREFIX)) return null
+        val parts = url.removePrefix(PREFIX).split('|')
+        if (parts.size != 4) return null
+        return runCatching { URLDecoder.decode(parts[3], Charsets.UTF_8.name()) }.getOrNull()
     }
 }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.asAndroidBitmap
 import com.asmusic.expressive.ui.port.AccountUi
 import com.asmusic.expressive.ui.port.AccountsPort
 import com.asmusic.expressive.ui.port.ArtistUi
@@ -61,6 +62,8 @@ import com.asmusic.expressive.ui.port.TodayUi
 import com.asmusic.expressive.ui.port.TrackUi
 import com.asmusic.expressive.ui.port.UiPreferences
 import com.asmusic.expressive.ui.port.defaultDownloadQualities
+import com.kyant.backdrop.catalog.CoverPalette
+import com.kyant.backdrop.catalog.LocalEmbeddedArtwork
 import com.kyant.backdrop.catalog.LocalPlaybackPolicy
 import com.kyant.backdrop.catalog.MusicRuntime
 import com.kyant.backdrop.catalog.appstore.music.AlbumBrief
@@ -483,6 +486,9 @@ class LegacyMusicAdapter(
     }
 
     private fun coverHintFor(song: Song): String? {
+        if (song.platform == MusicPlatform.Local) {
+            return LocalOnlineCover.urlFor(song.name, song.artist, song.durationMs, song.sourceId)
+        }
         val cachedCover = localMatcher.cached(song.name, song.artist, song.durationMs)?.coverUrl
         if (!cachedCover.isNullOrBlank()) return cachedCover
         if (song.name.isBlank()) return null
@@ -647,11 +653,19 @@ class LegacyMusicAdapter(
                 url: String,
                 maxEdge: Int,
             ) = withContext(Dispatchers.IO) {
+                LocalOnlineCover.sourceUri(url)?.let { sourceUri ->
+                    LocalEmbeddedArtwork.image(appContext, sourceUri, maxEdge)?.let { return@withContext it }
+                }
                 resolveOnlineCoverUrl(url)?.let { bridge.image(it, maxEdge) }
             }
 
             override suspend fun palette(url: String): List<Int>? =
                 withContext(Dispatchers.IO) {
+                    LocalOnlineCover.sourceUri(url)?.let { sourceUri ->
+                        LocalEmbeddedArtwork.image(appContext, sourceUri, 512)?.let { image ->
+                            return@withContext CoverPalette.extract(image.asAndroidBitmap())
+                        }
+                    }
                     resolveOnlineCoverUrl(url)?.let { bridge.coverPalette(it) }
                 }
         }

@@ -134,6 +134,15 @@ class LocalFolderTree private constructor(
         }
 
         private fun computeSubtree(node: Node) {
+            // 目录内优先按碟号、曲目号排序（来自内嵌标签），没有曲目号的歌曲按标题排在后面。
+            node.tracks.sortWith(
+                compareBy<TrackUi>(
+                    { if (it.trackNo > 0) 0 else 1 },
+                    { if (it.discNo > 0) it.discNo else Int.MAX_VALUE },
+                    { if (it.trackNo > 0) it.trackNo else Int.MAX_VALUE },
+                    { it.title.lowercase() },
+                ),
+            )
             var count = node.tracks.size
             val ordered = mutableListOf<TrackUi>()
             ordered += node.tracks

@@ -1,6 +1,7 @@
 package com.kyant.backdrop.catalog
 
 import com.kyant.backdrop.catalog.appstore.music.MusicPlatform
+import com.kyant.backdrop.catalog.tags.LocalTagData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -197,5 +198,91 @@ class LocalTrackRecognitionTest {
         assertNotNull(legacyMusic)
         assertNull(legacyAlarm)
         assertFalse(legacyMusic!!.name.contains("."))
+    }
+
+    @Test
+    fun embeddedTagsOverrideMediaStoreAndPopulateExtendedFields() {
+        val tags =
+            LocalTagData(
+                title = "内嵌标题",
+                artist = "内嵌歌手",
+                albumArtist = "专辑歌手",
+                album = "内嵌专辑",
+                genre = "Rock",
+                composer = "作曲甲",
+                lyricist = "作词乙",
+                comment = "备注",
+                isrc = "ISRC-1",
+                bpm = 128,
+                year = 2024,
+                trackNumber = 7,
+                trackTotal = 12,
+                discNumber = 2,
+                discTotal = 3,
+                durationMs = 200_000L,
+                bitrateKbps = 999,
+                hasArtwork = true,
+                hasLyrics = true,
+            )
+        val song =
+            resolveLocalTrack(
+                row = row(displayName = "wrong.mp3", title = "wrong", artist = "MediaArtist").copy(modifiedMs = 123_456L),
+                tags = tags,
+                isReadable = { true },
+                probeDurationMs = { 0L },
+            )!!
+        assertEquals("内嵌标题", song.name)
+        assertEquals("内嵌歌手", song.artist)
+        assertEquals("专辑歌手", song.albumArtist)
+        assertEquals("内嵌专辑", song.album)
+        assertEquals("Rock", song.genre)
+        assertEquals("作曲甲", song.composer)
+        assertEquals("作词乙", song.lyricist)
+        assertEquals("备注", song.localComment)
+        assertEquals("ISRC-1", song.isrc)
+        assertEquals(128, song.bpm)
+        assertEquals(2024, song.year)
+        assertEquals(7, song.trackNo)
+        assertEquals(12, song.trackTotal)
+        assertEquals(2, song.discNo)
+        assertEquals(3, song.discTotal)
+        assertEquals(999, song.bitrateKbps)
+        assertEquals(123_456L, song.localFileModifiedMs)
+        assertEquals(LOCAL_TAG_SOURCE_EMBEDDED, song.localTagSource)
+        assertTrue(song.hasEmbeddedArtwork)
+        assertTrue(song.hasEmbeddedLyrics)
+    }
+
+    @Test
+    fun missingEmbeddedFieldsFallBackToMediaStoreAndFileName() {
+        val partial = LocalTagData(title = "只有标题", year = 2020)
+        val song =
+            resolveLocalTrack(
+                row = row(displayName = "03 - 文件名歌手 - 文件名标题.mp3", title = "Media标题", artist = "Media歌手"),
+                tags = partial,
+                isReadable = { true },
+                probeDurationMs = { 0L },
+            )!!
+        assertEquals("只有标题", song.name)
+        assertEquals("Media歌手", song.artist)
+        assertEquals("Amore", song.album)
+        assertEquals("Pop", song.genre)
+        assertEquals(320, song.bitrateKbps)
+        assertEquals(3, song.trackNo)
+        assertEquals(2020, song.year)
+        assertEquals(LOCAL_TAG_SOURCE_EMBEDDED, song.localTagSource)
+
+        val withoutTags =
+            resolveLocalTrack(
+                row = row(displayName = "01 - 仅文件名 - 回退.mp3", title = "01 - 仅文件名 - 回退"),
+                tags = null,
+                isReadable = { true },
+                probeDurationMs = { 0L },
+            )!!
+        assertEquals("回退", withoutTags.name)
+        assertEquals("仅文件名", withoutTags.artist)
+        assertEquals(1, withoutTags.trackNo)
+        assertEquals(LOCAL_TAG_SOURCE_FILENAME, withoutTags.localTagSource)
+        assertFalse(withoutTags.hasEmbeddedArtwork)
     }
 }

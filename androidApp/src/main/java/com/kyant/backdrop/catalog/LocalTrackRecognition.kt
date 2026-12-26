@@ -4,6 +4,7 @@ import com.asmusic.expressive.ui.folder.TrackFileNameParser
 import com.kyant.backdrop.catalog.appstore.music.MusicPlatform
 import com.kyant.backdrop.catalog.appstore.music.Song
 import com.kyant.backdrop.catalog.appstore.music.syntheticSongId
+import com.kyant.backdrop.catalog.tags.LocalTagData
 import java.util.Locale
 
 /**
@@ -33,6 +34,8 @@ internal data class LocalMediaRow(
     val volumeId: String = "",
     val volumeLabel: String = "",
     val folder: String = "",
+    /** MediaStore `date_modified`（毫秒）或 SAF 文档修改时间，用于标签/封面指纹。 */
+    val modifiedMs: Long = 0L,
 )
 
 /**
@@ -47,6 +50,7 @@ internal data class LocalMediaRow(
  */
 internal fun resolveLocalTrack(
     row: LocalMediaRow,
+    tags: LocalTagData? = null,
     isReadable: (String) -> Boolean,
     probeDurationMs: (String) -> Long?,
 ): Song? {
@@ -55,6 +59,7 @@ internal fun resolveLocalTrack(
     if (!isReadable(row.uri)) return null
     val durationMs =
         row.durationMs.takeIf { it > 0L }
+            ?: tags?.durationMs?.takeIf { it > 0L }
             ?: probeDurationMs(row.uri)?.takeIf { it > 0L }
             ?: return null
     if (!row.isMusic && !isFallbackCandidate(row, normalizedPath, durationMs)) return null
@@ -67,24 +72,40 @@ internal fun resolveLocalTrack(
         rawTitle == null ||
             rawTitle.equals(fileStem, ignoreCase = true) ||
             rawTitle.equals(row.displayName.trim(), ignoreCase = true)
+    val embeddedTitle = tags?.title?.trim()?.takeIf { it.isNotEmpty() }
     val name =
-        (if (titleFromFileName) parsed.title else rawTitle)
+        (embeddedTitle ?: if (titleFromFileName) parsed.title else rawTitle)
             .trim()
             .ifBlank { parsed.title }
             .ifBlank { "未知曲目" }
-    val artist = rawArtist ?: parsed.artist?.trim()?.takeIf { it.isNotEmpty() } ?: "未知艺人"
-    val trackNo = row.trackNo?.takeIf { it > 0 } ?: parsed.trackNumber ?: 1
+    val source =
+        when {
+            embeddedTitle != null || !tags?.artist.isNullOrBlank() -> LOCAL_TAG_SOURCE_EMBEDDED
+            rawArtist != null || (rawTitle != null && !titleFromFileName) -> LOCAL_TAG_SOURCE_MEDIASTORE
+            else -> LOCAL_TAG_SOURCE_FILENAME
+        }
+    val artist =
+        tags?.artist?.trim()?.takeIf { it.isNotEmpty() }
+            ?: rawArtist
+            ?: parsed.artist?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "未知艺人"
+    val trackNo =
+        tags?.trackNumber?.takeIf { it > 0 }
+            ?: row.trackNo?.takeIf { it > 0 }
+            ?: parsed.trackNumber
+            ?: 1
+    val modifiedMs = row.modifiedMs.coerceAtLeast(0L)
 
     return Song(
         id = syntheticSongId(MusicPlatform.Local, row.uri),
         name = name,
         artist = artist,
-        album = row.album?.trim().orEmpty(),
+        album = tags?.album?.trim()?.takeIf { it.isNotEmpty() } ?: row.album?.trim().orEmpty(),
         albumId = row.albumId.coerceAtLeast(0L),
         durationMs = durationMs,
         trackNo = trackNo,
-        genre = row.genre?.trim().orEmpty(),
-        bitrateKbps = row.bitrateKbps.coerceAtLeast(0),
+        genre = tags?.genre?.trim()?.takeIf { it.isNotEmpty() } ?: row.genre?.trim().orEmpty(),
+        bitrateKbps = tags?.bitrateKbps?.takeIf { it > 0 } ?: row.bitrateKbps.coerceAtLeast(0),
         sizeBytes = row.sizeBytes.coerceAtLeast(0L),
         platform = MusicPlatform.Local,
         sourceId = row.uri,
@@ -92,8 +113,26 @@ internal fun resolveLocalTrack(
         localVolumeId = row.volumeId,
         localVolumeLabel = row.volumeLabel,
         localFolder = row.folder,
+        albumArtist = tags?.albumArtist?.trim().orEmpty(),
+        trackTotal = tags?.trackTotal?.coerceAtLeast(0) ?: 0,
+        discNo = tags?.discNumber?.coerceAtLeast(0) ?: 0,
+        discTotal = tags?.discTotal?.coerceAtLeast(0) ?: 0,
+        year = tags?.year?.coerceAtLeast(0) ?: 0,
+        composer = tags?.composer?.trim().orEmpty(),
+        lyricist = tags?.lyricist?.trim().orEmpty(),
+        localComment = tags?.comment?.trim().orEmpty(),
+        isrc = tags?.isrc?.trim().orEmpty(),
+        bpm = tags?.bpm?.coerceAtLeast(0) ?: 0,
+        localFileModifiedMs = modifiedMs,
+        localTagSource = source,
+        hasEmbeddedArtwork = tags?.hasArtwork == true,
+        hasEmbeddedLyrics = tags?.hasLyrics == true,
     )
 }
+
+internal const val LOCAL_TAG_SOURCE_EMBEDDED = "embedded"
+internal const val LOCAL_TAG_SOURCE_MEDIASTORE = "mediastore"
+internal const val LOCAL_TAG_SOURCE_FILENAME = "filename"
 
 private val systemSoundDirs =
     listOf("ringtones/", "notifications/", "alarms/", "podcasts/", "audiobooks/", "recordings/", "android/")

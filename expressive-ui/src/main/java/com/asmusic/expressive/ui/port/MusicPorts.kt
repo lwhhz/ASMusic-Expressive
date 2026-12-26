@@ -46,6 +46,17 @@ data class TrackUi(
     val artistSourceId: String = "",
     /** 平台私有附加 ID（QQ songid / 酷狗 MixSongID），用于重新还原歌曲时保留。 */
     val platformExtra: String = "",
+    /** 本地标签扩展字段（曲目/碟号用于目录内排序，其余供歌曲信息按需展示）。 */
+    val trackNo: Int = 0,
+    val trackTotal: Int = 0,
+    val discNo: Int = 0,
+    val discTotal: Int = 0,
+    val albumArtist: String = "",
+    val year: Int = 0,
+    val composer: String = "",
+    val lyricist: String = "",
+    val hasEmbeddedArtwork: Boolean = false,
+    val hasEmbeddedLyrics: Boolean = false,
 ) {
     /**
      * 评论区能力：QQ 音乐 / 酷狗上游不提供评论，界面不显示入口且数据层不发起请求；

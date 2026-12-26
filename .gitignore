@@ -49,3 +49,5 @@ web/**/pnpm-lock.yaml
 *.iml
 .DS_Store
 Thumbs.db
+
+androidApp/.cxx/

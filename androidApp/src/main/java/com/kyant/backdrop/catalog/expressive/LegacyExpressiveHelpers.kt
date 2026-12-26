@@ -20,6 +20,7 @@ internal object LocalOnlineCover {
         artist: String,
         durationMs: Long,
         sourceUri: String? = null,
+        revision: String = "",
     ): String =
         PREFIX +
             URLEncoder.encode(name, Charsets.UTF_8.name()) +
@@ -27,12 +28,21 @@ internal object LocalOnlineCover {
             URLEncoder.encode(artist, Charsets.UTF_8.name()) +
             "|" +
             durationMs +
-            (sourceUri?.let { "|" + URLEncoder.encode(it, Charsets.UTF_8.name()) } ?: "")
+            (
+                sourceUri?.let {
+                    "|" +
+                        URLEncoder.encode(
+                            it,
+                            Charsets.UTF_8.name(),
+                        ) + "|" + URLEncoder.encode(revision, Charsets.UTF_8.name())
+                }
+                    ?: ""
+            )
 
     fun parse(url: String): Triple<String, String, Long>? {
         if (!url.startsWith(PREFIX)) return null
         val parts = url.removePrefix(PREFIX).split('|')
-        if (parts.size !in 3..4) return null
+        if (parts.size !in 3..5) return null
         return runCatching {
             Triple(
                 URLDecoder.decode(parts[0], Charsets.UTF_8.name()),
@@ -45,7 +55,7 @@ internal object LocalOnlineCover {
     fun sourceUri(url: String): String? {
         if (!url.startsWith(PREFIX)) return null
         val parts = url.removePrefix(PREFIX).split('|')
-        if (parts.size != 4) return null
+        if (parts.size !in 4..5) return null
         return runCatching { URLDecoder.decode(parts[3], Charsets.UTF_8.name()) }.getOrNull()
     }
 }

@@ -119,6 +119,37 @@ class FolderPlaylistAdapterTest {
         )
 
     @Test
+    fun onlineMatchNeverOverwritesLocalTagMetadataAndKeepsEmbeddedCover() =
+        runBlocking {
+            val match = {
+                TrackMetadataMatch(
+                    candidate(name = "在线标题", artist = "在线歌手", album = "在线专辑", coverUrl = "https://img/online.jpg"),
+                    112.5,
+                )
+            }
+            val local = managedSong(uriA, "本地标题", "本地歌手").copy(album = "本地专辑", albumArtist = "本地专辑歌手")
+            val first =
+                adapter(recorder = Recorder(), match = { match() })
+                    .adaptPlaylist(playlist(local))
+                    .outcome.songs
+                    .single()
+            assertEquals("本地标题", first.name)
+            assertEquals("本地歌手", first.artist)
+            assertEquals("本地专辑", first.album)
+            assertEquals("本地专辑歌手", first.albumArtist)
+            assertEquals("https://img/online.jpg", first.coverUrl)
+
+            val withArt = local.copy(coverUrl = null, hasEmbeddedArtwork = true)
+            val second =
+                adapter(recorder = Recorder(), match = { match() })
+                    .adaptPlaylist(playlist(withArt))
+                    .outcome.songs
+                    .single()
+            assertEquals("本地标题", second.name)
+            assertNull(second.coverUrl)
+        }
+
+    @Test
     fun adaptsOnlyManagedSongsAndPreservesLocalIdentity() =
         runBlocking {
             val online =
@@ -150,7 +181,8 @@ class FolderPlaylistAdapterTest {
             val adapted = songs[0]
             assertEquals("夜航信号", adapted.name)
             assertEquals("林雾", adapted.artist)
-            assertEquals("夜航", adapted.album)
+            // 在线匹配只补充封面，不覆盖本地标签/文件名解析出的专辑。
+            assertEquals("", adapted.album)
             assertEquals("https://img/42.jpg", adapted.coverUrl)
             assertEquals(MusicPlatform.Local, adapted.platform)
             assertEquals(uriA, adapted.sourceId)

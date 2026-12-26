@@ -68,6 +68,7 @@ import com.asmusic.expressive.ui.port.defaultDownloadQualities
 import com.kyant.backdrop.catalog.CoverPalette
 import com.kyant.backdrop.catalog.LocalEmbeddedArtwork
 import com.kyant.backdrop.catalog.LocalPlaybackPolicy
+import com.kyant.backdrop.catalog.LocalSidecarLyrics
 import com.kyant.backdrop.catalog.MusicRuntime
 import com.kyant.backdrop.catalog.appstore.music.AlbumBrief
 import com.kyant.backdrop.catalog.appstore.music.ArtistBrief
@@ -99,6 +100,9 @@ import com.kyant.backdrop.catalog.appstore.music.SelfCheckItem
 import com.kyant.backdrop.catalog.appstore.music.SelfCheckLevel
 import com.kyant.backdrop.catalog.appstore.music.Song
 import com.kyant.backdrop.catalog.appstore.music.syntheticSongId
+import com.kyant.backdrop.catalog.parseLrc
+import com.kyant.backdrop.catalog.parsePlainLyric
+import com.kyant.backdrop.catalog.tags.LocalTagStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -490,7 +494,13 @@ class LegacyMusicAdapter(
 
     private fun coverHintFor(song: Song): String? {
         if (song.platform == MusicPlatform.Local) {
-            return LocalOnlineCover.urlFor(song.name, song.artist, song.durationMs, song.sourceId)
+            return LocalOnlineCover.urlFor(
+                song.name,
+                song.artist,
+                song.durationMs,
+                song.sourceId,
+                song.localTagFingerprint(),
+            )
         }
         val cachedCover = localMatcher.cached(song.name, song.artist, song.durationMs)?.coverUrl
         if (!cachedCover.isNullOrBlank()) return cachedCover
@@ -1160,6 +1170,20 @@ class LegacyMusicAdapter(
                 } else {
                     val reconciled = reconcileFolderPermission(local)
                     val treeUri = FolderPlaylistMeta.treeUriOf(reconciled.metadata)
+                    // 首次打开旧版文件夹歌单：恢复扫描时的内嵌标签/文件名元数据并写回。
+                    val migratedSongs =
+                        withContext(Dispatchers.IO) {
+                            migrateStoredFolderTags(appContext, reconciled.songs, treeUri)
+                        }
+                    val effective =
+                        if (migratedSongs !== reconciled.songs) {
+                            runCatching {
+                                bridge.replaceLocalPlaylistSongs(reconciled.id, migratedSongs, reconciled.metadata)
+                            }
+                            reconciled.copy(songs = migratedSongs)
+                        } else {
+                            reconciled
+                        }
                     val warning =
                         if (treeUri != null && !safFolderPermissions.hasPersistedRead(treeUri)) {
                             "文件夹授权已失效，歌曲暂时不可用；请在歌单菜单中点击「重新授权」"
@@ -1176,15 +1200,15 @@ class LegacyMusicAdapter(
                         title = reconciled.name,
                         subtitle =
                             FolderPlaylistMeta.withAdaptStatus(
-                                "${reconciled.songs.size} 首歌曲",
-                                reconciled.metadata,
+                                "${effective.songs.size} 首歌曲",
+                                effective.metadata,
                             ),
                         warning = warning,
                         coverUrl =
-                            reconciled.coverUrl?.takeIf { it.isNotBlank() }
-                                ?: reconciled.songs.firstOrNull()?.let(::coverHintFor),
+                            effective.coverUrl?.takeIf { it.isNotBlank() }
+                                ?: effective.songs.firstOrNull()?.let(::coverHintFor),
                         tracks =
-                            reconciled.songs.map { song ->
+                            effective.songs.map { song ->
                                 val track = song.toUi()
                                 if (song.platform == MusicPlatform.Local && song.sourceId in unreadableDocuments) {
                                     track.copy(unavailable = true)
@@ -1251,6 +1275,24 @@ class LegacyMusicAdapter(
             override suspend fun lyrics(track: TrackUi): LyricsUi =
                 withContext(Dispatchers.IO) {
                     val original = songOf(track) ?: return@withContext LyricsUi(track.key, message = "无法识别歌曲来源")
+                    if (original.platform == MusicPlatform.Local) {
+                        // 本地文件：优先内嵌歌词，其次同目录同名 .lrc，最后才走原有在线匹配补充。
+                        val embedded =
+                            runCatching {
+                                LocalTagStore
+                                    .get(appContext)
+                                    .readLyrics(original.sourceId, original.sizeBytes, original.localFileModifiedMs)
+                            }.getOrNull()
+                        val rawLyrics = embedded ?: LocalSidecarLyrics.read(appContext, original.sourceId)
+                        if (!rawLyrics.isNullOrBlank()) {
+                            val localLines = parseLocalLyricLines(rawLyrics, original.durationMs).map { it.toPortLine() }
+                            return@withContext LyricsUi(
+                                trackKey = track.key,
+                                lines = localLines,
+                                message = if (localLines.isEmpty()) "内嵌歌词为空" else null,
+                            )
+                        }
+                    }
                     val song =
                         if (original.platform == MusicPlatform.Local) {
                             // Local files have no platform id: match them online first, then reuse the
@@ -1968,4 +2010,27 @@ class LegacyMusicAdapter(
         const val KEY_HEART_PAGE_HERO_PLAYLISTS = "heart_page_hero_playlists"
         const val KEY_HEART_PAGE_HERO_SELECTED_ID = "heart_page_hero_selected_id"
     }
+}
+
+/** 本地内嵌/同目录歌词：优先解析 LRC 时间轴，其次按纯文本等分，最后保留单行文本。 */
+internal fun parseLocalLyricLines(
+    raw: String,
+    durationMs: Long,
+): List<LyricLine> {
+    val text = raw.trim()
+    if (text.isEmpty()) return emptyList()
+    parseLrc(text).takeIf { it.isNotEmpty() }?.let { return it }
+    parsePlainLyric(text, durationMs.takeIf { it > 0L } ?: 240_000L)
+        .takeIf { it.isNotEmpty() }
+        ?.let { return it }
+    return listOf(
+        LyricLine(
+            0L,
+            text
+                .lineSequence()
+                .map { it.trim() }
+                .firstOrNull { it.isNotEmpty() }
+                .orEmpty(),
+        ),
+    )
 }

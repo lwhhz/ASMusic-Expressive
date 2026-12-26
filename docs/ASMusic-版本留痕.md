@@ -293,3 +293,7 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 56. Explayer 1.4.8-pre.1 公开预发布
 
 - 2026-12-27：在 1.4.7-pre.1（101）基础上逐项交付第 1 项「本地音乐按目录浏览」，`versionCode` 102。新增目录树纯逻辑与目录页：只保留有歌目录路径、子目录递归计数、单卷/多卷入口、直属歌曲与子树播放、面包屑与返回；扫描保留存储卷与相对目录，刷新使目录缓存失效。全量门禁通过（expressive-ui 38/230、androidApp 77/431，0 失败），ktlint、`verifyExpressiveBoundary`、`:androidApp:assembleRelease` 通过；产物 `dist/Explayer-1.4.8-pre.1-arm64.apk` 24,294,517 B、SHA-256 `7c1f38eadd8db59124c32f91bb1a0e3c99c450e954f4de48c1202706de476970`，`zipalign` 与 v2 / v3 签名验证通过，证书与 1.4.0–1.4.7 一致；发布时指定真机未连接 adb，未执行覆盖安装；推送 `origin main` 与 tag `v1.4.8-pre.1` 并创建公开 Pre-release。详见 Redesign 文档第 76 节。
+
+## 57. Explayer 1.4.8-pre.2 公开预发布
+
+- 2026-12-27：在 1.4.7-pre.1（101）基础上逐项交付第 2 项「本地歌曲内嵌标签读取」，`versionCode` 103。新增自有 JNI 封装的 TagLib 2.3.2 只读桥（16KB 对齐、MPL-1.1 第三方声明），流式读取内嵌标题/歌手/专辑/专辑歌手/曲目与碟号/年份/流派/作曲/作词/注释/歌词/封面/ISRC/BPM 与音频属性，按「内嵌标签 > MediaStore > 文件名」逐字段回退；标签快照按 URI+大小+修改时间持久化并版本失效，歌词/封面懒加载并优先于在线匹配，文件夹歌单在线适配不再覆盖本地元数据，旧歌单首次打开自动恢复本地标签。全量门禁通过（expressive-ui 38/231、androidApp 79/441，0 失败），ktlint、`verifyExpressiveBoundary`、`:androidApp:assembleRelease` 通过；`libtaglib_bridge.so` LOAD 对齐 0x4000；产物 `dist/Explayer-1.4.8-pre.2-arm64.apk` 25,032,248 B、SHA-256 `22ce15ffec93615e6ab1637f416c63d8cd2c6b19d49861eeda11a489f625cae8`，`zipalign` 与签名验证通过，证书与 1.4.0–1.4.8-pre.1 一致；发布时指定真机未连接 adb，未执行覆盖安装；推送 `origin main` 与 tag `v1.4.8-pre.2` 并创建公开 Pre-release。详见 Redesign 文档第 77 节。

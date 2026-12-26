@@ -19,11 +19,17 @@ import com.kyant.backdrop.catalog.appstore.music.MusicPlatform
 import com.kyant.backdrop.catalog.appstore.music.Song
 import com.kyant.backdrop.catalog.appstore.music.platformKey
 import com.kyant.backdrop.catalog.appstore.music.syntheticSongId
+import com.kyant.backdrop.catalog.tags.LocalTagStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -82,6 +88,7 @@ internal class SharedMusic(
                     "bitrate",
                     "mime_type",
                     "is_music",
+                    "date_modified",
                 )
             columns += if (modern) "relative_path" else "_data"
             val selection =
@@ -94,7 +101,7 @@ internal class SharedMusic(
                 index.all.values
                     .filterIsInstance<String>()
                     .toHashSet()
-            val songs = mutableListOf<Song>()
+            val candidates = mutableListOf<LocalMediaRow>()
             try {
                 for (collection in audioCollections()) {
                     currentCoroutineContext().ensureActive()
@@ -127,7 +134,7 @@ internal class SharedMusic(
                                             localFolderFromDataPath(dataPath)
                                         }
                                     val rawTrack = cursor.number("track")
-                                    val row =
+                                    candidates +=
                                         LocalMediaRow(
                                             uri = uri,
                                             displayName = displayName,
@@ -148,12 +155,8 @@ internal class SharedMusic(
                                             volumeId = collection.volumeId,
                                             volumeLabel = collection.volumeLabel,
                                             folder = folder,
+                                            modifiedMs = cursor.number("date_modified") * 1000L,
                                         )
-                                    resolveLocalTrack(
-                                        row = row,
-                                        isReadable = { value -> isReadable(Uri.parse(value)) },
-                                        probeDurationMs = { value -> probeDuration(Uri.parse(value)) },
-                                    )?.let(songs::add)
                                 }
                             }
                     } catch (_: IllegalArgumentException) {
@@ -164,6 +167,31 @@ internal class SharedMusic(
                 // Permission can be revoked while the scan is starting.
                 return@withContext emptyList()
             }
+            val tagStore = LocalTagStore.get(app)
+            // 内嵌标签按 URI + 大小 + 修改时间复用快照；并发上限 2，单曲失败只回退该曲。
+            val permits = Semaphore(2)
+            val songs =
+                coroutineScope {
+                    candidates
+                        .map { row ->
+                            async {
+                                currentCoroutineContext().ensureActive()
+                                val tags =
+                                    permits.withPermit {
+                                        runCatching {
+                                            tagStore.getOrRead(row.uri, row.sizeBytes, row.modifiedMs)
+                                        }.getOrNull()
+                                    }
+                                resolveLocalTrack(
+                                    row = row,
+                                    tags = tags,
+                                    isReadable = { value -> isReadable(Uri.parse(value)) },
+                                    probeDurationMs = { value -> probeDuration(Uri.parse(value)) },
+                                )
+                            }
+                        }.awaitAll()
+                        .filterNotNull()
+                }
             songs.sortedWith(compareBy<Song> { it.name.lowercase(Locale.ROOT) }.thenBy { it.id })
         }
 

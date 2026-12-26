@@ -71,6 +71,22 @@ data class Song(
     val localVolumeId: String = "",
     val localVolumeLabel: String = "",
     val localFolder: String = "",
+    /** 本地文件内嵌标签扩展字段；在线歌曲保持默认空值。 */
+    val albumArtist: String = "",
+    val trackTotal: Int = 0,
+    val discNo: Int = 0,
+    val discTotal: Int = 0,
+    val year: Int = 0,
+    val composer: String = "",
+    val lyricist: String = "",
+    val localComment: String = "",
+    val isrc: String = "",
+    val bpm: Int = 0,
+    /** 本地文件大小 + 修改时间，用于标签快照与封面缓存失效。 */
+    val localFileModifiedMs: Long = 0L,
+    val localTagSource: String = "",
+    val hasEmbeddedArtwork: Boolean = false,
+    val hasEmbeddedLyrics: Boolean = false,
 ) {
     val durationText: String
         get() {

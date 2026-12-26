@@ -7,8 +7,13 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.kyant.backdrop.catalog.tags.LocalTagStore
 
-/** Reads an audio file's embedded artwork without changing the MediaStore scan cost. */
+/**
+ * Reads an audio file's embedded artwork without changing the MediaStore scan cost.
+ * TagLib's cached snapshot is tried first (respecting file size + mtime); when it cannot
+ * provide a picture the platform retriever remains as the last fallback.
+ */
 internal object LocalEmbeddedArtwork {
     fun image(
         context: Context,
@@ -24,6 +29,9 @@ internal object LocalEmbeddedArtwork {
         context: Context,
         sourceUri: String,
     ): ByteArray? {
+        runCatching {
+            LocalTagStore.get(context).readArtworkForUri(sourceUri)?.takeIf { it.isNotEmpty() }
+        }.getOrNull()?.let { return it }
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, Uri.parse(sourceUri))

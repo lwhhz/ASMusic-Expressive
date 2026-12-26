@@ -94,7 +94,7 @@ internal class PlayerArtworkProvider(
         val digest =
             MessageDigest
                 .getInstance("SHA-256")
-                .digest("${song.platformKey}|$coverUrl".toByteArray(Charsets.UTF_8))
+                .digest("${song.platformKey}|$coverUrl|${song.sizeBytes}|${song.localFileModifiedMs}".toByteArray(Charsets.UTF_8))
         return digest.take(12).joinToString("") { byte -> (byte.toInt() and 0xFF).toString(16).padStart(2, '0') }
     }
 

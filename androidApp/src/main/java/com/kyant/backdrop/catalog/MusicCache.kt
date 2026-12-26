@@ -399,6 +399,23 @@ internal fun songToJson(s: Song): JSONObject =
         .put("albumSourceId", s.albumSourceId)
         .put("artistSourceId", s.artistSourceId)
         .put("tags", JSONArray().apply { s.tags.forEach { put(it.id) } })
+        .put("localVolumeId", s.localVolumeId)
+        .put("localVolumeLabel", s.localVolumeLabel)
+        .put("localFolder", s.localFolder)
+        .put("albumArtist", s.albumArtist)
+        .put("trackTotal", s.trackTotal)
+        .put("discNo", s.discNo)
+        .put("discTotal", s.discTotal)
+        .put("year", s.year)
+        .put("composer", s.composer)
+        .put("lyricist", s.lyricist)
+        .put("localComment", s.localComment)
+        .put("isrc", s.isrc)
+        .put("bpm", s.bpm)
+        .put("localFileModifiedMs", s.localFileModifiedMs)
+        .put("localTagSource", s.localTagSource)
+        .put("hasEmbeddedArtwork", s.hasEmbeddedArtwork)
+        .put("hasEmbeddedLyrics", s.hasEmbeddedLyrics)
         // 变体只存一层：嵌套的 Song 不再带 variants，避免无限递归与体积膨胀。
         .put("variants", JSONArray().apply { s.variants.forEach { put(songToJson(it.copy(variants = emptyList()))) } })
         .put(
@@ -449,6 +466,23 @@ internal fun songFromJson(j: JSONObject): Song =
                     if (id <= 0L || name.isBlank()) null else ArtistBrief(id, name)
                 }
             } ?: emptyList(),
+        localVolumeId = j.optString("localVolumeId", ""),
+        localVolumeLabel = j.optString("localVolumeLabel", ""),
+        localFolder = j.optString("localFolder", ""),
+        albumArtist = j.optString("albumArtist", ""),
+        trackTotal = j.optInt("trackTotal", 0),
+        discNo = j.optInt("discNo", 0),
+        discTotal = j.optInt("discTotal", 0),
+        year = j.optInt("year", 0),
+        composer = j.optString("composer", ""),
+        lyricist = j.optString("lyricist", ""),
+        localComment = j.optString("localComment", ""),
+        isrc = j.optString("isrc", ""),
+        bpm = j.optInt("bpm", 0),
+        localFileModifiedMs = j.optLong("localFileModifiedMs", 0L),
+        localTagSource = j.optString("localTagSource", ""),
+        hasEmbeddedArtwork = j.optBoolean("hasEmbeddedArtwork", false),
+        hasEmbeddedLyrics = j.optBoolean("hasEmbeddedLyrics", false),
     )
 
 internal fun songsToJson(songs: List<Song>): JSONObject =

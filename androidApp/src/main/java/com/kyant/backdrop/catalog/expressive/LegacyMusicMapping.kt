@@ -72,6 +72,16 @@ internal fun Song.toExpressiveTrack(
         albumSourceId = resolvedAlbumSourceId,
         artistSourceId = resolvedArtistSourceId,
         platformExtra = platformExtra,
+        trackNo = trackNo,
+        trackTotal = trackTotal,
+        discNo = discNo,
+        discTotal = discTotal,
+        albumArtist = albumArtist,
+        year = year,
+        composer = composer,
+        lyricist = lyricist,
+        hasEmbeddedArtwork = hasEmbeddedArtwork,
+        hasEmbeddedLyrics = hasEmbeddedLyrics,
     )
 }
 
@@ -103,6 +113,15 @@ internal fun TrackUi.toLegacySong(): Song? {
         albumSourceId = albumSourceId.takeIf { platform != MusicPlatform.Netease }.orEmpty(),
         artistSourceId = artistSourceId.takeIf { platform != MusicPlatform.Netease }.orEmpty(),
         artistId = artistId,
+        albumArtist = albumArtist,
+        trackTotal = trackTotal,
+        discNo = discNo,
+        discTotal = discTotal,
+        year = year,
+        composer = composer,
+        lyricist = lyricist,
+        hasEmbeddedArtwork = hasEmbeddedArtwork,
+        hasEmbeddedLyrics = hasEmbeddedLyrics,
     )
 }
 

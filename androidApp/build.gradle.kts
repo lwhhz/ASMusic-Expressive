@@ -16,14 +16,27 @@ android {
         applicationId = "com.explayer.app"
         minSdk = 24
         targetSdk = 37
-        versionCode = 102
-        versionName = "1.4.8-pre.1"
+        versionCode = 103
+        versionName = "1.4.8-pre.2"
         androidResources.localeFilters += arrayOf("en")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Node 运行时 libnode/libnode_exec 仅提供 arm64-v8a（jniLibs 下只有这一个 ABI），
         // 这里显式声明过滤条件，避免依赖库引入其他 ABI 的 .so 让安装包看起来"支持全架构"。
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+        externalNativeBuild {
+            cmake {
+                // 只构建 TagLib 只读桥接库；静态链接 libc++ 避免与 Node 自带运行时相互影响。
+                arguments += listOf("-DANDROID_STL=c++_static")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/taglib-android/CMakeLists.txt")
+            version = "3.22.1"
         }
     }
 

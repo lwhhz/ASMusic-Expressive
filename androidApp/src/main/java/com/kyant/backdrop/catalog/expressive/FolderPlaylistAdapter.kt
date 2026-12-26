@@ -35,7 +35,7 @@ internal data class FolderAdaptationRun(
  * - 仅处理当前持久授权目录下的本地歌曲，其他歌曲原位不变；
  * - 以「文档 URI + size + lastModified」指纹查询缓存，命中直接复用，文件变化自动重新匹配；
  * - 低并发（默认 2）请求，失败在当前歌曲上短重试 1 次，未匹配负缓存 10 分钟；
- * - 仅在高可信匹配时更新歌名 / 歌手 / 专辑 / 封面，始终保留本地 id、platform=Local 与文档 URI。
+ * - 仅在高可信匹配时补充封面（无内嵌封面时），不覆盖本地标题 / 歌手 / 专辑 / 标签字段，始终保留本地 id、platform=Local 与文档 URI。
  */
 internal class FolderPlaylistAdapter(
     private val cache: AdaptationMatchCache,
@@ -203,14 +203,17 @@ internal class FolderPlaylistAdapter(
         match: TrackMetadataMatch,
     ): Song {
         val candidate = match.candidate
-        val displayName = candidate.name.trim().ifBlank { song.name }
-        val displayArtist = candidate.artist.trim().ifBlank { song.artist }
-        val displayAlbum = candidate.album.trim().ifBlank { song.album }
-        val displayCover = candidate.coverUrl?.trim()?.takeIf { it.isNotEmpty() } ?: song.coverUrl
+        // 在线匹配只补充封面；本地文件的标题/歌手/专辑始终以扫描到的内嵌标签或文件名为准。
+        val displayCover =
+            if (song.hasEmbeddedArtwork) {
+                song.coverUrl
+            } else {
+                song.coverUrl
+                    .orEmpty()
+                    .trim()
+                    .ifBlank { candidate.coverUrl?.trim().orEmpty() }
+            }
         return song.copy(
-            name = displayName,
-            artist = displayArtist,
-            album = displayAlbum,
             coverUrl = displayCover,
             platform = MusicPlatform.Local,
             sourceId = song.sourceId,

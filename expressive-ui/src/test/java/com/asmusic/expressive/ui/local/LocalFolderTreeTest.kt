@@ -144,4 +144,39 @@ class LocalFolderTreeTest {
         assertEquals(listOf("local:left"), leftSame.tracks.map { it.key })
         assertEquals(listOf("local:right"), rightSame.tracks.map { it.key })
     }
+
+    @Test
+    fun folderTracksSortByDiscAndTrackNumberBeforeTitle() {
+        fun item(
+            key: String,
+            trackNo: Int,
+            discNo: Int = 1,
+        ) = LocalFolderTrack(
+            volumeId = "primary",
+            volumeLabel = "内部存储",
+            folderSegments = listOf("Music"),
+            track = track(key).copy(title = key, trackNo = trackNo, discNo = discNo),
+        )
+        val tree =
+            LocalFolderTree.build(
+                listOf(
+                    item("untagged", 0),
+                    item("disc2-track1", 1, discNo = 2),
+                    item("disc1-track10", 10, discNo = 1),
+                    item("disc1-track2", 2, discNo = 1),
+                ),
+            )
+        val page =
+            tree.page(
+                tree
+                    .page(null)
+                    .folders
+                    .single()
+                    .id,
+            )
+        assertEquals(
+            listOf("local:disc1-track2", "local:disc1-track10", "local:disc2-track1", "local:untagged"),
+            page.tracks.map { it.key },
+        )
+    }
 }

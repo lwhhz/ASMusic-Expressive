@@ -1,8 +1,10 @@
 package com.asmusic.expressive.ui
 
 import androidx.compose.runtime.Immutable
+import com.asmusic.expressive.ui.design.PlaylistCoverShapeOption
 import com.asmusic.expressive.ui.port.ArtistUi
 import com.asmusic.expressive.ui.port.DownloadQualityUi
+import com.asmusic.expressive.ui.port.HEART_PAGE_DEFAULT_HERO_ID
 import com.asmusic.expressive.ui.port.ImportFlowPhaseUi
 import com.asmusic.expressive.ui.port.ImportFlowRequest
 import com.asmusic.expressive.ui.port.ImportFlowResult
@@ -15,14 +17,17 @@ import com.asmusic.expressive.ui.port.ImportStepUi
 import com.asmusic.expressive.ui.port.InteractiveImportFlowPort
 import com.asmusic.expressive.ui.port.PlaybackProgress
 import com.asmusic.expressive.ui.port.PlayerUiState
+import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.port.TrackUi
 import com.asmusic.expressive.ui.port.UiPreferences
 import com.asmusic.expressive.ui.port.defaultDownloadQualities
+import com.asmusic.expressive.ui.registry.PlaylistCapabilityIds
 import com.asmusic.expressive.ui.registry.TrackActionContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -125,11 +130,20 @@ data class TrackActionSheetState(
     val context: TrackActionContext,
 )
 
-/** 「添加到歌单」选择弹层状态：已从端口读取完成的本地歌单列表。 */
+/** 「添加到歌单」选择弹层状态：本地歌单 + 当前账号本人创建、可写入的网易云歌单。 */
 @Immutable
 data class TrackPlaylistPickerState(
     val track: TrackUi,
     val localPlaylists: List<PlaylistUi>,
+    val onlineEditablePlaylists: List<PlaylistUi> = emptyList(),
+    val busy: Boolean = false,
+)
+
+/** 「歌单封面形状」选择弹层状态：记录正在自定义封面轮廓的歌单。 */
+@Immutable
+data class PlaylistCoverShapeTarget(
+    val stableKey: String,
+    val title: String,
 )
 
 /** 通用导入页状态：阶段、步骤、数量、输入识别与分类结果全部来自流程规格和更新，页面不判断来源。 */
@@ -182,6 +196,7 @@ data class AppUiState(
     val textInputDialog: TextInputDialogState? = null,
     val trackActionSheet: TrackActionSheetState? = null,
     val trackPlaylistPicker: TrackPlaylistPickerState? = null,
+    val playlistCoverShapeTarget: PlaylistCoverShapeTarget? = null,
     val importProgress: ImportProgressScreenState? = null,
 )
 
@@ -277,8 +292,74 @@ class AppController(
         ports.settings.setPlayerCoverShape(shapeId)
     }
 
+    /** 打开某张歌单的封面形状选择弹层。 */
+    fun openPlaylistCoverShape(target: PlaylistCoverShapeTarget) {
+        if (target.stableKey.isBlank()) return
+        _state.update { it.copy(playlistCoverShapeTarget = target) }
+    }
+
+    fun dismissPlaylistCoverShape() {
+        _state.update { it.copy(playlistCoverShapeTarget = null) }
+    }
+
+    /** 保存某张歌单的封面形状；选择「跟随歌单」时移除该歌单的自定义映射。 */
+    fun setPlaylistCoverShape(
+        stableKey: String,
+        option: PlaylistCoverShapeOption,
+    ) {
+        val key = stableKey.trim()
+        if (key.isEmpty()) return
+        val current = current.preferences.playlistCoverShapes
+        val next =
+            if (option == PlaylistCoverShapeOption.Auto) {
+                current - key
+            } else {
+                current + (key to option.id)
+            }
+        if (next == current) return
+        ports.settings.setPlaylistCoverShapes(next)
+    }
+
     fun setLyricsImmersive(enabled: Boolean) {
         ports.settings.setLyricsImmersive(enabled)
+    }
+
+    /** 心动页 hero 条新增一个歌单模块（按 [PlaylistUi.stableKey] 去重，保持添加顺序）。 */
+    fun addHeartPageHeroPlaylist(stableKey: String) {
+        val key = stableKey.trim()
+        if (key.isEmpty()) return
+        val keys = current.preferences.heartPageHeroPlaylistKeys
+        if (key in keys) return
+        ports.settings.setHeartPageHeroPlaylistKeys(keys + key)
+    }
+
+    /** 移除心动页 hero 条中的一个自定义歌单模块。 */
+    fun removeHeartPageHeroPlaylist(stableKey: String) {
+        val keys = current.preferences.heartPageHeroPlaylistKeys
+        if (stableKey !in keys) return
+        ports.settings.setHeartPageHeroPlaylistKeys(keys - stableKey)
+    }
+
+    /** 记住心动页 hero 条当前选中的 hero，关闭页面、转屏或重启后恢复。 */
+    fun selectHeartPageHero(heroId: String) {
+        val id = heroId.trim().ifEmpty { HEART_PAGE_DEFAULT_HERO_ID }
+        if (current.preferences.heartPageHeroSelectedId == id) return
+        ports.settings.setHeartPageHeroSelectedId(id)
+    }
+
+    /** 将自定义歌单模块在 hero 条内移动 [delta] 位（-1 上移，+1 下移）；心动模式 hero 始终固定在第 1 位。 */
+    fun moveHeartPageHeroPlaylist(
+        stableKey: String,
+        delta: Int,
+    ) {
+        val keys = current.preferences.heartPageHeroPlaylistKeys.toMutableList()
+        val index = keys.indexOf(stableKey)
+        if (index < 0) return
+        val target = index + delta
+        if (target !in keys.indices || target == index) return
+        val moved = keys.removeAt(index)
+        keys.add(target, moved)
+        ports.settings.setHeartPageHeroPlaylistKeys(keys)
     }
     // endregion
 
@@ -1032,6 +1113,19 @@ class AppController(
         }
     }
 
+    /** 「我的歌单」区域新建到网易云账号：创建成功后真实同步云端。 */
+    fun createOnlinePlaylist(name: String) {
+        scope.launch {
+            val created = runCatching { ports.library.createOnlinePlaylist(name) }.getOrNull()
+            if (created != null) {
+                refresh()
+                showMessage("已创建网易云歌单《${created.title}》")
+            } else {
+                showMessage("创建网易云歌单失败，请先登录网易云账号或稍后重试")
+            }
+        }
+    }
+
     fun renameLocalPlaylist(
         playlistId: String,
         name: String,
@@ -1084,17 +1178,59 @@ class AppController(
         _state.update { it.copy(trackActionSheet = null) }
     }
 
-    /** 打开「添加到歌单」：读取本地歌单列表后展示选择弹层。 */
+    /** 打开「添加到歌单」：本地歌单必读；网易云歌曲额外读取「我喜欢的音乐」与本人创建、可写入的在线歌单。 */
     fun openAddToPlaylist(track: TrackUi) {
         scope.launch {
-            val playlists = runCatching { ports.library.localPlaylists() }.getOrNull()
-            if (playlists == null) {
-                showMessage("读取本地歌单失败，请稍后重试")
+            val netease = track.isNeteaseTrack()
+            val localsJob = async { runCatching { ports.library.localPlaylists() }.getOrNull() }
+            val likedJob =
+                if (netease) {
+                    async { runCatching { ports.library.likedPlaylist() }.getOrNull() }
+                } else {
+                    null
+                }
+            val onlineJob =
+                if (netease) {
+                    async {
+                        runCatching { ports.library.personalPlaylists() }
+                            .getOrNull()
+                            ?.filter {
+                                it.kind == PlaylistKindUi.Playlist &&
+                                    PlaylistCapabilityIds.EDIT_TRACKS in it.capabilities
+                            }
+                    }
+                } else {
+                    null
+                }
+            val locals = localsJob.await()
+            val online = onlineJob?.await()
+            val liked = likedJob?.await()
+            if (locals == null && online == null && liked == null) {
+                showMessage("读取歌单失败，请稍后重试")
                 return@launch
             }
-            _state.update { it.copy(trackActionSheet = null, trackPlaylistPicker = TrackPlaylistPickerState(track, playlists)) }
+            val editableOnline =
+                (listOfNotNull(liked) + online.orEmpty())
+                    .filter {
+                        (it.kind == PlaylistKindUi.Playlist || it.kind == PlaylistKindUi.Liked) &&
+                            PlaylistCapabilityIds.EDIT_TRACKS in it.capabilities &&
+                            it.id > 0L
+                    }.distinctBy { it.id }
+            _state.update {
+                it.copy(
+                    trackActionSheet = null,
+                    trackPlaylistPicker =
+                        TrackPlaylistPickerState(
+                            track = track,
+                            localPlaylists = locals.orEmpty(),
+                            onlineEditablePlaylists = editableOnline,
+                        ),
+                )
+            }
         }
     }
+
+    private fun TrackUi.isNeteaseTrack(): Boolean = !isLocal && (platformId.isBlank() || platformId == "wy")
 
     fun dismissTrackPlaylistPicker() {
         _state.update { it.copy(trackPlaylistPicker = null) }
@@ -1106,8 +1242,16 @@ class AppController(
         track: TrackUi,
     ) {
         scope.launch {
+            _state.update { current ->
+                val picker = current.trackPlaylistPicker
+                if (picker == null) current else current.copy(trackPlaylistPicker = picker.copy(busy = true))
+            }
             val ok = runCatching { ports.library.addTracksToLocalPlaylist(playlistId, listOf(track)) }.getOrDefault(false)
             if (!ok) {
+                _state.update { current ->
+                    val picker = current.trackPlaylistPicker
+                    if (picker == null) current else current.copy(trackPlaylistPicker = picker.copy(busy = false))
+                }
                 showMessage("添加到歌单失败，请稍后重试")
                 return@launch
             }
@@ -1117,7 +1261,36 @@ class AppController(
         }
     }
 
-    /** 选择弹层里的「新建歌单并添加」：收起选择弹层并打开名称输入，创建后把当前歌曲加入新歌单。 */
+    /** 把一首网易云歌曲加入本人创建的在线歌单，并真实同步网易云。 */
+    fun addTrackToOnlinePlaylist(
+        playlistId: Long,
+        playlistTitle: String,
+        track: TrackUi,
+    ) {
+        if (playlistId <= 0L) return
+        scope.launch {
+            _state.update { current ->
+                val picker = current.trackPlaylistPicker
+                if (picker == null) current else current.copy(trackPlaylistPicker = picker.copy(busy = true))
+            }
+            val ok =
+                runCatching { ports.library.addTrackToOnlinePlaylist(playlistId, track) }
+                    .getOrDefault(false)
+            if (!ok) {
+                _state.update { current ->
+                    val picker = current.trackPlaylistPicker
+                    if (picker == null) current else current.copy(trackPlaylistPicker = picker.copy(busy = false))
+                }
+                showMessage("添加到网易云歌单失败，请检查登录状态或稍后重试")
+                return@launch
+            }
+            _state.update { it.copy(trackPlaylistPicker = null) }
+            refresh()
+            showMessage("已添加到网易云歌单《$playlistTitle》")
+        }
+    }
+
+    /** 选择弹层里的「新建本地歌单并添加」：收起选择弹层并打开名称输入，创建后把当前歌曲加入新歌单。 */
     fun requestCreatePlaylistForTrack(track: TrackUi) {
         _state.update { it.copy(trackPlaylistPicker = null) }
         requestTextInput(
@@ -1128,6 +1301,44 @@ class AppController(
                 onConfirm = { name -> createLocalPlaylistWithTrack(name, track) },
             ),
         )
+    }
+
+    /** 选择弹层里的「新建网易云歌单并添加」：创建在线歌单后把当前网易云歌曲加进去。 */
+    fun requestCreateOnlinePlaylistForTrack(track: TrackUi) {
+        if (!track.isNeteaseTrack()) return
+        _state.update { it.copy(trackPlaylistPicker = null) }
+        requestTextInput(
+            TextInputDialogState(
+                title = "新建网易云歌单",
+                label = "歌单名称",
+                confirmLabel = "创建并添加",
+                onConfirm = { name -> createOnlinePlaylistWithTrack(name, track) },
+            ),
+        )
+    }
+
+    fun createOnlinePlaylistWithTrack(
+        name: String,
+        track: TrackUi,
+    ) {
+        scope.launch {
+            val created = runCatching { ports.library.createOnlinePlaylist(name) }.getOrNull()
+            if (created == null) {
+                showMessage("创建网易云歌单失败，请先登录网易云账号或稍后重试")
+                return@launch
+            }
+            val ok =
+                runCatching { ports.library.addTrackToOnlinePlaylist(created.id, track) }
+                    .getOrDefault(false)
+            refresh()
+            showMessage(
+                if (ok) {
+                    "已创建网易云歌单《${created.title}》并添加歌曲"
+                } else {
+                    "已创建网易云歌单《${created.title}》，但添加歌曲失败"
+                },
+            )
+        }
     }
 
     fun createLocalPlaylistWithTrack(
@@ -1168,6 +1379,82 @@ class AppController(
                 showMessage("已从歌单移除《${track.title}》")
             } else {
                 showMessage("移出歌单失败，请稍后重试")
+            }
+        }
+    }
+
+    /** 从本人创建的网易云歌单移除歌曲并同步云端；只移出歌单，不删除本地下载。 */
+    fun removeTrackFromOnlinePlaylist(
+        playlistId: Long,
+        track: TrackUi,
+    ) {
+        if (playlistId <= 0L) return
+        scope.launch {
+            val ok =
+                runCatching { ports.library.removeTrackFromOnlinePlaylist(playlistId, track) }
+                    .getOrDefault(false)
+            if (ok) {
+                refresh()
+                showMessage("已从网易云歌单移除《${track.title}》")
+            } else {
+                showMessage("移出网易云歌单失败，请稍后重试")
+            }
+        }
+    }
+
+    /** 本人创建的网易云歌单：上 / 下移动一首歌，并真实同步云端顺序。 */
+    fun moveOnlinePlaylistTrack(
+        playlistId: Long,
+        orderedTrackKeys: List<String>,
+        trackKey: String,
+        offset: Int,
+    ) {
+        if (playlistId <= 0L) return
+        val index = orderedTrackKeys.indexOf(trackKey)
+        val targetIndex = index + offset
+        if (index < 0 || targetIndex !in orderedTrackKeys.indices) return
+        val reordered = orderedTrackKeys.toMutableList().apply { add(targetIndex, removeAt(index)) }
+        reorderOnlinePlaylistTracks(playlistId, reordered)
+    }
+
+    /** 本人创建的在线歌单：按长按拖动后的新顺序提交并同步云端；[refreshOnSuccess] 为 false 时由详情页保留本页乐观顺序。 */
+    fun reorderOnlinePlaylistTracks(
+        playlistId: Long,
+        orderedTrackKeys: List<String>,
+        refreshOnSuccess: Boolean = true,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        if (playlistId <= 0L || orderedTrackKeys.isEmpty()) return
+        scope.launch {
+            val ok =
+                runCatching { ports.library.reorderOnlinePlaylistTracks(playlistId, orderedTrackKeys) }
+                    .getOrDefault(false)
+            if (ok) {
+                if (refreshOnSuccess) refresh()
+                showMessage("已调整歌曲顺序")
+            } else {
+                showMessage("调整歌曲顺序失败，请稍后重试")
+            }
+            onResult(ok)
+        }
+    }
+
+    /** 收藏 / 取消收藏网易云歌单，真实同步网易云并刷新音乐库歌单。 */
+    fun setPlaylistSubscribed(
+        playlistId: Long,
+        title: String,
+        subscribe: Boolean,
+    ) {
+        if (playlistId <= 0L) return
+        scope.launch {
+            val ok =
+                runCatching { ports.catalog.setPlaylistSubscribed(playlistId, subscribe) }
+                    .getOrDefault(false)
+            if (ok) {
+                refresh()
+                showMessage(if (subscribe) "已收藏歌单《$title》" else "已取消收藏歌单《$title》")
+            } else {
+                showMessage(if (subscribe) "收藏歌单失败，请稍后重试" else "取消收藏失败，请稍后重试")
             }
         }
     }

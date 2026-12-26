@@ -25,6 +25,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -38,10 +39,13 @@ import java.util.Locale
 /** Shared Android music library and the persistent index of ASMusic audio downloads. */
 internal class SharedMusic(
     context: Context,
+    /** 由图片仓库提供封面 JPEG；拿不到时下载仍照常进行，只是不写封面标签。 */
+    private val coverBytes: suspend (Song) -> ByteArray? = { null },
 ) {
     private val app = context.applicationContext
     private val resolver = app.contentResolver
     private val index = app.getSharedPreferences("shared_music_downloads_v1", Context.MODE_PRIVATE)
+    private val artworkBackfillPrefs = app.getSharedPreferences("shared_music_artwork_backfill_v1", Context.MODE_PRIVATE)
 
     /**
      * Metadata of completed downloads keyed by platformKey. Keeping the original platform,
@@ -405,6 +409,11 @@ internal class SharedMusic(
                 }
 
                 val connection = openAudioConnection(url)
+                // 封面读取失败或超时不能阻塞音频下载；只有 MP3 / FLAC 支持写内嵌封面。
+                val cover =
+                    runCatching {
+                        withTimeoutOrNull(8_000L) { coverBytes(song) }
+                    }.getOrNull()?.takeIf { it.isNotEmpty() }
                 try {
                     val declaredLength = connection.getHeaderField("Content-Length")?.trim()?.toLongOrNull() ?: -1L
                     if (declaredLength == 0L) throw IOException("音源返回空文件")
@@ -420,7 +429,29 @@ internal class SharedMusic(
                                 .ifBlank { "Explayer" }
                         val name = "$stem [$suffix].${format.extension}"
                         val result =
-                            if (Build.VERSION.SDK_INT >= 29) {
+                            if (cover != null && ArtworkTagWriter.supports(format.extension)) {
+                                // 先下载到私有暂存文件并写入封面标签，再流式发布到 MediaStore / 公共目录；
+                                // 标签重写失败也不会把半成品暴露给系统媒体库。
+                                val stage = File.createTempFile(".explayer-art-", ".part", app.cacheDir)
+                                try {
+                                    FileOutputStream(stage).use { output ->
+                                        copyComplete(input, output, declaredLength)
+                                    }
+                                    if (!ArtworkTagWriter.embed(stage, format.extension, cover)) {
+                                        throw IOException("写入歌曲封面失败")
+                                    }
+                                    validateAudio(Uri.fromFile(stage))
+                                    stage.inputStream().use { stagedInput ->
+                                        if (Build.VERSION.SDK_INT >= 29) {
+                                            writeMediaStore(song.platformKey, name, format.mime, stagedInput, stage.length())
+                                        } else {
+                                            writeLegacy(song.platformKey, name, format.mime, stagedInput, stage.length())
+                                        }
+                                    }
+                                } finally {
+                                    stage.delete()
+                                }
+                            } else if (Build.VERSION.SDK_INT >= 29) {
                                 writeMediaStore(song.platformKey, name, format.mime, input, declaredLength)
                             } else {
                                 writeLegacy(song.platformKey, name, format.mime, input, declaredLength)
@@ -433,6 +464,105 @@ internal class SharedMusic(
                 }
             }
         }
+
+    /**
+     * 为 Explayer 目录里早先下载、文件内没有封面标签的歌曲补齐封面：
+     * 每轮最多处理 [MAX_ARTWORK_BACKFILL_PER_RUN] 首，成功后触发 MediaScanner 刷新媒体库。
+     */
+    suspend fun backfillEmbeddedArtwork(knownSongs: List<Song> = emptyList()) =
+        withContext(Dispatchers.IO) {
+            val targetVersion = 1
+            if (artworkBackfillPrefs.getInt("version", 0) >= targetVersion) return@withContext
+            val knownByKey = knownSongs.filter { it.platform != MusicPlatform.Local }.associateBy { it.platformKey }
+            var budget = MAX_ARTWORK_BACKFILL_PER_RUN
+            for ((key, entry) in index.all) {
+                if (budget <= 0) break
+                currentCoroutineContext().ensureActive()
+                val value = entry as? String ?: continue
+                val uri = runCatching { Uri.parse(value) }.getOrNull() ?: continue
+                if (!isReadable(uri)) continue
+                val song = readDownloadMeta(key) ?: knownByKey[key] ?: continue
+                if (song.coverUrl.isNullOrBlank()) continue
+                val extension = downloadExtension(uri) ?: continue
+                if (!ArtworkTagWriter.supports(extension)) continue
+                if (runCatching { hasEmbeddedPicture(uri) }.getOrDefault(true)) continue
+                budget--
+                val cover =
+                    runCatching { withTimeoutOrNull(8_000L) { coverBytes(song) } }
+                        .getOrNull()
+                        ?.takeIf { it.isNotEmpty() }
+                        ?: continue
+                runCatching { rewriteEmbeddedArtwork(uri, extension, cover) }
+            }
+            artworkBackfillPrefs.edit().putInt("version", targetVersion).apply()
+        }
+
+    private fun hasEmbeddedPicture(uri: Uri): Boolean {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(app, uri)
+            retriever.embeddedPicture != null
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun downloadExtension(uri: Uri): String? {
+        val name =
+            if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
+                runCatching {
+                    resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }
+                }.getOrNull()
+            } else {
+                uri.lastPathSegment
+            } ?: return null
+        return name.substringAfterLast('.', "").lowercase(Locale.ROOT).takeIf { it.isNotEmpty() }
+    }
+
+    private fun rewriteEmbeddedArtwork(
+        uri: Uri,
+        extension: String,
+        cover: ByteArray,
+    ): Boolean {
+        val directPath = downloadFilePath(uri)
+        val directFile = directPath?.let(::File)?.takeIf { it.isFile && it.canWrite() }
+        if (directFile != null && ArtworkTagWriter.embed(directFile, extension, cover)) {
+            MediaScannerConnection.scanFile(app, arrayOf(directFile.absolutePath), null, null)
+            return true
+        }
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return false
+        // 公共目录不支持直接文件写入时退回到 MediaStore 读写流（仅处理 App 自己创建的下载文件）。
+        val temp = File.createTempFile(".explayer-artfix-", ".part", app.cacheDir)
+        try {
+            val input = resolver.openInputStream(uri) ?: return false
+            input.use { source -> temp.outputStream().use { source.copyTo(it, 64 * 1024) } }
+            if (!ArtworkTagWriter.embed(temp, extension, cover)) return false
+            val output = resolver.openOutputStream(uri, "w") ?: return false
+            output.use { target -> temp.inputStream().use { it.copyTo(target, 64 * 1024) } }
+            resolver.update(
+                uri,
+                ContentValues().apply { put(MediaStore.MediaColumns.DATE_MODIFIED, System.currentTimeMillis() / 1000L) },
+                null,
+                null,
+            )
+            if (directPath != null) MediaScannerConnection.scanFile(app, arrayOf(directPath), null, null)
+            return true
+        } finally {
+            temp.delete()
+        }
+    }
+
+    private fun downloadFilePath(uri: Uri): String? {
+        if (uri.scheme == ContentResolver.SCHEME_FILE) return uri.path
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
+        return runCatching {
+            resolver.query(uri, arrayOf("_data"), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull()
+    }
 
     private fun indexedUri(key: String): String? = index.getString(key, null)?.takeIf { isReadable(Uri.parse(it)) }
 
@@ -676,6 +806,7 @@ internal class SharedMusic(
     private fun Cursor.number(column: String): Long = getLong(getColumnIndexOrThrow(column))
 
     companion object {
+        private const val MAX_ARTWORK_BACKFILL_PER_RUN = 24
         private val downloadLock = Mutex()
         private val downloadSuffix = Regex(""" \[-?[a-f0-9]+\](?: \(\d+\))?$""")
         private val unsafeFileChars = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]")

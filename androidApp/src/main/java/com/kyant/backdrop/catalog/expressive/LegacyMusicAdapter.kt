@@ -788,6 +788,12 @@ class LegacyMusicAdapter(
                     )
                 }
                 val result = bridge.playlistSongsResult(playlist.id)
+                val subscribed =
+                    if (playlist.kind == PlaylistKindUi.Playlist && playlist.sourceId.toLongOrNull()?.let { it > 0L } == true) {
+                        safe(null) { bridge.playlistSubscribed(playlist.id) }
+                    } else {
+                        null
+                    }
                 return DetailUi(
                     title = playlist.title,
                     subtitle = playlist.subtitle,
@@ -795,7 +801,16 @@ class LegacyMusicAdapter(
                     description = "",
                     tracks = result.value.map { it.toUi() },
                     warning = result.error?.message,
+                    playlistSubscribed = subscribed,
                 )
+            }
+
+            override suspend fun setPlaylistSubscribed(
+                playlistId: Long,
+                subscribe: Boolean,
+            ): Boolean {
+                if (playlistId <= 0L) return false
+                return safe(false) { bridge.setPlaylistSubscribed(playlistId, subscribe) }
             }
 
             override suspend fun albumDetail(album: PlaylistUi): DetailUi {
@@ -907,6 +922,14 @@ class LegacyMusicAdapter(
                     .filterNot { it.kind == PlaylistKind.Liked || it.name.contains("喜欢的音乐") }
                     .map { it.toUi(PlaylistKindUi.Playlist) }
 
+            override suspend fun likedPlaylist(): PlaylistUi? =
+                safe<PlaylistUi?>(null) {
+                    bridge
+                        .personalPlaylists()
+                        .firstOrNull { it.kind == PlaylistKind.Liked || it.name.contains("喜欢的音乐") }
+                        ?.toUi()
+                }
+
             override suspend fun localPlaylists(): List<PlaylistUi> {
                 val locals =
                     safe(emptyList()) { bridge.localPlaylists() }
@@ -1013,6 +1036,43 @@ class LegacyMusicAdapter(
             override suspend fun reorderLocalPlaylists(orderedIds: List<String>): Boolean {
                 if (orderedIds.isEmpty()) return false
                 return safe(false) { bridge.reorderLocalPlaylists(orderedIds) }
+            }
+
+            override suspend fun createOnlinePlaylist(name: String): PlaylistUi? {
+                if (name.isBlank()) return null
+                return safe(null) { bridge.createOnlinePlaylist(name)?.toUi(PlaylistKindUi.Playlist) }
+            }
+
+            override suspend fun addTrackToOnlinePlaylist(
+                playlistId: Long,
+                track: TrackUi,
+            ): Boolean {
+                val song = songOf(track) ?: return false
+                if (song.platform != MusicPlatform.Netease) return false
+                return safe(false) { bridge.addSongToOnlinePlaylist(playlistId, song) }
+            }
+
+            override suspend fun removeTrackFromOnlinePlaylist(
+                playlistId: Long,
+                track: TrackUi,
+            ): Boolean {
+                val song = songOf(track) ?: return false
+                if (song.platform != MusicPlatform.Netease) return false
+                return safe(false) { bridge.removeSongFromOnlinePlaylist(playlistId, song) }
+            }
+
+            override suspend fun reorderOnlinePlaylistTracks(
+                playlistId: Long,
+                orderedTrackKeys: List<String>,
+            ): Boolean {
+                if (playlistId <= 0L || orderedTrackKeys.isEmpty()) return false
+                val ids =
+                    orderedTrackKeys.map { key ->
+                        val direct = key.removePrefix("wy:").substringBefore(':').toLongOrNull()
+                        val cached = trackCache[key]?.takeIf { it.platform == MusicPlatform.Netease }?.id
+                        (direct ?: cached)?.takeIf { it > 0L } ?: return false
+                    }
+                return safe(false) { bridge.reorderOnlinePlaylist(playlistId, ids) }
             }
 
             override suspend fun localTracks(): List<TrackUi> = safe(emptyList()) { bridge.scanLocalMusic() }.map { it.toUi() }
@@ -1460,7 +1520,10 @@ class LegacyMusicAdapter(
                         lyricFont = old.lyricFont,
                         showMiniLyrics = own.showMiniLyrics,
                         playerCoverShape = own.playerCoverShape,
+                        playlistCoverShapes = own.playlistCoverShapes,
                         lyricsImmersive = own.lyricsImmersive,
+                        heartPageHeroPlaylistKeys = own.heartPageHeroPlaylistKeys,
+                        heartPageHeroSelectedId = own.heartPageHeroSelectedId,
                         showTranslation = old.showTranslation,
                         wordByWord = old.wordByWord,
                         weekGoalMinutes = old.weekGoalMinutes,
@@ -1497,8 +1560,20 @@ class LegacyMusicAdapter(
                 updateExpressivePrefs { it.copy(playerCoverShape = shapeId) }
             }
 
+            override fun setPlaylistCoverShapes(shapes: Map<String, String>) {
+                updateExpressivePrefs { it.copy(playlistCoverShapes = shapes) }
+            }
+
             override fun setLyricsImmersive(enabled: Boolean) {
                 updateExpressivePrefs { it.copy(lyricsImmersive = enabled) }
+            }
+
+            override fun setHeartPageHeroPlaylistKeys(keys: List<String>) {
+                updateExpressivePrefs { it.copy(heartPageHeroPlaylistKeys = keys) }
+            }
+
+            override fun setHeartPageHeroSelectedId(heroId: String) {
+                updateExpressivePrefs { it.copy(heartPageHeroSelectedId = heroId) }
             }
 
             override fun setLyricFont(sizeSp: Float) = bridge.setLyricFont(sizeSp)
@@ -1619,7 +1694,16 @@ class LegacyMusicAdapter(
             motionMode = motion,
             showMiniLyrics = showMiniLyrics,
             playerCoverShape = expressivePrefs.getString(KEY_PLAYER_COVER_SHAPE, "auto") ?: "auto",
+            playlistCoverShapes = decodePlaylistCoverShapes(expressivePrefs.getString(KEY_PLAYLIST_COVER_SHAPES, "")),
             lyricsImmersive = expressivePrefs.getBoolean(KEY_LYRICS_IMMERSIVE, false),
+            heartPageHeroPlaylistKeys =
+                expressivePrefs
+                    .getString(KEY_HEART_PAGE_HERO_PLAYLISTS, "")
+                    .orEmpty()
+                    .split("\n")
+                    .filter { it.isNotBlank() },
+            heartPageHeroSelectedId =
+                expressivePrefs.getString(KEY_HEART_PAGE_HERO_SELECTED_ID, "heart")?.ifBlank { "heart" } ?: "heart",
         )
     }
 
@@ -1634,9 +1718,28 @@ class LegacyMusicAdapter(
             .putString(KEY_MOTION, next.motionMode.name)
             .putBoolean(KEY_MINI_LYRICS, next.showMiniLyrics)
             .putString(KEY_PLAYER_COVER_SHAPE, next.playerCoverShape)
+            .putString(KEY_PLAYLIST_COVER_SHAPES, encodePlaylistCoverShapes(next.playlistCoverShapes))
             .putBoolean(KEY_LYRICS_IMMERSIVE, next.lyricsImmersive)
+            .putString(KEY_HEART_PAGE_HERO_PLAYLISTS, next.heartPageHeroPlaylistKeys.joinToString("\n"))
+            .putString(KEY_HEART_PAGE_HERO_SELECTED_ID, next.heartPageHeroSelectedId)
             .apply()
     }
+
+    private fun encodePlaylistCoverShapes(shapes: Map<String, String>): String =
+        shapes.entries.joinToString("\n") { (key, shapeId) -> "$key=$shapeId" }
+
+    private fun decodePlaylistCoverShapes(raw: String?): Map<String, String> =
+        raw
+            .orEmpty()
+            .split("\n")
+            .mapNotNull { line ->
+                val separator = line.indexOf('=')
+                if (separator <= 0 || separator >= line.lastIndex) {
+                    null
+                } else {
+                    line.substring(0, separator) to line.substring(separator + 1)
+                }
+            }.toMap()
 
     private fun currentPreferences(): UiPreferences {
         val own = expressiveUiPrefsFlow.value
@@ -1648,7 +1751,10 @@ class LegacyMusicAdapter(
             lyricFont = state.lyricFont,
             showMiniLyrics = own.showMiniLyrics,
             playerCoverShape = own.playerCoverShape,
+            playlistCoverShapes = own.playlistCoverShapes,
             lyricsImmersive = own.lyricsImmersive,
+            heartPageHeroPlaylistKeys = own.heartPageHeroPlaylistKeys,
+            heartPageHeroSelectedId = own.heartPageHeroSelectedId,
             showTranslation = state.showTranslation,
             wordByWord = state.wordByWord,
             weekGoalMinutes = state.weekGoalMinutes,
@@ -1760,6 +1866,9 @@ class LegacyMusicAdapter(
         val showMiniLyrics: Boolean,
         val playerCoverShape: String,
         val lyricsImmersive: Boolean,
+        val playlistCoverShapes: Map<String, String> = emptyMap(),
+        val heartPageHeroPlaylistKeys: List<String> = emptyList(),
+        val heartPageHeroSelectedId: String = "heart",
     )
 
     private data class OldPrefsSnapshot(
@@ -1799,6 +1908,9 @@ class LegacyMusicAdapter(
         const val KEY_MOTION = "motion_mode"
         const val KEY_MINI_LYRICS = "mini_player_lyrics"
         const val KEY_PLAYER_COVER_SHAPE = "player_cover_shape"
+        const val KEY_PLAYLIST_COVER_SHAPES = "playlist_cover_shapes"
         const val KEY_LYRICS_IMMERSIVE = "lyrics_immersive"
+        const val KEY_HEART_PAGE_HERO_PLAYLISTS = "heart_page_hero_playlists"
+        const val KEY_HEART_PAGE_HERO_SELECTED_ID = "heart_page_hero_selected_id"
     }
 }

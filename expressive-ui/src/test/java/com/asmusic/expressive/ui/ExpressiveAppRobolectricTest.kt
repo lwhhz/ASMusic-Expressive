@@ -6,8 +6,14 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -38,6 +44,8 @@ import com.asmusic.expressive.ui.port.ThemeModeUi
 import com.asmusic.expressive.ui.port.TodayUi
 import com.asmusic.expressive.ui.port.UiPreferences
 import com.asmusic.expressive.ui.port.fakePorts
+import com.asmusic.expressive.ui.registry.PlaylistOriginIds
+import com.asmusic.expressive.ui.screens.quickHeroIdForPlaylist
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -562,6 +570,354 @@ class ExpressiveAppRobolectricTest {
     }
 
     @Test
+    fun heartModePageSingleButtonTogglesHeartModeWithoutSecondaryExitText() {
+        mount(fakePorts())
+        waitForText("每日精选")
+        rule.onNodeWithContentDescription("心动模式挂件").performTouchInput {
+            down(center)
+            repeat(30) {
+                advanceEventTime(24)
+                moveBy(Offset(0f, 50f))
+            }
+            up()
+        }
+        waitForText("开启心动")
+        assertTrue(
+            "inactive heart page should not show a separate exit action",
+            rule.onAllNodesWithText("退出心动模式").fetchSemanticsNodes().isEmpty(),
+        )
+
+        rule.onNodeWithText("开启心动").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("退出心动模式")
+        assertTrue(
+            "active heart page should replace the start button instead of adding another one",
+            rule.onAllNodesWithText("开启心动").fetchSemanticsNodes().isEmpty(),
+        )
+        assertEquals(1, rule.onAllNodesWithText("退出心动模式").fetchSemanticsNodes().size)
+
+        rule.onNodeWithText("退出心动模式").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("开启心动")
+        assertTrue(
+            "after stopping heart mode the page should only offer the start button again",
+            rule.onAllNodesWithText("退出心动模式").fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    fun heartPageShowsQuickHeroStripBetweenCapsuleChromeAndCover() {
+        mount(fakePorts())
+        waitForText("每日精选")
+        rule.onNodeWithContentDescription("心动模式挂件").performTouchInput {
+            down(center)
+            repeat(30) {
+                advanceEventTime(24)
+                moveBy(Offset(0f, 50f))
+            }
+            up()
+        }
+        waitForText("开启心动")
+
+        rule.onNodeWithTag("heart-page-capsule").assertIsDisplayed()
+        rule.onNodeWithTag("quick-hero-strip").assertIsDisplayed()
+        rule.onNodeWithContentDescription("心动模式，第 1 项，共 1 项").assertIsDisplayed()
+
+        val capsuleBounds = rule.onNodeWithTag("heart-page-capsule").getBoundsInRoot()
+        val stripBounds = rule.onNodeWithTag("quick-hero-strip").getBoundsInRoot()
+        val artworkBounds = rule.onNodeWithTag("heart-hero-artwork").getBoundsInRoot()
+        assertTrue(
+            "hero strip should sit below the top capsule, capsule=${capsuleBounds.bottom} strip=${stripBounds.top}",
+            capsuleBounds.bottom <= stripBounds.top,
+        )
+        assertTrue(
+            "hero strip should sit above the cover, strip=${stripBounds.bottom} cover=${artworkBounds.top}",
+            stripBounds.bottom <= artworkBounds.top,
+        )
+        val gap = artworkBounds.top - stripBounds.bottom
+        assertTrue(
+            "hero strip should keep a clear gap above the cover, gap=$gap",
+            gap >= 24.dp,
+        )
+    }
+
+    @Test
+    fun heartHeroAddCardOpensPersonalPlaylistPickerAndAddsReadOnlyPlaylistPage() {
+        val seed = FakeMusicState()
+        seed.addOnlinePlaylist(name = "深夜网易云", tracks = seed.tracks.take(2).toMutableList())
+        seed.addLocalPlaylist(
+            name = "跑步BPM",
+            originId = PlaylistOriginIds.FOLDER,
+            tracks = seed.tracks.take(2).toMutableList(),
+        )
+        mount(fakePorts(seed))
+        waitForText("每日精选")
+        rule.onNodeWithContentDescription("心动模式挂件").performTouchInput {
+            down(center)
+            repeat(30) {
+                advanceEventTime(24)
+                moveBy(Offset(0f, 50f))
+            }
+            up()
+        }
+        waitForText("开启心动")
+
+        rule.onNodeWithContentDescription("添加自定义模块").assertIsDisplayed().performClick()
+        waitForText("添加个人歌单")
+        waitForText("本地收藏")
+        waitForText("深夜网易云")
+        waitForText("跑步BPM")
+        waitForText("2 首歌曲 · 文件夹歌单")
+        rule.onNodeWithText("本地收藏").performSemanticsAction(SemanticsActions.OnClick)
+
+        waitForText("随机播放")
+        rule.onNodeWithTag("heart-page-capsule").assertTextContains("本地收藏")
+        rule.onNodeWithContentDescription("本地收藏，第 2 项，共 2 项").assertIsSelected()
+        assertEquals(listOf("local:9001"), seed.preferences.value.heartPageHeroPlaylistKeys)
+        assertEquals(
+            "adding a hero should select it and remember the selection",
+            quickHeroIdForPlaylist(seed.localPlaylists.first().toUi()),
+            seed.preferences.value.heartPageHeroSelectedId,
+        )
+
+        val inPlaylistBody = hasAnyAncestor(hasTestTag("heart-hero-playlist-body"))
+        rule.onNode(hasText("播放全部") and inPlaylistBody).assertExists()
+        rule.onNode(hasText("随机播放") and inPlaylistBody).assertExists()
+        rule.onNode(hasText("夜航信号") and inPlaylistBody).assertExists()
+        rule.onNode(hasText("慢速环线") and inPlaylistBody).assertExists()
+        rule.onNode(hasText("雨停之前") and inPlaylistBody).assertExists()
+        assertTrue(
+            "playlist hero must not show a download button",
+            rule.onAllNodes(hasText("下载") and inPlaylistBody).fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "playlist hero must not show edit actions",
+            rule.onAllNodes(hasText("重命名") and inPlaylistBody).fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "playlist hero must not show delete actions",
+            rule.onAllNodes(hasText("删除") and inPlaylistBody).fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "playlist hero track rows must not expose the more-actions menu",
+            rule
+                .onAllNodes(
+                    hasContentDescription("更多操作", substring = true) and inPlaylistBody,
+                ).fetchSemanticsNodes()
+                .isEmpty(),
+        )
+
+        rule.onNode(hasText("播放全部") and inPlaylistBody).performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(
+            "夜航信号",
+            seed.session.value.current
+                ?.title,
+        )
+        assertEquals(3, seed.session.value.queue.size)
+
+        rule.onNode(hasText("随机播放") and inPlaylistBody).performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(3, seed.session.value.queue.size)
+        assertNotNull(seed.session.value.current)
+    }
+
+    @Test
+    fun savedOnlinePlaylistHeroRestoresSwitchesCapsuleAndReturnsToHeartHero() {
+        val seed = FakeMusicState()
+        val online =
+            seed.addOnlinePlaylist(
+                name = "通勤在线歌单",
+                tracks =
+                    seed.tracks
+                        .drop(1)
+                        .take(2)
+                        .toMutableList(),
+            )
+        seed.preferences.value =
+            seed.preferences.value.copy(heartPageHeroPlaylistKeys = listOf(online.toUi().stableKey))
+        mount(fakePorts(seed))
+        waitForText("每日精选")
+        rule.onNodeWithContentDescription("心动模式挂件").performTouchInput {
+            down(center)
+            repeat(30) {
+                advanceEventTime(24)
+                moveBy(Offset(0f, 50f))
+            }
+            up()
+        }
+        waitForText("开启心动")
+
+        rule.onNodeWithTag("heart-page-capsule").assertTextContains("心动模式")
+        rule.onNodeWithContentDescription("通勤在线歌单，第 2 项，共 2 项").assertIsDisplayed()
+
+        rule.onNodeWithContentDescription("通勤在线歌单，第 2 项，共 2 项").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("随机播放")
+        rule.onNodeWithTag("heart-page-capsule").assertTextContains("通勤在线歌单")
+        rule.onNodeWithContentDescription("通勤在线歌单，第 2 项，共 2 项").assertIsSelected()
+        val inPlaylistBody = hasAnyAncestor(hasTestTag("heart-hero-playlist-body"))
+        rule.onNode(hasText("慢速环线") and inPlaylistBody).assertExists()
+        rule.onNode(hasText("雨停之前") and inPlaylistBody).assertExists()
+
+        rule.onNode(hasText("随机播放") and inPlaylistBody).performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(2, seed.session.value.queue.size)
+
+        rule.onNodeWithContentDescription("心动模式，第 1 项，共 2 项").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("开启心动")
+        rule.onNodeWithTag("heart-page-capsule").assertTextContains("心动模式")
+    }
+
+    @Test
+    fun selectedPlaylistHeroPersistsAfterClosingAndReopeningPage() {
+        val seed = FakeMusicState()
+        val online =
+            seed.addOnlinePlaylist(
+                name = "通勤在线歌单",
+                tracks =
+                    seed.tracks
+                        .drop(1)
+                        .take(2)
+                        .toMutableList(),
+            )
+        seed.preferences.value =
+            seed.preferences.value.copy(heartPageHeroPlaylistKeys = listOf(online.toUi().stableKey))
+        val heroId = quickHeroIdForPlaylist(online.toUi())
+        mount(fakePorts(seed))
+        waitForText("每日精选")
+        rule.onNodeWithContentDescription("心动模式挂件").performTouchInput {
+            down(center)
+            repeat(30) {
+                advanceEventTime(24)
+                moveBy(Offset(0f, 50f))
+            }
+            up()
+        }
+        waitForText("开启心动")
+
+        rule.onNodeWithContentDescription("通勤在线歌单，第 2 项，共 2 项").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("随机播放")
+        rule.onNodeWithTag("heart-page-capsule").assertTextContains("通勤在线歌单")
+        assertEquals(heroId, seed.preferences.value.heartPageHeroSelectedId)
+
+        rule.onNodeWithContentDescription("收起心动模式").performClick()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.mainClock.advanceTimeBy(64)
+            rule.onAllNodesWithContentDescription("收起心动模式").fetchSemanticsNodes().isEmpty()
+        }
+        rule.onNodeWithContentDescription("心动模式挂件").assertIsDisplayed()
+
+        rule.onNodeWithContentDescription("心动模式挂件").performTouchInput {
+            down(center)
+            repeat(30) {
+                advanceEventTime(24)
+                moveBy(Offset(0f, 50f))
+            }
+            up()
+        }
+        waitForText("随机播放")
+        rule.onNodeWithTag("heart-page-capsule").assertTextContains("通勤在线歌单")
+        rule.onNodeWithContentDescription("通勤在线歌单，第 2 项，共 2 项").assertIsSelected()
+    }
+
+    @Test
+    fun invalidSavedHeroSelectionFallsBackToHeartModeAndPersistsDefault() {
+        val seed = FakeMusicState()
+        seed.preferences.value =
+            seed.preferences.value.copy(heartPageHeroSelectedId = "playlist-hero:local:missing")
+        mount(fakePorts(seed))
+        waitForText("每日精选")
+        rule.onNodeWithContentDescription("心动模式挂件").performTouchInput {
+            down(center)
+            repeat(30) {
+                advanceEventTime(24)
+                moveBy(Offset(0f, 50f))
+            }
+            up()
+        }
+        waitForText("开启心动")
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.mainClock.advanceTimeBy(64)
+            seed.preferences.value.heartPageHeroSelectedId == "heart"
+        }
+        rule.onNodeWithTag("heart-page-capsule").assertTextContains("心动模式")
+    }
+
+    @Test
+    fun heartHeroLongPressOpensManageDialogReordersAndRemovesCustomHeroes() {
+        val seed = FakeMusicState()
+        val local = seed.localPlaylists.first().toUi()
+        val online =
+            seed
+                .addOnlinePlaylist(
+                    name = "深夜网易云",
+                    tracks = seed.tracks.take(2).toMutableList(),
+                ).toUi()
+        val folder =
+            seed
+                .addLocalPlaylist(
+                    name = "跑步BPM",
+                    originId = PlaylistOriginIds.FOLDER,
+                    tracks = seed.tracks.take(1).toMutableList(),
+                ).toUi()
+        seed.preferences.value =
+            seed.preferences.value.copy(
+                heartPageHeroPlaylistKeys = listOf(local.stableKey, online.stableKey, folder.stableKey),
+            )
+        mount(fakePorts(seed))
+        waitForText("每日精选")
+        rule.onNodeWithContentDescription("心动模式挂件").performTouchInput {
+            down(center)
+            repeat(30) {
+                advanceEventTime(24)
+                moveBy(Offset(0f, 50f))
+            }
+            up()
+        }
+        waitForText("开启心动")
+
+        rule.onNodeWithContentDescription("本地收藏，第 2 项，共 4 项").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("随机播放")
+        rule.onNodeWithTag("heart-page-capsule").assertTextContains("本地收藏")
+        assertEquals(quickHeroIdForPlaylist(local), seed.preferences.value.heartPageHeroSelectedId)
+
+        rule.onNodeWithContentDescription("本地收藏，第 2 项，共 4 项").performSemanticsAction(SemanticsActions.OnLongClick)
+        waitForText("管理自定义模块")
+        rule.onNodeWithContentDescription("上移「本地收藏」").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("下移「本地收藏」").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            seed.preferences.value.heartPageHeroPlaylistKeys == listOf(online.stableKey, local.stableKey, folder.stableKey)
+        }
+        waitForDescription("本地收藏，第 3 项，共 4 项")
+        rule.onNodeWithContentDescription("本地收藏，第 3 项，共 4 项").assertIsSelected()
+
+        rule.onNodeWithContentDescription("移除「本地收藏」").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            seed.preferences.value.heartPageHeroPlaylistKeys == listOf(online.stableKey, folder.stableKey)
+        }
+        waitForText("开启心动")
+        rule.onNodeWithTag("heart-page-capsule").assertTextContains("心动模式")
+        assertEquals(
+            "removing the selected hero should fall back to heart mode and persist it",
+            "heart",
+            seed.preferences.value.heartPageHeroSelectedId,
+        )
+
+        rule.onNodeWithContentDescription("移除「深夜网易云」").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            seed.preferences.value.heartPageHeroPlaylistKeys == listOf(folder.stableKey)
+        }
+        waitForDescription("跑步BPM，第 2 项，共 2 项")
+
+        rule.onNodeWithText("完成").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            rule.onAllNodesWithContentDescription("移除「跑步BPM」").fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
     fun discoverShowsCategorySquareAndSwitchesCategory() {
         mount(fakePorts())
         waitForText("每日精选")
@@ -737,10 +1093,15 @@ class ExpressiveAppRobolectricTest {
         rule.onAllNodesWithText("夜航信号").onLast().performSemanticsAction(SemanticsActions.OnClick)
         waitForText("正在播放")
 
-        val likeNodes =
+        val addToPlaylistNodes =
+            rule.onAllNodesWithContentDescription("添加到歌单").fetchSemanticsNodes().size
+        assertEquals("expected only the top add-to-playlist button", 1, addToPlaylistNodes)
+        assertEquals(
+            "player top bar no longer exposes a like toggle",
+            0,
             rule.onAllNodesWithContentDescription("喜欢").fetchSemanticsNodes().size +
-                rule.onAllNodesWithContentDescription("取消喜欢").fetchSemanticsNodes().size
-        assertEquals("expected only the top like button", 1, likeNodes)
+                rule.onAllNodesWithContentDescription("取消喜欢").fetchSemanticsNodes().size,
+        )
         rule.onNodeWithContentDescription("查看评论").performSemanticsAction(SemanticsActions.OnClick)
         waitForDescription("关闭评论")
         waitForText("这一页的版式和状态用于预览。")
@@ -778,12 +1139,7 @@ class ExpressiveAppRobolectricTest {
                 ?.key == firstKey
         }
 
-        rule.onNodeWithContentDescription("喜欢").performClick()
-        waitForDescription("取消喜欢")
-        rule.runOnIdle { assertTrue(seed.session.value.isLiked) }
-        rule.onNodeWithContentDescription("取消喜欢").performClick()
-        waitForDescription("喜欢")
-        rule.runOnIdle { assertFalse(seed.session.value.isLiked) }
+        rule.onNodeWithContentDescription("添加到歌单").assertExists()
 
         rule.onNodeWithContentDescription("播放模式：列表循环").performClick()
         rule.waitUntil(timeoutMillis = 10_000) {

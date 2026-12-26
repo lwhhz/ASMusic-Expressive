@@ -1,6 +1,7 @@
 package com.asmusic.expressive.ui.design
 
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
 import com.asmusic.expressive.ui.port.AudioEnergyFrame
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -150,6 +151,27 @@ class MusicPulseAndSheetTest {
         assertSame(diamond.polygon, diamond.resolve("track-7"))
         val explicitCount = options.count { it.polygon != null }
         assertEquals(8, explicitCount)
+    }
+
+    @Test
+    fun playlistCoverShapeOptionsResolveAutoAndExplicitShapes() {
+        val options = PlaylistCoverShapeOption.entries
+        assertEquals(9, options.size)
+        assertEquals(options.size, options.map { it.id }.toSet().size)
+        assertEquals(PlaylistCoverShapeOption.Auto, PlaylistCoverShapeOption.fromId("unknown"))
+        assertEquals(PlaylistCoverShapeOption.Auto, PlaylistCoverShapeOption.fromId(null))
+
+        val auto = PlaylistCoverShapeOption.resolve("local:9001", null)
+        assertSame(ExpressiveShapes.playlistCover("local:9001"), auto)
+        assertEquals(auto, PlaylistCoverShapeOption.resolve("local:9001", "auto"))
+
+        val sunny = PlaylistCoverShapeOption.resolve("local:9001", "sunny")
+        assertSame(MaterialShapes.Sunny, sunny)
+        assertEquals(8, options.count { it.polygon != null })
+        assertEquals(
+            PlayerCoverShapeOption.entries.map { it.id }.toSet(),
+            options.map { it.id }.toSet(),
+        )
     }
 
     @Test

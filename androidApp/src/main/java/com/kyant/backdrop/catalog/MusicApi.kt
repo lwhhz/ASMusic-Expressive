@@ -59,6 +59,35 @@ interface MusicApi {
 
     suspend fun personalPlaylists(): List<Playlist>?
 
+    /** 本人创建的网易云歌单：新建并返回云端歌单 id。 */
+    suspend fun createPlaylist(name: String): Long? = null
+
+    /** 本人创建的网易云歌单：添加 / 移除一首网易云歌曲，真实写入云端。 */
+    suspend fun addSongToPlaylist(
+        playlistId: Long,
+        songId: Long,
+    ): Boolean = false
+
+    suspend fun removeSongFromPlaylist(
+        playlistId: Long,
+        songId: Long,
+    ): Boolean = false
+
+    /** 本人创建的网易云歌单：按已加载歌曲的新顺序重排，保留未加载曲目的原槽位。 */
+    suspend fun reorderPlaylistSongs(
+        playlistId: Long,
+        orderedLoadedSongIds: List<Long>,
+    ): Boolean = false
+
+    /** 非本人创建的网易云歌单：收藏 / 取消收藏，真实同步网易云。 */
+    suspend fun setPlaylistSubscribed(
+        playlistId: Long,
+        subscribed: Boolean,
+    ): Boolean = false
+
+    /** 读取歌单详情里的云端 subscribed 状态；未登录或接口不可用时返回 null。 */
+    suspend fun playlistSubscribed(playlistId: Long): Boolean? = null
+
     suspend fun playlistSongs(id: Long): List<Song>?
 
     suspend fun albumSongs(id: Long): List<Song>?

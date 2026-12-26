@@ -3,6 +3,7 @@ package com.asmusic.expressive.ui.port
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.graphics.ImageBitmap
 import com.asmusic.expressive.ui.folder.FolderPlaylistCapabilities
+import com.asmusic.expressive.ui.registry.PlaylistCapabilityIds
 import com.asmusic.expressive.ui.registry.PlaylistOriginIds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -78,6 +79,29 @@ class FakeMusicState {
         )
 
     private var nextLocalPlaylistId = 9002L
+
+    /** 内存版本人创建的网易云歌单，供在线歌单增删 / 重排 / 收藏测试使用。 */
+    val onlinePlaylists = mutableListOf<FakeOnlinePlaylist>()
+    private var nextOnlinePlaylistId = 5001L
+    var onlineWriteSucceeds: Boolean = true
+    val subscribedOnlineIds = mutableSetOf<Long>()
+
+    /** 指向 [onlinePlaylists] 中代表「我喜欢的音乐」的在线歌单；null 表示测试未启用该歌单。 */
+    var likedPlaylistId: Long? = null
+
+    fun addOnlinePlaylist(
+        name: String,
+        tracks: List<TrackUi> = emptyList(),
+        owned: Boolean = true,
+        subscribed: Boolean = false,
+    ): FakeOnlinePlaylist =
+        FakeOnlinePlaylist(
+            id = nextOnlinePlaylistId++,
+            name = name,
+            owned = owned,
+            subscribed = subscribed,
+            tracks = tracks.toMutableList(),
+        ).also { onlinePlaylists += it }
 
     fun addLocalPlaylist(
         name: String,
@@ -191,6 +215,40 @@ class FakeLocalPlaylist(
             originId = originId,
             metadata = metadata,
             capabilities = FolderPlaylistCapabilities.fromMetadata(metadata) + ImportedPlaylistCapabilities.fromMetadata(metadata),
+        )
+}
+
+/** Mutable in-memory online playlist (owned or subscribed) used by the fake library port. */
+class FakeOnlinePlaylist(
+    val id: Long,
+    var name: String,
+    var owned: Boolean = true,
+    var subscribed: Boolean = false,
+    val tracks: MutableList<TrackUi> = mutableListOf(),
+    var coverUrl: String? = null,
+) {
+    fun toUi(): PlaylistUi =
+        PlaylistUi(
+            id = id,
+            title = name,
+            subtitle = "我的歌单 · 网易云",
+            coverUrl = coverUrl,
+            songCount = tracks.size,
+            kind = PlaylistKindUi.Playlist,
+            stableKey = "playlist:wy:$id",
+            platformId = "wy",
+            sourceId = id.toString(),
+            originId = PlaylistOriginIds.ONLINE,
+            capabilities =
+                buildSet {
+                    if (owned) {
+                        add(PlaylistCapabilityIds.EDIT_TRACKS)
+                    } else {
+                        add(PlaylistCapabilityIds.SUBSCRIBE)
+                    }
+                },
+            platformLabel = "网易云",
+            subscribed = subscribed,
         )
 }
 
@@ -349,14 +407,25 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
                 return SearchUiResult(songs, albums, artists)
             }
 
-            override suspend fun playlistDetail(playlist: PlaylistUi): DetailUi =
-                DetailUi(
+            override suspend fun playlistDetail(playlist: PlaylistUi): DetailUi {
+                val online = seed.onlinePlaylists.firstOrNull { it.id == playlist.id }
+                if (online != null) {
+                    return DetailUi(
+                        title = online.name,
+                        subtitle = if (online.owned) "我的歌单 · 网易云" else "收藏的歌单 · 网易云",
+                        coverUrl = online.coverUrl,
+                        tracks = online.tracks.toList(),
+                        playlistSubscribed = if (online.owned) null else online.subscribed,
+                    )
+                }
+                return DetailUi(
                     title = playlist.title,
                     subtitle = playlist.subtitle,
                     coverUrl = playlist.coverUrl,
                     description = "一份用于预览版式的示例歌单。",
                     tracks = seed.tracks,
                 )
+            }
 
             override suspend fun albumDetail(album: PlaylistUi): DetailUi =
                 DetailUi(
@@ -409,11 +478,32 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
             override fun clearSearchHistory() {
                 seed.preferences.value = seed.preferences.value.copy(searchHistory = emptyList())
             }
+
+            override suspend fun setPlaylistSubscribed(
+                playlistId: Long,
+                subscribe: Boolean,
+            ): Boolean {
+                if (!seed.onlineWriteSucceeds) return false
+                val online = seed.onlinePlaylists.firstOrNull { it.id == playlistId && !it.owned } ?: return false
+                online.subscribed = subscribe
+                if (subscribe) seed.subscribedOnlineIds += playlistId else seed.subscribedOnlineIds -= playlistId
+                return true
+            }
         }
 
     val library =
         object : LibraryPort {
-            override suspend fun personalPlaylists() = seed.playlists.map { it.copy(originId = PlaylistOriginIds.ONLINE) }
+            override suspend fun personalPlaylists() =
+                seed.playlists.map { it.copy(originId = PlaylistOriginIds.ONLINE) } +
+                    seed.onlinePlaylists
+                        .filter { it.id != seed.likedPlaylistId && (it.owned || it.subscribed) }
+                        .map { it.toUi() }
+
+            override suspend fun likedPlaylist(): PlaylistUi? =
+                seed.likedPlaylistId
+                    ?.let { id -> seed.onlinePlaylists.firstOrNull { it.id == id } }
+                    ?.toUi()
+                    ?.copy(kind = PlaylistKindUi.Liked)
 
             override suspend fun localPlaylists() = seed.localPlaylists.map { it.toUi() }
 
@@ -559,6 +649,46 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
             ): Boolean {
                 val local = seed.localPlaylists.firstOrNull { it.id == playlistId } ?: return false
                 local.metadata = cleanLocalPlaylistMetadata(metadata)
+                return true
+            }
+
+            override suspend fun createOnlinePlaylist(name: String): PlaylistUi? {
+                if (!seed.onlineWriteSucceeds) return null
+                val clean = name.trim()
+                if (clean.isEmpty()) return null
+                return seed.addOnlinePlaylist(clean).toUi()
+            }
+
+            override suspend fun addTrackToOnlinePlaylist(
+                playlistId: Long,
+                track: TrackUi,
+            ): Boolean {
+                if (!seed.onlineWriteSucceeds || track.platformId != "wy") return false
+                val playlist = seed.onlinePlaylists.firstOrNull { it.id == playlistId && it.owned } ?: return false
+                if (playlist.tracks.none { it.key == track.key }) playlist.tracks += track
+                return true
+            }
+
+            override suspend fun removeTrackFromOnlinePlaylist(
+                playlistId: Long,
+                track: TrackUi,
+            ): Boolean {
+                if (!seed.onlineWriteSucceeds) return false
+                val playlist = seed.onlinePlaylists.firstOrNull { it.id == playlistId && it.owned } ?: return false
+                return playlist.tracks.removeAll { it.key == track.key }
+            }
+
+            override suspend fun reorderOnlinePlaylistTracks(
+                playlistId: Long,
+                orderedTrackKeys: List<String>,
+            ): Boolean {
+                if (!seed.onlineWriteSucceeds) return false
+                val playlist = seed.onlinePlaylists.firstOrNull { it.id == playlistId && it.owned } ?: return false
+                val byKey = playlist.tracks.associateBy { it.key }
+                if (orderedTrackKeys.size != playlist.tracks.size || orderedTrackKeys.any { it !in byKey }) return false
+                val ordered = orderedTrackKeys.map { byKey.getValue(it) }
+                playlist.tracks.clear()
+                playlist.tracks += ordered
                 return true
             }
 
@@ -765,8 +895,20 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
                 seed.preferences.value = seed.preferences.value.copy(playerCoverShape = shapeId)
             }
 
+            override fun setPlaylistCoverShapes(shapes: Map<String, String>) {
+                seed.preferences.value = seed.preferences.value.copy(playlistCoverShapes = shapes)
+            }
+
             override fun setLyricsImmersive(enabled: Boolean) {
                 seed.preferences.value = seed.preferences.value.copy(lyricsImmersive = enabled)
+            }
+
+            override fun setHeartPageHeroPlaylistKeys(keys: List<String>) {
+                seed.preferences.value = seed.preferences.value.copy(heartPageHeroPlaylistKeys = keys)
+            }
+
+            override fun setHeartPageHeroSelectedId(heroId: String) {
+                seed.preferences.value = seed.preferences.value.copy(heartPageHeroSelectedId = heroId)
             }
 
             override fun setLyricFont(sizeSp: Float) {

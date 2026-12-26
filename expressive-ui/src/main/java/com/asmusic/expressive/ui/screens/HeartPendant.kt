@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +46,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -63,6 +63,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.asmusic.expressive.ui.design.LocalReduceMotion
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlin.math.PI
 import kotlin.math.abs
@@ -149,19 +150,36 @@ private fun pendantScreenGravity(
 }
 
 private class PendantGravityTracker(
-    private val displayRotation: Int,
+    private val displayRotation: () -> Int,
 ) : SensorEventListener {
-    @Volatile var gravity: PendantGravity = PendantGravity.Default
-    var onGravityChanged: ((PendantGravity) -> Unit)? = null
+    /** Snapshot state so the physics loop observes gravity changes without a stale callback. */
+    var gravity: PendantGravity by mutableStateOf(PendantGravity.Default)
+        private set
+
     private var filteredX = 0f
     private var filteredY = 0f
     private var hasSample = false
     private var lastTimestampNs = 0L
+    private var lastRotation: Int? = null
+
+    fun resetFilter() {
+        hasSample = false
+        filteredX = 0f
+        filteredY = 0f
+        lastTimestampNs = 0L
+    }
 
     override fun onSensorChanged(event: SensorEvent) {
         if (event.values.size < 2) return
         val x = event.values[0]
         val y = event.values[1]
+        val rotation = runCatching { displayRotation() }.getOrDefault(Surface.ROTATION_0)
+        if (rotation != lastRotation) {
+            lastRotation = rotation
+            // Re-map the first sample of a new rotation directly instead of filtering from the
+            // previous orientation's buffer, which would briefly swing the pendant the wrong way.
+            resetFilter()
+        }
         val nowNs = if (event.timestamp > 0L) event.timestamp else System.nanoTime()
         if (!hasSample) {
             filteredX = x
@@ -175,9 +193,7 @@ private class PendantGravityTracker(
             filteredY += (y - filteredY) * alpha
         }
         lastTimestampNs = nowNs
-        val resolved = pendantScreenGravity(filteredX, filteredY, displayRotation)
-        gravity = resolved
-        onGravityChanged?.invoke(resolved)
+        gravity = pendantScreenGravity(filteredX, filteredY, rotation)
     }
 
     override fun onAccuracyChanged(
@@ -207,15 +223,17 @@ internal fun HeartPendantOverlay(
         val heightDp = maxHeight.value
         val context = LocalContext.current
         val view = LocalView.current
-        val configuration = LocalConfiguration.current
         val lifecycleOwner = LocalLifecycleOwner.current
-        val displayRotation =
-            remember(view, configuration) {
-                @Suppress("DEPRECATION")
-                runCatching { view.display?.rotation ?: Surface.ROTATION_0 }
-                    .getOrDefault(Surface.ROTATION_0)
+        // Resolve the display rotation lazily on each sensor sample so a rotation never leaves the
+        // tracker mapping axes against a stale rotation value.
+        val gravityTracker =
+            remember(view) {
+                PendantGravityTracker {
+                    @Suppress("DEPRECATION")
+                    runCatching { view.display?.rotation ?: Surface.ROTATION_0 }
+                        .getOrDefault(Surface.ROTATION_0)
+                }
             }
-        val gravityTracker = remember(displayRotation) { PendantGravityTracker(displayRotation) }
         val triggerDistanceDp = (heightDp * 0.5f).coerceAtLeast(PENDANT_REST_LENGTH_DP + 24f)
         val anchorXDp = (widthDp * 0.75f - 50f).coerceIn(widthDp * 0.5f + 24f, (widthDp - 24f).coerceAtLeast(24f))
         val anchorYDp = 0f
@@ -256,7 +274,7 @@ internal fun HeartPendantOverlay(
         val ropeActiveColor = MaterialTheme.colorScheme.primary
         val badgeContainer = MaterialTheme.colorScheme.primary
         val badgeContent = MaterialTheme.colorScheme.onPrimary
-        val badgeShape = MaterialShapes.SoftBurst.toShape()
+        val badgeShape = MaterialShapes.Cookie9Sided.toShape()
         val halfTouchPx = with(density) { (PENDANT_TOUCH_SIZE_DP / 2f).dp.toPx() }
         val badgeSize = PENDANT_BADGE_SIZE_DP.dp
         val equilibriumDistanceDp = equilibriumYDp - anchorYDp
@@ -284,37 +302,38 @@ internal fun HeartPendantOverlay(
                 }
             var registered = false
 
-            fun registerListener() {
-                if (!registered && sensor != null) {
-                    registered =
-                        runCatching {
-                            sensorManager.registerListener(
-                                gravityTracker,
-                                sensor,
-                                SensorManager.SENSOR_DELAY_GAME,
-                                Handler(Looper.getMainLooper()),
-                            )
-                        }.getOrDefault(false)
-                }
-            }
-
             fun unregisterListener() {
-                if (registered) {
-                    runCatching { sensorManager?.unregisterListener(gravityTracker) }
-                    registered = false
-                }
+                // Always call through to SensorManager so a stale flag can never leave the sensor
+                // silently dead after a pause/resume cycle.
+                runCatching { sensorManager?.unregisterListener(gravityTracker) }
+                registered = false
             }
 
-            gravityTracker.onGravityChanged = { newGravity ->
-                if (!dragging && !simulationActive && newGravity.differsSignificantlyFrom(settledGravity)) {
-                    simulationActive = true
-                }
+            fun registerListener(force: Boolean = false) {
+                if (sensor == null) return
+                if (registered && !force) return
+                if (registered) unregisterListener()
+                gravityTracker.resetFilter()
+                registered =
+                    runCatching {
+                        sensorManager.registerListener(
+                            gravityTracker,
+                            sensor,
+                            SensorManager.SENSOR_DELAY_GAME,
+                            Handler(Looper.getMainLooper()),
+                        )
+                    }.getOrDefault(false)
             }
+
             val observer =
                 LifecycleEventObserver { _, event ->
                     when (event) {
-                        Lifecycle.Event.ON_RESUME -> registerListener()
-                        Lifecycle.Event.ON_PAUSE -> unregisterListener()
+                        // Force a fresh registration on every resume: returning from the background
+                        // must resume gravity tracking even if a previous registration went stale.
+                        Lifecycle.Event.ON_RESUME -> registerListener(force = true)
+
+                        Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> unregisterListener()
+
                         else -> Unit
                     }
                 }
@@ -323,9 +342,21 @@ internal fun HeartPendantOverlay(
                 registerListener()
             }
             onDispose {
-                gravityTracker.onGravityChanged = null
                 unregisterListener()
                 lifecycleOwner.lifecycle.removeObserver(observer)
+            }
+        }
+
+        // Sensor samples update the tracker's snapshot state; collect them here so the physics
+        // simulation wakes whenever real gravity drifts away from the settled direction. Using
+        // snapshotFlow (instead of a callback captured in DisposableEffect) keeps this reactive
+        // across rotations, drags and pause/resume instead of freezing on a stale state delegate.
+        LaunchedEffect(gravityTracker, dragging, anchorXDp) {
+            if (dragging) return@LaunchedEffect
+            snapshotFlow { gravityTracker.gravity }.collect { newGravity ->
+                if (!dragging && !simulationActive && newGravity.differsSignificantlyFrom(settledGravity)) {
+                    simulationActive = true
+                }
             }
         }
 
@@ -563,9 +594,8 @@ internal fun HeartPendantOverlay(
                 shape = badgeShape,
                 color = badgeContainer,
                 contentColor = badgeContent,
-                // SoftBurst is strongly concave; let RenderThread tessellate its elevation shadow
-                // here and native Skia can spin for seconds on the real GPU (seen as startup ANR).
-                // The badge stays flat like the Material 3 Expressive shape palette.
+                // Cookie9Sided shares the same concave polygon family; keep the badge flat like the Material 3
+// Expressive shape palette so RenderThread never tessellates a heavy elevation shadow.
                 shadowElevation = 0.dp,
             ) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

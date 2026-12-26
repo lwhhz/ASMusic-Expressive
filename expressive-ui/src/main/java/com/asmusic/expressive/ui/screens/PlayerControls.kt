@@ -1,10 +1,8 @@
 package com.asmusic.expressive.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -32,9 +30,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FormatShapes
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
@@ -51,7 +48,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -105,11 +101,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PlayerTopBar(
-    isLiked: Boolean,
     shapePickerShape: Shape,
-    likeShape: Shape,
+    addToPlaylistShape: Shape,
     onOpenShapePicker: () -> Unit,
-    onToggleLike: () -> Unit,
+    onAddToPlaylist: () -> Unit,
     onCollapse: () -> Unit,
     dragHandleModifier: Modifier = Modifier,
     modifier: Modifier = Modifier,
@@ -146,26 +141,14 @@ internal fun PlayerTopBar(
                 contentColor = scheme.onTertiaryContainer,
                 iconSize = 23.dp,
             )
-            val heartContainer by
-                animateColorAsState(
-                    targetValue = if (isLiked) scheme.primary else scheme.primaryContainer,
-                    animationSpec = tween(durationMillis = 220),
-                    label = "heart-container",
-                )
-            val heartContent by
-                animateColorAsState(
-                    targetValue = if (isLiked) scheme.onPrimary else scheme.onPrimaryContainer,
-                    animationSpec = tween(durationMillis = 220),
-                    label = "heart-content",
-                )
             ShapedIconButton(
-                icon = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                contentDescription = if (isLiked) "取消喜欢" else "喜欢",
-                onClick = onToggleLike,
+                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                contentDescription = "添加到歌单",
+                onClick = onAddToPlaylist,
                 modifier = Modifier.size(48.dp),
-                shape = likeShape,
-                containerColor = heartContainer,
-                contentColor = heartContent,
+                shape = addToPlaylistShape,
+                containerColor = scheme.primaryContainer,
+                contentColor = scheme.onPrimaryContainer,
                 iconSize = 24.dp,
             )
         }

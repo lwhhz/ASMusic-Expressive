@@ -16,10 +16,11 @@ import com.kyant.backdrop.catalog.appstore.music.platformKey
 internal class LocalLibraryRepository(
     appContext: Context,
     private val state: MusicState,
+    coverBytes: suspend (Song) -> ByteArray? = { null },
     /** 权限请求入口；测试或无 Activity 场景注入返回 false 的实现。 */
     private val requestPermission: (String, (Boolean) -> Unit) -> Unit,
 ) {
-    private val shared = SharedMusic(appContext)
+    private val shared = SharedMusic(appContext, coverBytes)
 
     /** 扫描过的设备本地曲目（仅 Local 平台，不含远程平台的已下载歌曲），按 MediaStore id 索引。 */
     @Volatile
@@ -59,6 +60,11 @@ internal class LocalLibraryRepository(
         song: Song,
         url: String,
     ): String = shared.download(song, url)
+
+    /** 为 Explayer 目录里早先下载、未内嵌封面的歌曲做一次轻量补齐（每进程一次，限量）。 */
+    suspend fun backfillEmbeddedArtwork(knownSongs: List<Song>) {
+        shared.backfillEmbeddedArtwork(knownSongs)
+    }
 
     /** Deletes a completed download from disk and from the index with its downloaded flag. */
     suspend fun deleteDownload(song: Song): Boolean {

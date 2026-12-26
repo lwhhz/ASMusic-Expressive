@@ -105,6 +105,7 @@ import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.LocalArtwork
 import com.asmusic.expressive.ui.design.LocalReduceMotion
 import com.asmusic.expressive.ui.design.PlaybackShapeGlyph
+import com.asmusic.expressive.ui.design.playlistCoverShapeFor
 import com.asmusic.expressive.ui.design.rememberMorphShape
 import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.port.PlayModeUi
@@ -503,6 +504,7 @@ fun SectionHeader(
 fun TrackRow(
     track: TrackUi,
     modifier: Modifier = Modifier,
+    containerModifier: Modifier = Modifier,
     index: Int? = null,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
@@ -510,6 +512,7 @@ fun TrackRow(
     trailing: (@Composable () -> Unit)? = null,
     localPlaylistId: String? = null,
     localTrackOrder: List<String> = emptyList(),
+    onlinePlaylistId: Long? = null,
 ) {
     val clickModifier =
         if (onClick != null) {
@@ -539,6 +542,7 @@ fun TrackRow(
             modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 2.dp)
+                .then(containerModifier)
                 .then(
                     if (isCurrent) {
                         Modifier.clip(selectedShape).background(MaterialTheme.colorScheme.primaryContainer)
@@ -611,7 +615,12 @@ fun TrackRow(
         // 「更多」按钮完全由 TrackActionRegistry 的贡献决定：没有动作或没有弹层入口时不占位。
         val actionLauncher = LocalTrackActionLauncher.current
         val actionContext =
-            TrackActionContext(track = track, localPlaylistId = localPlaylistId, orderedTrackKeys = localTrackOrder)
+            TrackActionContext(
+                track = track,
+                localPlaylistId = localPlaylistId,
+                orderedTrackKeys = localTrackOrder,
+                onlinePlaylistId = onlinePlaylistId,
+            )
         val rowActions =
             if (actionLauncher != null) {
                 LocalExpressiveRegistries.current.trackActions.actionsFor(actionContext)
@@ -643,7 +652,7 @@ fun PlaylistCard(
     subtitleOverride: String? = null,
     badges: List<BadgeSpec> = emptyList(),
 ) {
-    val coverShape = ExpressiveShapes.playlistCover(playlist.stableKey).toExpressiveShape()
+    val coverShape = playlistCoverShapeFor(playlist.stableKey).toExpressiveShape()
     Column(
         modifier = modifier.clickable(onClick = onClick).padding(horizontal = 2.dp).padding(bottom = AppSpacing.xs),
     ) {

@@ -93,7 +93,7 @@ private fun LazyListScope.playlistsSection(scope: LibrarySectionScope) {
         item(key = "playlists-empty") {
             EmptyBlock(
                 title = "还没有歌单",
-                body = "点右上角「新建 / 添加」创建本地歌单，或登录后同步个人歌单。",
+                body = "点右上角「新建 / 添加」创建本地歌单或网易云歌单，也可以从文件夹或歌单链接导入。",
             )
         }
     } else {
@@ -283,7 +283,7 @@ private fun LikedCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
-                shape = MaterialShapes.SoftBurst.toShape(),
+                shape = MaterialShapes.Cookie9Sided.toShape(),
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(56.dp),
             ) {

@@ -11,6 +11,7 @@ import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.port.TrackSourceUi
 import com.asmusic.expressive.ui.port.TrackUi
+import com.asmusic.expressive.ui.registry.PlaylistCapabilityIds
 import com.asmusic.expressive.ui.registry.PlaylistOriginIds
 import com.kyant.backdrop.catalog.appstore.music.AlbumBrief
 import com.kyant.backdrop.catalog.appstore.music.ArtistBrief
@@ -105,19 +106,20 @@ internal fun TrackUi.toLegacySong(): Song? {
     )
 }
 
-internal fun Playlist.toExpressivePlaylist(kindOverride: PlaylistKindUi? = null): PlaylistUi =
-    PlaylistUi(
+internal fun Playlist.toExpressivePlaylist(kindOverride: PlaylistKindUi? = null): PlaylistUi {
+    val resolvedKind =
+        kindOverride ?: when (kind) {
+            PlaylistKind.Liked -> PlaylistKindUi.Liked
+            PlaylistKind.NewRelease -> PlaylistKindUi.NewRelease
+            else -> PlaylistKindUi.Playlist
+        }
+    return PlaylistUi(
         id = id,
         title = name,
         subtitle = subtitle,
         coverUrl = coverUrl,
         songCount = songCount,
-        kind =
-            kindOverride ?: when (kind) {
-                PlaylistKind.Liked -> PlaylistKindUi.Liked
-                PlaylistKind.NewRelease -> PlaylistKindUi.NewRelease
-                else -> PlaylistKindUi.Playlist
-            },
+        kind = resolvedKind,
         stableKey =
             when (kindOverride) {
                 PlaylistKindUi.Album, PlaylistKindUi.NewRelease -> "album:wy:$id"
@@ -129,8 +131,24 @@ internal fun Playlist.toExpressivePlaylist(kindOverride: PlaylistKindUi? = null)
         platformId = MusicPlatform.Netease.id,
         sourceId = id.toString(),
         originId = PlaylistOriginIds.ONLINE,
+        capabilities =
+            buildSet {
+                if (id <= 0L) return@buildSet
+                when {
+                    resolvedKind == PlaylistKindUi.Playlist && kind == PlaylistKind.Custom -> {
+                        add(if (owned) PlaylistCapabilityIds.EDIT_TRACKS else PlaylistCapabilityIds.SUBSCRIBE)
+                    }
+
+                    // 「我喜欢的音乐」同样支持排序和添加到歌单，但保持 Liked 类型与专属卡片展示。
+                    resolvedKind == PlaylistKindUi.Liked && kind == PlaylistKind.Liked -> {
+                        add(PlaylistCapabilityIds.EDIT_TRACKS)
+                    }
+                }
+            },
         platformLabel = MusicPlatform.Netease.label,
+        subscribed = subscribed,
     )
+}
 
 internal const val DAILY_PLAYLIST_ID: Long = -1001L
 internal const val HEART_PLAYLIST_ID: Long = -1002L

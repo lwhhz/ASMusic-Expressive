@@ -127,6 +127,13 @@ class MusicCache(
         }
     }
 
+    suspend fun remove(key: String) =
+        withContext(Dispatchers.IO) {
+            ioLock.withLock {
+                runCatching { fileFor(key).delete() }
+            }
+        }
+
     private fun fileFor(key: String) = File(dataDir, sha1(key) + ".json")
 
     // ------------------------------------------------------------------
@@ -468,6 +475,8 @@ internal fun playlistsToJson(playlists: List<Playlist>): JSONObject =
                         .put("cover", p.coverUrl ?: "")
                         .put("songCount", p.songCount)
                         .put("kind", p.kind.name)
+                        .put("owned", p.owned)
+                        .put("subscribed", p.subscribed)
                         .put("songs", songsToJson(p.songs).getJSONArray("v")),
                 )
             }
@@ -488,6 +497,8 @@ internal fun playlistsFromJson(j: JSONObject?): List<Playlist> {
                 runCatching { PlaylistKind.valueOf(o.optString("kind", "Custom")) }
                     .getOrDefault(PlaylistKind.Custom),
             songs = songsFromJson(JSONObject().put("v", o.optJSONArray("songs") ?: JSONArray())),
+            owned = o.optBoolean("owned", false),
+            subscribed = o.optBoolean("subscribed", false),
         )
     }
 }

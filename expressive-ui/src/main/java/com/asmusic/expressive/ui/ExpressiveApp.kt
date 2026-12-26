@@ -123,10 +123,12 @@ import com.asmusic.expressive.ui.design.LocalAppEntryEpoch
 import com.asmusic.expressive.ui.design.LocalArtwork
 import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
 import com.asmusic.expressive.ui.design.LocalExpressiveSafeDrawingInsets
+import com.asmusic.expressive.ui.design.LocalPlaylistCoverShapeIds
 import com.asmusic.expressive.ui.design.LocalReduceMotion
 import com.asmusic.expressive.ui.design.LyricsIndex
 import com.asmusic.expressive.ui.design.PlaybackShapeGlyph
 import com.asmusic.expressive.ui.design.PlayerSheetState
+import com.asmusic.expressive.ui.design.PlaylistCoverShapeOption
 import com.asmusic.expressive.ui.design.coverDerivedColorScheme
 import com.asmusic.expressive.ui.design.expressiveSafeDrawingPadding
 import com.asmusic.expressive.ui.design.rememberExpressiveScheme
@@ -149,6 +151,7 @@ import com.asmusic.expressive.ui.screens.HomeScreen
 import com.asmusic.expressive.ui.screens.LibraryScreen
 import com.asmusic.expressive.ui.screens.LoadState
 import com.asmusic.expressive.ui.screens.PlayerScreen
+import com.asmusic.expressive.ui.screens.PlaylistCoverShapeSheet
 import com.asmusic.expressive.ui.screens.ProfileScreen
 import com.asmusic.expressive.ui.screens.TrackActionSheet
 import com.asmusic.expressive.ui.screens.TrackPlaylistPickerSheet
@@ -220,6 +223,7 @@ fun ExpressiveApp(
         colorSchemeOverride = globalCoverScheme,
     ) {
         CompositionLocalProvider(
+            LocalPlaylistCoverShapeIds provides state.preferences.playlistCoverShapes,
             LocalArtwork provides ports.artwork,
             LocalReduceMotion provides reduceMotion,
             LocalAppEntryEpoch provides appEntryEpoch,
@@ -573,6 +577,22 @@ private fun AppShell(
                     picker = trackPlaylistPicker,
                     controller = controller,
                     onDismiss = controller::dismissTrackPlaylistPicker,
+                )
+            }
+            val playlistCoverShapeTarget = state.playlistCoverShapeTarget
+            if (playlistCoverShapeTarget != null) {
+                PlaylistCoverShapeSheet(
+                    targetTitle = playlistCoverShapeTarget.title,
+                    currentId =
+                        PlaylistCoverShapeOption
+                            .fromId(state.preferences.playlistCoverShapes[playlistCoverShapeTarget.stableKey])
+                            .id,
+                    autoPolygon = ExpressiveShapes.playlistCover(playlistCoverShapeTarget.stableKey),
+                    onSelect = { option ->
+                        controller.setPlaylistCoverShape(playlistCoverShapeTarget.stableKey, option)
+                        controller.dismissPlaylistCoverShape()
+                    },
+                    onDismiss = controller::dismissPlaylistCoverShape,
                 )
             }
         }

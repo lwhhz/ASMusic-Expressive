@@ -40,13 +40,15 @@ internal fun PlaylistUi.toBadgeSubject(): BadgeSubject =
     )
 
 /** 把歌单描述转换成歌单管理动作的目标；本地歌单的持久化 id 存在 [PlaylistUi.sourceId]。 */
-internal fun PlaylistUi.toPlaylistActionTarget(): PlaylistActionTarget =
+internal fun PlaylistUi.toPlaylistActionTarget(subscribed: Boolean = this.subscribed): PlaylistActionTarget =
     PlaylistActionTarget(
         playlistId = sourceId,
         title = title,
+        stableKey = stableKey,
         originId = originId,
         capabilities = capabilities,
         isLocal = kind == PlaylistKindUi.Local,
+        subscribed = subscribed,
     )
 
 /** 歌单详情的「更多管理动作」菜单：只渲染注册表返回的 [actions]。 */

@@ -553,6 +553,62 @@ class PlaylistManagementRobolectricTest {
     }
 
     @Test
+    fun localPlaylistCustomCoverShapeSheetSavesSelectionAndResetsToAuto() {
+        val seed = FakeMusicState()
+        mount(fakePorts(seed))
+        openLibrary()
+        scrollAndClick("本地收藏")
+        waitForText("3 首歌曲")
+
+        rule.onNodeWithContentDescription("歌单管理").performClick()
+        waitForText("自定义封面形状")
+        rule.onNodeWithText("自定义封面形状").performClick()
+        waitForText("歌单封面形状")
+        waitForText("跟随歌单")
+        rule.onNodeWithText("蓬松菱形").performSemanticsAction(SemanticsActions.OnClick)
+
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            seed.preferences.value.playlistCoverShapes == mapOf("local:9001" to "puffy_diamond") &&
+                rule.onAllNodesWithText("歌单封面形状").fetchSemanticsNodes().isEmpty()
+        }
+
+        rule.onNodeWithContentDescription("歌单管理").performClick()
+        waitForText("自定义封面形状")
+        rule.onNodeWithText("自定义封面形状").performClick()
+        waitForText("歌单封面形状")
+        rule.onNodeWithText("跟随歌单").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            seed.preferences.value.playlistCoverShapes
+                .isEmpty() &&
+                rule.onAllNodesWithText("歌单封面形状").fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    fun ownedOnlinePlaylistMenuCustomizesCoverShape() {
+        val seed = FakeMusicState()
+        val online = seed.addOnlinePlaylist(name = "我的在线歌单", tracks = seed.tracks.take(2))
+        mount(fakePorts(seed))
+        openLibrary()
+        scrollAndClick("我的在线歌单")
+        waitForText("我的歌单 · 网易云")
+        waitForText("夜航信号")
+
+        rule.onNodeWithContentDescription("歌单管理").performClick()
+        waitForText("自定义封面形状")
+        rule.onNodeWithText("自定义封面形状").performClick()
+        waitForText("歌单封面形状")
+        rule.onNodeWithText("六边曲奇").performSemanticsAction(SemanticsActions.OnClick)
+
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            seed.preferences.value.playlistCoverShapes == mapOf("playlist:wy:${online.id}" to "cookie6")
+        }
+    }
+
+    @Test
     fun localPlaylistMenuMovesPlaylistUpAmongLocalPlaylists() {
         val seed = FakeMusicState()
         seed.addLocalPlaylist("周末歌单")

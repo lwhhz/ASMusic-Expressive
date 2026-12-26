@@ -33,6 +33,10 @@ class BoundedCache<K : Any, V : Any>(
         }
     }
 
+    fun remove(key: K) {
+        platformSynchronized(lock) { map.remove(key) }
+    }
+
     /** Snapshot of keys in insertion order. */
     fun keys(): List<K> = platformSynchronized(lock) { map.keys.toList() }
 

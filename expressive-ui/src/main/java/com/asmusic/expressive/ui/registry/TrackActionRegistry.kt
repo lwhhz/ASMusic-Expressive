@@ -13,6 +13,8 @@ data class TrackActionContext(
     val track: TrackUi,
     val localPlaylistId: String? = null,
     val orderedTrackKeys: List<String> = emptyList(),
+    /** 当前所在且可编辑的本人创建的网易云歌单 id；其歌曲顺序与本地歌单独立。 */
+    val onlinePlaylistId: Long? = null,
 )
 
 /** 歌曲动作的不可变描述；[id] 同时是语义动作 id，用于绑定处理器。 */

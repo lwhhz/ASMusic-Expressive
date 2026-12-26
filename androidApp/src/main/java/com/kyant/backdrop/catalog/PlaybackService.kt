@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
@@ -36,6 +38,9 @@ import kotlinx.coroutines.launch
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var receiver: BroadcastReceiver? = null
+    private var largeArtworkMediaId: String? = null
+    private var largeArtworkStamp: Int = -1
+    private var largeArtwork: Bitmap? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val listener =
         object : Player.Listener {
@@ -272,6 +277,13 @@ class PlaybackService : MediaSessionService() {
                 @Suppress("DEPRECATION")
                 Notification.Builder(this)
             }
+        val artwork = artworkBitmap(player)
+        if (artwork != null) {
+            builder.setLargeIcon(
+                android.graphics.drawable.Icon
+                    .createWithBitmap(artwork),
+            )
+        }
         return builder
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(title)
@@ -290,6 +302,36 @@ class PlaybackService : MediaSessionService() {
                 ),
             ).addAction(action(ACTION_NEXT, android.R.drawable.ic_media_next, 3))
             .build()
+    }
+
+    /** 通知大图标复用 MediaMetadata 里已加载的本地封面字节；切歌后按 mediaId + 内容指纹更新。 */
+    private fun artworkBitmap(player: Player): Bitmap? {
+        val item = player.currentMediaItem ?: return null
+        val metadata = item.mediaMetadata
+        val data = metadata.artworkData
+        val uri = metadata.artworkUri
+        val stamp = data?.contentHashCode() ?: uri?.hashCode() ?: 0
+        if (item.mediaId == largeArtworkMediaId && stamp == largeArtworkStamp) return largeArtwork
+        val bitmap =
+            when {
+                data != null && data.isNotEmpty() -> {
+                    runCatching { BitmapFactory.decodeByteArray(data, 0, data.size) }.getOrNull()
+                }
+
+                uri != null -> {
+                    runCatching {
+                        contentResolver.openInputStream(uri)?.use { stream -> BitmapFactory.decodeStream(stream) }
+                    }.getOrNull()
+                }
+
+                else -> {
+                    null
+                }
+            }
+        largeArtworkMediaId = item.mediaId
+        largeArtworkStamp = stamp
+        largeArtwork = bitmap
+        return bitmap
     }
 
     private fun createChannel() {

@@ -2,11 +2,14 @@ package com.asmusic.expressive.ui
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -120,7 +123,7 @@ private fun ExpressiveRegistries.registerDefaultTrackActions(controller: AppCont
                     priority = 10,
                 ),
             )
-            if (context.localPlaylistId != null) {
+            if ((context.localPlaylistId != null || context.onlinePlaylistId != null) && context.orderedTrackKeys.isNotEmpty()) {
                 val index = context.orderedTrackKeys.indexOf(context.track.key)
                 if (index > 0) {
                     add(
@@ -155,16 +158,31 @@ private fun ExpressiveRegistries.registerDefaultTrackActions(controller: AppCont
     }
     trackActions.registerHandler("add-to-playlist") { context -> controller.openAddToPlaylist(context.track) }
     trackActions.registerHandler("move-up") { context ->
-        val playlistId = context.localPlaylistId ?: return@registerHandler
-        controller.moveLocalPlaylistTrack(playlistId, context.orderedTrackKeys, context.track.key, offset = -1)
+        val onlineId = context.onlinePlaylistId
+        if (onlineId != null) {
+            controller.moveOnlinePlaylistTrack(onlineId, context.orderedTrackKeys, context.track.key, offset = -1)
+        } else {
+            val playlistId = context.localPlaylistId ?: return@registerHandler
+            controller.moveLocalPlaylistTrack(playlistId, context.orderedTrackKeys, context.track.key, offset = -1)
+        }
     }
     trackActions.registerHandler("move-down") { context ->
-        val playlistId = context.localPlaylistId ?: return@registerHandler
-        controller.moveLocalPlaylistTrack(playlistId, context.orderedTrackKeys, context.track.key, offset = 1)
+        val onlineId = context.onlinePlaylistId
+        if (onlineId != null) {
+            controller.moveOnlinePlaylistTrack(onlineId, context.orderedTrackKeys, context.track.key, offset = 1)
+        } else {
+            val playlistId = context.localPlaylistId ?: return@registerHandler
+            controller.moveLocalPlaylistTrack(playlistId, context.orderedTrackKeys, context.track.key, offset = 1)
+        }
     }
     trackActions.registerHandler("remove-from-playlist") { context ->
-        val playlistId = context.localPlaylistId ?: return@registerHandler
-        controller.removeTrackFromLocalPlaylist(playlistId, context.track)
+        val onlineId = context.onlinePlaylistId
+        if (onlineId != null) {
+            controller.removeTrackFromOnlinePlaylist(onlineId, context.track)
+        } else {
+            val playlistId = context.localPlaylistId ?: return@registerHandler
+            controller.removeTrackFromLocalPlaylist(playlistId, context.track)
+        }
     }
 }
 
@@ -299,9 +317,15 @@ private fun ExpressiveRegistries.registerDefaultPlaylistCreation(controller: App
     playlistCreation.register {
         listOf(
             PlaylistCreationEntry(
+                id = "online-manual",
+                label = "新建网易云歌单",
+                description = "创建到你的网易云账号，多设备同步，可继续添加歌曲与排序",
+                priority = 11,
+            ),
+            PlaylistCreationEntry(
                 id = "manual",
                 label = "新建歌单",
-                description = "创建一个空白歌单，之后可以把任意歌曲添加进来",
+                description = "创建一个空白本地歌单，之后可以把任意歌曲添加进来",
                 priority = 10,
             ),
             PlaylistCreationEntry(
@@ -319,6 +343,16 @@ private fun ExpressiveRegistries.registerDefaultPlaylistCreation(controller: App
                 icon = Icons.Rounded.Link,
                 priority = 8,
                 contentDescription = "导入歌单链接",
+            ),
+        )
+    }
+    playlistCreation.registerHandler("online-manual") {
+        controller.requestTextInput(
+            TextInputDialogState(
+                title = "新建网易云歌单",
+                label = "歌单名称",
+                confirmLabel = "创建",
+                onConfirm = controller::createOnlinePlaylist,
             ),
         )
     }
@@ -347,6 +381,14 @@ private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppC
             emptyList()
         } else {
             buildList {
+                add(
+                    PlaylistActionSpec(
+                        id = "playlist-cover-shape",
+                        label = "自定义封面形状",
+                        icon = Icons.Rounded.Category,
+                        priority = 11,
+                    ),
+                )
                 add(
                     PlaylistActionSpec(
                         id = "rename",
@@ -432,6 +474,63 @@ private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppC
                 )
             }
         }
+    }
+    playlistActions.register { target ->
+        if (target.isLocal) {
+            emptyList()
+        } else {
+            buildList {
+                // 「我的歌单」里的在线歌单：本人创建的（可编辑歌曲）或已收藏（订阅）的歌单。
+                val inMyPlaylists =
+                    target.subscribed || PlaylistCapabilityIds.EDIT_TRACKS in target.capabilities
+                if (inMyPlaylists) {
+                    add(
+                        PlaylistActionSpec(
+                            id = "playlist-cover-shape",
+                            label = "自定义封面形状",
+                            icon = Icons.Rounded.Category,
+                            priority = 11,
+                        ),
+                    )
+                }
+                if (PlaylistCapabilityIds.SUBSCRIBE in target.capabilities) {
+                    if (target.subscribed) {
+                        add(
+                            PlaylistActionSpec(
+                                id = "playlist-unsubscribe",
+                                label = "取消收藏歌单",
+                                icon = Icons.Rounded.Favorite,
+                                priority = 10,
+                                confirmationMessage = "取消收藏后，这张歌单会从你的音乐库移除；已下载的歌曲不会受影响。",
+                                confirmationConfirmLabel = "取消收藏",
+                            ),
+                        )
+                    } else {
+                        add(
+                            PlaylistActionSpec(
+                                id = "playlist-subscribe",
+                                label = "收藏歌单",
+                                icon = Icons.Rounded.FavoriteBorder,
+                                priority = 10,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+    playlistActions.registerHandler("playlist-cover-shape") { target ->
+        controller.openPlaylistCoverShape(
+            PlaylistCoverShapeTarget(stableKey = target.stableKey, title = target.title),
+        )
+    }
+    playlistActions.registerHandler("playlist-subscribe") { target ->
+        val playlistId = target.playlistId.toLongOrNull() ?: return@registerHandler
+        controller.setPlaylistSubscribed(playlistId, target.title, subscribe = true)
+    }
+    playlistActions.registerHandler("playlist-unsubscribe") { target ->
+        val playlistId = target.playlistId.toLongOrNull() ?: return@registerHandler
+        controller.setPlaylistSubscribed(playlistId, target.title, subscribe = false)
     }
     playlistActions.registerHandler("rename") { target ->
         controller.requestTextInput(

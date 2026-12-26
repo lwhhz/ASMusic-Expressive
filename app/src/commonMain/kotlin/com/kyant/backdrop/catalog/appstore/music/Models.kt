@@ -86,6 +86,10 @@ data class Playlist(
     val songCount: Int = 0,
     val kind: PlaylistKind = PlaylistKind.Custom,
     val songs: List<Song> = emptyList(),
+    /** 网易云个人歌单：当前登录账号是否为创建者。 */
+    val owned: Boolean = false,
+    /** 网易云歌单：当前登录账号是否已收藏（订阅）该歌单。 */
+    val subscribed: Boolean = false,
 )
 
 @Immutable

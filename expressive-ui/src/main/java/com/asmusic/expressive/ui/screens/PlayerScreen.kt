@@ -173,7 +173,7 @@ fun PlayerScreen(
         }
     // Hoisted above the cover-scheme branch so the shapes survive palette/theme switches and
     // morph on every track change through the official MaterialShapes transition.
-    val (shapePickerButtonShape, likeButtonShape) =
+    val (shapePickerButtonShape, addToPlaylistButtonShape) =
         rememberMorphingRandomChipPair(track.key, LocalReduceMotion.current)
     if (playerCoverScheme != null) {
         MaterialTheme(
@@ -189,7 +189,7 @@ fun PlayerScreen(
                 sheetTravelPx = sheetTravelPx,
                 onSurfaceColorChange = onSurfaceColorChange,
                 shapePickerButtonShape = shapePickerButtonShape,
-                likeButtonShape = likeButtonShape,
+                addToPlaylistButtonShape = addToPlaylistButtonShape,
             )
         }
     } else {
@@ -201,7 +201,7 @@ fun PlayerScreen(
             sheetTravelPx = sheetTravelPx,
             onSurfaceColorChange = onSurfaceColorChange,
             shapePickerButtonShape = shapePickerButtonShape,
-            likeButtonShape = likeButtonShape,
+            addToPlaylistButtonShape = addToPlaylistButtonShape,
         )
     }
 }
@@ -215,7 +215,7 @@ private fun PlayerScreenContent(
     sheetTravelPx: Float,
     onSurfaceColorChange: ((Color) -> Unit)?,
     shapePickerButtonShape: Shape,
-    likeButtonShape: Shape,
+    addToPlaylistButtonShape: Shape,
 ) {
     val player = state.player
     val track = player.current
@@ -557,11 +557,10 @@ private fun PlayerScreenContent(
                             verticalArrangement = Arrangement.Center,
                         ) {
                             PlayerTopBar(
-                                isLiked = player.isLiked,
                                 shapePickerShape = shapePickerButtonShape,
-                                likeShape = likeButtonShape,
+                                addToPlaylistShape = addToPlaylistButtonShape,
                                 onOpenShapePicker = { shapePickerOpen = true },
-                                onToggleLike = controller::toggleLike,
+                                onAddToPlaylist = { controller.openAddToPlaylist(track) },
                                 onCollapse = controller::closePlayer,
                                 dragHandleModifier = if (sheet == null) dismissDragModifier else Modifier,
                                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -602,11 +601,10 @@ private fun PlayerScreenContent(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         PlayerTopBar(
-                            isLiked = player.isLiked,
                             shapePickerShape = shapePickerButtonShape,
-                            likeShape = likeButtonShape,
+                            addToPlaylistShape = addToPlaylistButtonShape,
                             onOpenShapePicker = { shapePickerOpen = true },
-                            onToggleLike = controller::toggleLike,
+                            onAddToPlaylist = { controller.openAddToPlaylist(track) },
                             onCollapse = controller::closePlayer,
                             dragHandleModifier = if (sheet == null) dismissDragModifier else Modifier,
                             modifier = Modifier.padding(horizontal = 12.dp),

@@ -51,6 +51,10 @@ internal class CollectRepository(
         return ids
     }
 
+    fun invalidatePlaylist(playlistId: Long) {
+        neteasePlaylistMembers.remove(playlistId)
+    }
+
     suspend fun targets(song: Song): List<CollectRow> =
         withContext(Dispatchers.IO) {
             val rows = ArrayList<CollectRow>()

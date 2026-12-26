@@ -136,8 +136,8 @@ internal fun TrackActionSheet(
 }
 
 /**
- * 「添加到歌单」选择弹层：数据来自本地歌单列表，顶部固定提供新建入口，
- * 选中歌单后由 [AppController] 完成添加并刷新当前页面。
+ * 「添加到歌单」选择弹层：网易云歌曲可写入本人创建的在线歌单（并支持新建网易云歌单），
+ * 本地歌单对任意歌曲可用；QQ / 酷狗歌曲只展示本地歌单。选中后由 [AppController] 完成写入并刷新。
  */
 @Composable
 internal fun TrackPlaylistPickerSheet(
@@ -146,6 +146,8 @@ internal fun TrackPlaylistPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isNeteaseTrack = !picker.track.isLocal && (picker.track.platformId.isBlank() || picker.track.platformId == "wy")
+    val enabled = !picker.busy
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -168,16 +170,77 @@ internal fun TrackPlaylistPickerSheet(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (picker.busy) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "正在同步到歌单…",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             Spacer(Modifier.height(12.dp))
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                if (isNeteaseTrack) {
+                    item(key = "online-create") {
+                        PlaylistPickerRow(
+                            icon = Icons.Rounded.Add,
+                            title = "新建网易云歌单并添加",
+                            subtitle = "创建到网易云账号，并把这首歌加入新歌单",
+                            enabled = enabled,
+                            onClick = { controller.requestCreateOnlinePlaylistForTrack(picker.track) },
+                        )
+                    }
+                    if (picker.onlineEditablePlaylists.isEmpty()) {
+                        item(key = "online-empty") {
+                            Text(
+                                text = "还没有本人创建的网易云歌单，可以先新建一个；新建和添加会真实同步到网易云。",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    } else {
+                        item(key = "online-header") {
+                            PlaylistPickerSectionLabel("我的网易云歌单 · 同步网易云")
+                        }
+                        items(picker.onlineEditablePlaylists, key = { "online:${it.id}" }) { playlist ->
+                            PlaylistPickerRow(
+                                icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                title = playlist.title,
+                                subtitle = "${playlist.songCount} 首歌曲 · 同步网易云",
+                                enabled = enabled,
+                                onClick = {
+                                    controller.addTrackToOnlinePlaylist(
+                                        playlistId = playlist.id,
+                                        playlistTitle = playlist.title,
+                                        track = picker.track,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    item(key = "local-header") {
+                        PlaylistPickerSectionLabel("本地歌单 · 仅保存在本机")
+                    }
+                } else {
+                    item(key = "third-party-note") {
+                        Text(
+                            text = "QQ / 酷狗歌曲仅支持添加到本地歌单。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
                 item(key = "create") {
                     PlaylistPickerRow(
                         icon = Icons.Rounded.Add,
                         title = "新建歌单并添加",
-                        subtitle = "创建后把这首歌加入新歌单",
+                        subtitle = "创建到本机，仅保存在这台设备",
+                        enabled = enabled,
                         onClick = { controller.requestCreatePlaylistForTrack(picker.track) },
                     )
                 }
@@ -195,7 +258,8 @@ internal fun TrackPlaylistPickerSheet(
                         PlaylistPickerRow(
                             icon = Icons.AutoMirrored.Rounded.QueueMusic,
                             title = playlist.title,
-                            subtitle = "${playlist.songCount} 首歌曲·仅保存在本机",
+                            subtitle = "${playlist.songCount} 首歌曲 · 仅保存在本机",
+                            enabled = enabled,
                             onClick = {
                                 controller.addTrackToLocalPlaylist(
                                     playlistId = playlist.sourceId,
@@ -212,10 +276,21 @@ internal fun TrackPlaylistPickerSheet(
 }
 
 @Composable
+private fun PlaylistPickerSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 2.dp),
+    )
+}
+
+@Composable
 private fun PlaylistPickerRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Row(
@@ -224,7 +299,8 @@ private fun PlaylistPickerRow(
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
                 .clip(MaterialTheme.shapes.large)
-                .clickable(role = Role.Button, onClick = onClick)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .alpha(if (enabled) 1f else 0.5f)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

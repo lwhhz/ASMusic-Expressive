@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 data class PlaylistActionTarget(
     val playlistId: String,
     val title: String,
+    /** 歌单稳定 key（本地 / 在线统一），用于跨页面偏好（如自定义封面形状）。 */
+    val stableKey: String = "",
     val originId: String = "",
     val capabilities: Set<String> = emptySet(),
     val isLocal: Boolean = false,
@@ -20,6 +22,8 @@ data class PlaylistActionTarget(
     val orderIndex: Int = -1,
     /** 同类可排序歌单总数；0 表示未知。 */
     val orderCount: Int = 0,
+    /** 在线歌单当前账号是否已收藏（订阅）；由详情云端状态刷新后回填。 */
+    val subscribed: Boolean = false,
 )
 
 /** 歌单管理动作的不可变描述；需要二次确认时由 [confirmationMessage] 提供确认文案。 */

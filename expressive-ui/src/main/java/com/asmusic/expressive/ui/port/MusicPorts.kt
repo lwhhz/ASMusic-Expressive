@@ -141,6 +141,8 @@ data class PlaylistUi(
     val sourceLabels: List<String> = emptyList(),
     /** 平台展示名；用于 BadgeSubject 的数据回填。 */
     val platformLabel: String = "",
+    /** 当前账号是否已收藏（订阅）这张在线歌单；详情加载后以云端状态刷新。 */
+    val subscribed: Boolean = false,
 )
 
 @Immutable
@@ -193,6 +195,8 @@ data class DetailUi(
     val description: String = "",
     val tracks: List<TrackUi> = emptyList(),
     val warning: String? = null,
+    /** 在线歌单详情的云端收藏（订阅）状态；非订阅动作歌单或未取到时为 null。 */
+    val playlistSubscribed: Boolean? = null,
 )
 
 @Immutable
@@ -362,9 +366,26 @@ data class UiPreferences(
     val searchHistory: List<String> = emptyList(),
     /** Selected player artwork shape id; "auto" follows the per-track shape. */
     val playerCoverShape: String = "auto",
+    /**
+     * 用户为歌单自定义的封面轮廓：`PlaylistUi.stableKey -> PlaylistCoverShapeOption.id`。
+     * 只保存非默认选项；缺少 key 时跟随歌单默认形状。
+     */
+    val playlistCoverShapes: Map<String, String> = emptyMap(),
     /** Remember the last lyrics presentation (false = normal, true = immersive). */
     val lyricsImmersive: Boolean = false,
+    /**
+     * 心动页 hero 条里用户添加的歌单模块，按 [PlaylistUi.stableKey] 保存，顺序即展示顺序。
+     * 支持本地歌单（手动 / 文件夹 / 导入）与在线个人歌单；删除歌单后对应 key 会被忽略。
+     */
+    val heartPageHeroPlaylistKeys: List<String> = emptyList(),
+    /**
+     * 心动页 hero 条当前选中的 hero：心动模式为 "heart"，歌单模块为 `PlaylistUi.stableKey` 推出的 hero id。
+     * 关闭/重开页面与转屏后据此恢复上次停留的 hero。
+     */
+    val heartPageHeroSelectedId: String = HEART_PAGE_DEFAULT_HERO_ID,
 )
+
+const val HEART_PAGE_DEFAULT_HERO_ID: String = "heart"
 
 @Immutable
 data class CacheUi(
@@ -539,10 +560,19 @@ interface CatalogPort {
     fun removeSearchHistory(query: String)
 
     fun clearSearchHistory()
+
+    /** 非本人创建的网易云歌单：收藏 / 取消收藏并同步云端。 */
+    suspend fun setPlaylistSubscribed(
+        playlistId: Long,
+        subscribe: Boolean,
+    ): Boolean = false
 }
 
 interface LibraryPort {
     suspend fun personalPlaylists(): List<PlaylistUi>
+
+    /** 网易云「我喜欢的音乐」歌单描述（含云端歌单 id 与可编辑能力）；未登录或不可用返回 null。 */
+    suspend fun likedPlaylist(): PlaylistUi? = null
 
     suspend fun localPlaylists(): List<PlaylistUi>
 
@@ -628,6 +658,30 @@ interface LibraryPort {
         metadata: Map<String, String>,
     ): Boolean = false
     // endregion
+
+    // region 在线个人歌单管理（本人创建的网易云歌单，真实同步云端）
+
+    /** 新建本人创建的网易云歌单；未登录 / 失败返回 null。 */
+    suspend fun createOnlinePlaylist(name: String): PlaylistUi? = null
+
+    /** 把一首网易云歌曲加入本人创建的在线歌单并同步云端。 */
+    suspend fun addTrackToOnlinePlaylist(
+        playlistId: Long,
+        track: TrackUi,
+    ): Boolean = false
+
+    /** 从本人创建的在线歌单移除一首歌曲并同步云端。 */
+    suspend fun removeTrackFromOnlinePlaylist(
+        playlistId: Long,
+        track: TrackUi,
+    ): Boolean = false
+
+    /** 重排本人创建的在线歌单内歌曲并同步云端；[orderedTrackKeys] 按新顺序列出当前已加载曲目。 */
+    suspend fun reorderOnlinePlaylistTracks(
+        playlistId: Long,
+        orderedTrackKeys: List<String>,
+    ): Boolean = false
+    // endregion
 }
 
 interface LyricsPort {
@@ -710,7 +764,16 @@ interface SettingsPort {
 
     fun setPlayerCoverShape(shapeId: String)
 
+    /** 保存歌单自定义封面形状映射（只保留非默认选项）。 */
+    fun setPlaylistCoverShapes(shapes: Map<String, String>)
+
     fun setLyricsImmersive(enabled: Boolean)
+
+    /** 保存心动页 hero 条中的歌单模块（[PlaylistUi.stableKey] 列表，顺序即展示顺序）。 */
+    fun setHeartPageHeroPlaylistKeys(keys: List<String>)
+
+    /** 保存心动页 hero 条当前选中的 hero id（"heart" 或歌单 hero id）。 */
+    fun setHeartPageHeroSelectedId(heroId: String)
 
     fun setLyricFont(sizeSp: Float)
 

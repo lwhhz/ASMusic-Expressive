@@ -425,6 +425,24 @@ interface MusicBridge {
     /** 与 [playlistSongs] 相同，但保留加载失败信息，供歌单页和收藏抽屉区分“空歌单”与“请求失败”。 */
     suspend fun playlistSongsResult(id: Long): MusicLoadResult<List<Song>> = MusicLoadResult(playlistSongs(id))
 
+    /** 本人创建的网易云歌单：新建并返回云端歌单；未登录 / 失败返回 null。 */
+    suspend fun createOnlinePlaylist(name: String): Playlist? = null
+
+    /** 本人创建的网易云歌单：把一首网易云歌曲加入歌单并同步云端。 */
+    suspend fun addSongToOnlinePlaylist(playlistId: Long, song: Song): Boolean = false
+
+    /** 本人创建的网易云歌单：把一首歌曲从歌单移除并同步云端。 */
+    suspend fun removeSongFromOnlinePlaylist(playlistId: Long, song: Song): Boolean = false
+
+    /** 本人创建的网易云歌单：按已加载歌曲的新顺序重排并同步云端。 */
+    suspend fun reorderOnlinePlaylist(playlistId: Long, orderedSongIds: List<Long>): Boolean = false
+
+    /** 非本人创建的网易云歌单：收藏 / 取消收藏并同步云端。 */
+    suspend fun setPlaylistSubscribed(playlistId: Long, subscribe: Boolean): Boolean = false
+
+    /** 读取在线歌单详情的云端收藏状态；未登录 / 失败返回 null。 */
+    suspend fun playlistSubscribed(playlistId: Long): Boolean? = null
+
     /** Songs of an album (used by new-release slides, which carry album ids). */
     suspend fun albumSongs(id: Long): List<Song>? = null
 

@@ -12,6 +12,7 @@ import com.kyant.backdrop.catalog.appstore.music.MusicLoadResult
 import com.kyant.backdrop.catalog.appstore.music.PlayStats
 import com.kyant.backdrop.catalog.appstore.music.Playlist
 import com.kyant.backdrop.catalog.appstore.music.PlaylistKind
+import com.kyant.backdrop.catalog.appstore.music.PlaylistOrderPolicy
 import com.kyant.backdrop.catalog.appstore.music.QrStatus
 import com.kyant.backdrop.catalog.appstore.music.RemoteLimits
 import com.kyant.backdrop.catalog.appstore.music.SearchResults
@@ -257,6 +258,8 @@ class NeteaseApi(
                 val isLiked =
                     p.optInt("specialType", 0) == 5 ||
                         p.optString("name", "").contains("喜欢的音乐")
+                val creatorId = p.optJSONObject("creator")?.optLong("userId", 0L) ?: p.optLong("userId", 0L)
+                val subscribed = p.optBoolean("subscribed", false) || (creatorId > 0L && creatorId != uid)
                 val item =
                     Playlist(
                         id = id,
@@ -265,6 +268,8 @@ class NeteaseApi(
                         coverUrl = p.optString("coverImgUrl", "").takeIf { it.isNotBlank() },
                         songCount = p.optInt("trackCount", 0),
                         kind = if (isLiked) PlaylistKind.Liked else PlaylistKind.Custom,
+                        owned = !subscribed && (creatorId == 0L || creatorId == uid),
+                        subscribed = subscribed,
                     )
                 if (all.put(id, item) == null) added++
             }
@@ -279,6 +284,83 @@ class NeteaseApi(
             offset += arr.length()
         }
         return all.values.toList().ifEmpty { null }
+    }
+
+    private suspend fun writeOk(path: String): Boolean {
+        if (config.cookie.isNullOrBlank()) return false
+        val (j, error) = request(path)
+        if (error != null || j == null) return false
+        return !j.has("code") || j.optInt("code", 0) == 200
+    }
+
+    override suspend fun createPlaylist(name: String): Long? {
+        val clean = name.trim()
+        if (clean.isEmpty() || config.cookie.isNullOrBlank()) return null
+        val (j, error) = request("/playlist/create?name=${URLEncoder.encode(clean, "UTF-8")}&privacy=0")
+        if (error != null || j == null) return null
+        if (j.has("code") && j.optInt("code", 0) != 200) return null
+        return j.optLong("id", 0L).takeIf { it > 0L }
+            ?: j.optJSONObject("playlist")?.optLong("id", 0L)?.takeIf { it > 0L }
+    }
+
+    override suspend fun addSongToPlaylist(
+        playlistId: Long,
+        songId: Long,
+    ): Boolean {
+        if (playlistId <= 0L || songId <= 0L) return false
+        if (isLikedPlaylist(playlistId)) return likeSong(songId, like = true) == true
+        return writeOk("/playlist/tracks?op=add&pid=$playlistId&tracks=$songId")
+    }
+
+    override suspend fun removeSongFromPlaylist(
+        playlistId: Long,
+        songId: Long,
+    ): Boolean {
+        if (playlistId <= 0L || songId <= 0L) return false
+        if (isLikedPlaylist(playlistId)) return likeSong(songId, like = false) == true
+        return writeOk("/playlist/tracks?op=del&pid=$playlistId&tracks=$songId")
+    }
+
+    private suspend fun isLikedPlaylist(playlistId: Long): Boolean =
+        personalPlaylists()
+            ?.firstOrNull { it.kind == PlaylistKind.Liked || it.name.contains("喜欢的音乐") }
+            ?.id == playlistId
+
+    private suspend fun fetchPlaylistTrackIds(playlistId: Long): List<Long>? {
+        val j = get("/playlist/detail?id=$playlistId") ?: return null
+        val arr = j.optJSONObject("playlist")?.optJSONArray("trackIds") ?: return null
+        return (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.optLong("id", 0L)?.takeIf { it > 0L }
+        }
+    }
+
+    override suspend fun reorderPlaylistSongs(
+        playlistId: Long,
+        orderedLoadedSongIds: List<Long>,
+    ): Boolean {
+        if (playlistId <= 0L || orderedLoadedSongIds.isEmpty()) return false
+        if (orderedLoadedSongIds.any { it <= 0L }) return false
+        if (config.cookie.isNullOrBlank()) return false
+        val cloudIds = fetchPlaylistTrackIds(playlistId) ?: return false
+        val merged = PlaylistOrderPolicy.mergeOrder(cloudIds, orderedLoadedSongIds)
+        if (merged.isEmpty()) return false
+        // 走 playlist/tracks 的 update 操作，和新版网易云客户端 / NeteaseCloudMusicApi 保持一致。
+        return writeOk("/playlist/tracks?op=update&pid=$playlistId&tracks=${merged.joinToString(",")}")
+    }
+
+    override suspend fun setPlaylistSubscribed(
+        playlistId: Long,
+        subscribed: Boolean,
+    ): Boolean {
+        if (playlistId <= 0L) return false
+        return writeOk("/playlist/subscribe?id=$playlistId&t=${if (subscribed) 1 else 2}")
+    }
+
+    override suspend fun playlistSubscribed(playlistId: Long): Boolean? {
+        if (playlistId <= 0L || config.cookie.isNullOrBlank()) return null
+        val j = get("/playlist/detail?id=$playlistId") ?: return null
+        val playlist = j.optJSONObject("playlist") ?: return null
+        return if (playlist.has("subscribed")) playlist.optBoolean("subscribed", false) else null
     }
 
     override suspend fun playlistSongs(id: Long): List<Song>? {

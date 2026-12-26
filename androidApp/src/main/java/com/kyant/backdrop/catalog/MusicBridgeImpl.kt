@@ -118,7 +118,11 @@ class MusicBridgeImpl(
     private val st get() = MusicServices.state
     private val localPlaylistStore = LocalPlaylistStore(File(appContext.filesDir, "user_data"))
     private val localLibrary =
-        LocalLibraryRepository(appContext, MusicServices.state) { permission, onResult ->
+        LocalLibraryRepository(
+            appContext,
+            MusicServices.state,
+            coverBytes = { song -> playerArtworkProvider.load(song)?.bytes },
+        ) { permission, onResult ->
             AppHost.current?.requestMediaPermission(permission, onResult) ?: onResult(false)
         }
 
@@ -133,14 +137,20 @@ class MusicBridgeImpl(
 
     override suspend fun scanLocalMusic(): List<Song> = localLibrary.scan()
 
-    override suspend fun scanDownloadedMusic(): List<Song> =
-        withContext(Dispatchers.Main.immediate) {
-            localLibrary.scanDownloads().also { songs ->
-                // Downloaded songs carry their original platform/sourceId; remembering them keeps
-                // platform guards (foreign ids), song details and online lyrics consistent.
-                songs.forEach { rememberSong(it) }
+    override suspend fun scanDownloadedMusic(): List<Song> {
+        val songs =
+            withContext(Dispatchers.Main.immediate) {
+                localLibrary.scanDownloads().also { scanned ->
+                    // Downloaded songs carry their original platform/sourceId; remembering them keeps
+                    // platform guards (foreign ids), song details and online lyrics consistent.
+                    scanned.forEach { rememberSong(it) }
+                }
             }
+        withContext(Dispatchers.IO) {
+            runCatching { localLibrary.backfillEmbeddedArtwork(songs) }
         }
+        return songs
+    }
 
     override suspend fun deleteDownloadedSong(song: Song): Boolean =
         withContext(Dispatchers.IO) {
@@ -442,6 +452,7 @@ class MusicBridgeImpl(
     private fun isForeignSong(id: Long): Boolean = (st.platformIndex[id]?.platform ?: return false) != MusicPlatform.Netease
 
     fun initState() {
+        player.artworkLoader = { song -> playerArtworkProvider.load(song) }
         scope.launch {
             val keys = withContext(Dispatchers.IO) { localLibrary.downloadedKeys() }
             st.addDownloadedKeys(keys)
@@ -694,7 +705,8 @@ class MusicBridgeImpl(
     }
 
     override suspend fun personalPlaylists(): List<Playlist> =
-        cacheFirst.cachedPlaylists("myplaylists", emptyList()) { api.personalPlaylists() }
+        // v2: playlist entries now carry owned / subscribed flags; older caches cannot tell own playlists from collected ones.
+        cacheFirst.cachedPlaylists("myplaylists:v2", emptyList()) { api.personalPlaylists() }
 
     override suspend fun playlistSongs(id: Long): List<Song> = playlistSongsResult(id).value
 
@@ -711,6 +723,74 @@ class MusicBridgeImpl(
     }
 
     override suspend fun playlistSongsResult(id: Long): MusicLoadResult<List<Song>> = playlistRepository.playlistSongsResult(id)
+
+    private val onlinePlaylistRepository by lazy {
+        OnlinePlaylistRepository(
+            loggedIn = { !config.cookie.isNullOrBlank() },
+            createPlaylistInCloud = { name -> api.createPlaylist(name) },
+            addSongInCloud = { playlistId, songId -> api.addSongToPlaylist(playlistId, songId) },
+            removeSongInCloud = { playlistId, songId -> api.removeSongFromPlaylist(playlistId, songId) },
+            reorderSongsInCloud = { playlistId, orderedIds -> api.reorderPlaylistSongs(playlistId, orderedIds) },
+            setSubscribedInCloud = { playlistId, subscribe -> api.setPlaylistSubscribed(playlistId, subscribe) },
+            fetchSubscribed = { playlistId -> api.playlistSubscribed(playlistId) },
+            invalidatePlaylist = { playlistId ->
+                cache.remove("pl:$playlistId")
+                collectRepository.invalidatePlaylist(playlistId)
+            },
+            invalidatePersonalPlaylists = {
+                cache.remove("myplaylists")
+                cache.remove("myplaylists:v2")
+            },
+        )
+    }
+
+    override suspend fun createOnlinePlaylist(name: String): Playlist? {
+        val id = onlinePlaylistRepository.create(name) ?: return null
+        val fresh =
+            withContext(Dispatchers.IO) {
+                runCatching { api.personalPlaylists() }.getOrNull()
+            }
+        if (!fresh.isNullOrEmpty()) cache.write("myplaylists:v2", playlistsToJson(fresh))
+        return fresh?.firstOrNull { it.id == id }
+            ?: Playlist(
+                id = id,
+                name = name.trim(),
+                subtitle = "我的歌单",
+                songCount = 0,
+                kind = PlaylistKind.Custom,
+                owned = true,
+            )
+    }
+
+    override suspend fun addSongToOnlinePlaylist(
+        playlistId: Long,
+        song: Song,
+    ): Boolean {
+        if (song.platform != MusicPlatform.Netease) return false
+        val songId = song.sourceId.toLongOrNull()?.takeIf { it > 0L } ?: song.id.takeIf { it > 0L } ?: return false
+        return onlinePlaylistRepository.addSong(playlistId, songId)
+    }
+
+    override suspend fun removeSongFromOnlinePlaylist(
+        playlistId: Long,
+        song: Song,
+    ): Boolean {
+        if (song.platform != MusicPlatform.Netease) return false
+        val songId = song.sourceId.toLongOrNull()?.takeIf { it > 0L } ?: song.id.takeIf { it > 0L } ?: return false
+        return onlinePlaylistRepository.removeSong(playlistId, songId)
+    }
+
+    override suspend fun reorderOnlinePlaylist(
+        playlistId: Long,
+        orderedSongIds: List<Long>,
+    ): Boolean = onlinePlaylistRepository.reorder(playlistId, orderedSongIds)
+
+    override suspend fun setPlaylistSubscribed(
+        playlistId: Long,
+        subscribe: Boolean,
+    ): Boolean = onlinePlaylistRepository.setSubscribed(playlistId, subscribe)
+
+    override suspend fun playlistSubscribed(playlistId: Long): Boolean? = onlinePlaylistRepository.subscribed(playlistId)
 
     override suspend fun albumSongs(id: Long): List<Song>? = cacheFirst.cachedSongs("al:$id", allowEmpty = true) { api.albumSongs(id) }
 
@@ -845,6 +925,13 @@ class MusicBridgeImpl(
         st.avatarUrl = p.avatarUrl
         if (p.nickname.isNotBlank()) st.nickname = p.nickname
         return p
+    }
+
+    private val playerArtworkProvider by lazy {
+        PlayerArtworkProvider(
+            context = appContext,
+            loadImage = { url, maxEdge -> imageRepository.image(url, maxEdge) },
+        )
     }
 
     private val imageRepository by lazy {
@@ -1270,9 +1357,13 @@ class MusicBridgeImpl(
         st.clearHeartRecommended()
         scope.launch {
             fillHeartStream(5)
-            heartModeSession.poll()?.let { first ->
-                rememberPlayed(first.id)
-                start(first)
+            // 正在播放的歌曲保持不变，等它播完或用户点下一首再进入心动流；
+            // 只有进入时本来就没有当前歌曲，才直接起播第一首心动曲。
+            if (st.heartMode && st.currentSong == null) {
+                heartModeSession.poll()?.let { first ->
+                    rememberPlayed(first.id)
+                    start(first)
+                }
             }
         }
     }
@@ -1339,6 +1430,22 @@ class MusicBridgeImpl(
         // 窗口已满就不要每次切歌都起协程/打网络，避免持续的后台活动。
         if (!heartModeSession.needsFill(5)) return
         scope.launch { fillHeartStream(5) }
+    }
+
+    /**
+     * 心动模式进行中需要切到下一首时调用：优先消费心动前瞻窗口，成功起播后继续补窗；
+     * 窗口为空则触发补窗并返回 false，由调用方回落到普通队列逻辑。
+     */
+    private fun advanceHeartStream(): Boolean {
+        val next = heartModeSession.poll()
+        if (next == null) {
+            refillHeartStream()
+            return false
+        }
+        rememberPlayed(next.id)
+        start(next)
+        refillHeartStream()
+        return true
     }
 
     // 心动模式不再改写播放队列：模式进行时禁用队列与播放模式按钮，退出时恢复进入前的快照。
@@ -1663,6 +1770,8 @@ class MusicBridgeImpl(
                 queueIndex = index
                 start(queue[index])
             },
+            heartMode = { st.heartMode },
+            advanceHeart = { advanceHeartStream() },
         )
     }
 
@@ -1882,9 +1991,13 @@ class MusicBridgeImpl(
     suspend fun buildResumptionMediaItem(): Pair<MediaItem, Long>? {
         val song = st.currentSong ?: return null
         val position = st.positionMs.coerceAtLeast(0L)
+        val artwork =
+            withContext(Dispatchers.IO) {
+                runCatching { playerArtworkProvider.load(song) }.getOrNull()
+            }
         if (song.platform == MusicPlatform.Local) {
             val localUri = localPlaybackUri(song) ?: return null
-            return player.buildMediaItem(song, localUri, null) to position
+            return player.buildMediaItem(song, localUri, null, artwork) to position
         }
         val quality = targetQualityLevel()
         val cached =
@@ -1897,7 +2010,7 @@ class MusicBridgeImpl(
             } else {
                 withContext(Dispatchers.IO) { resolveUrl(song) } ?: return null
             }
-        return player.buildMediaItem(song, url, quality) to position
+        return player.buildMediaItem(song, url, quality, artwork) to position
     }
 
     override fun pause() {

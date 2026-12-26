@@ -14,6 +14,7 @@ import com.kyant.backdrop.catalog.appstore.music.MusicLoadResult
 import com.kyant.backdrop.catalog.appstore.music.PlayStats
 import com.kyant.backdrop.catalog.appstore.music.Playlist
 import com.kyant.backdrop.catalog.appstore.music.PlaylistKind
+import com.kyant.backdrop.catalog.appstore.music.PlaylistOrderPolicy
 import com.kyant.backdrop.catalog.appstore.music.QrStatus
 import com.kyant.backdrop.catalog.appstore.music.RemoteLimits
 import com.kyant.backdrop.catalog.appstore.music.SearchResults
@@ -29,6 +30,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
@@ -151,6 +153,7 @@ class NeteaseDirect(
     private suspend fun eapi(
         path: String,
         data: JSONObject,
+        checkToken: Boolean = false,
     ): Resp =
         withContext(Dispatchers.IO) {
             try {
@@ -168,6 +171,7 @@ class NeteaseDirect(
                         .put("__csrf", cookie["__csrf"] ?: "")
                         .put("channel", cookie["channel"])
                         .put("requestId", "${System.currentTimeMillis()}_0000")
+                if (checkToken) header.put("X-antiCheatToken", WRITE_CHECK_TOKEN)
                 val headerCookie = LinkedHashMap<String, String>()
                 header.keys().forEach { k -> headerCookie[k] = header.optString(k) }
                 cookie["MUSIC_U"]?.let {
@@ -180,10 +184,17 @@ class NeteaseDirect(
                 payload.put("header", header)
                 payload.put("e_r", false)
                 val params = NeteaseCrypto.eapi(path, payload.toString())
+                // 带 anti-cheat token 的写接口（收藏 / 取消收藏）走 PC eapi 域名，与官方客户端一致。
+                val host =
+                    if (checkToken) {
+                        "https://interfacepc.music.163.com"
+                    } else {
+                        "https://interface.music.163.com"
+                    }
                 val request =
                     Request
                         .Builder()
-                        .url("https://interface.music.163.com/eapi/" + path.removePrefix("/api/"))
+                        .url("$host/eapi/" + path.removePrefix("/api/"))
                         .header("User-Agent", UA_APP)
                         .header("Cookie", cookieHeader(headerCookie))
                         .post(FormBody.Builder().add("params", params).build())
@@ -475,6 +486,8 @@ class NeteaseDirect(
                 val isLiked =
                     p.optInt("specialType", 0) == 5 ||
                         p.optString("name", "").contains("喜欢的音乐")
+                val creatorId = p.optJSONObject("creator")?.optLong("userId", 0L) ?: p.optLong("userId", 0L)
+                val subscribed = p.optBoolean("subscribed", false) || (creatorId > 0L && creatorId != uid)
                 val item =
                     Playlist(
                         id = id,
@@ -483,6 +496,8 @@ class NeteaseDirect(
                         coverUrl = p.optString("coverImgUrl", "").takeIf { it.isNotBlank() },
                         songCount = p.optInt("trackCount", 0),
                         kind = if (isLiked) PlaylistKind.Liked else PlaylistKind.Custom,
+                        owned = !subscribed && (creatorId == 0L || creatorId == uid),
+                        subscribed = subscribed,
                     )
                 if (all.put(id, item) == null) added++
             }
@@ -532,6 +547,137 @@ class NeteaseDirect(
         }
         // 按歌单原始顺序返回；下架/无权限的曲目可能不在详情响应里，跳过但不打断整单加载。
         return ids.mapNotNull { byId[it] }
+    }
+
+    /** 仅本人创建的在线歌单 / 收藏动作可调用的写接口：未登录直接拒绝，失败返回 null。 */
+    private suspend fun weapiWrite(
+        path: String,
+        data: JSONObject,
+    ): JSONObject? {
+        if (config.cookie.isNullOrBlank()) return null
+        val resp = weapi(path, data)
+        if (resp.failure != null) return null
+        val body = resp.body ?: return null
+        return if (body.has("code") && body.optInt("code", 0) != 200) null else body
+    }
+
+    /** eapi 写接口；收藏 / 取消收藏需要附带官方客户端 anti-cheat token。 */
+    private suspend fun eapiWrite(
+        path: String,
+        data: JSONObject,
+        checkToken: Boolean = false,
+    ): JSONObject? {
+        if (config.cookie.isNullOrBlank()) return null
+        val resp = eapi(path, data, checkToken = checkToken)
+        if (resp.failure != null) return null
+        val body = resp.body ?: return null
+        return if (body.has("code") && body.optInt("code", 0) != 200) null else body
+    }
+
+    private fun JSONObject.playlistTrackIds(): List<Long>? {
+        val arr = optJSONObject("playlist")?.optJSONArray("trackIds") ?: return null
+        return (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.optLong("id", 0L)?.takeIf { it > 0L }
+        }
+    }
+
+    private suspend fun fetchPlaylistTrackIds(id: Long): List<Long>? {
+        val req = JSONObject().put("id", id).put("n", 100000).put("s", 8)
+        eapi("/api/v6/playlist/detail", req).body?.playlistTrackIds()?.let { return it }
+        return weapi("/api/v6/playlist/detail", req).body?.playlistTrackIds()
+    }
+
+    override suspend fun createPlaylist(name: String): Long? {
+        val clean = name.trim()
+        if (clean.isEmpty()) return null
+        val body =
+            weapiWrite(
+                "/api/playlist/create",
+                JSONObject().put("name", clean).put("privacy", "0"),
+            ) ?: return null
+        return body.optLong("id", 0L).takeIf { it > 0L }
+            ?: body.optJSONObject("playlist")?.optLong("id", 0L)?.takeIf { it > 0L }
+    }
+
+    private suspend fun manipulatePlaylistTrack(
+        op: String,
+        playlistId: Long,
+        songId: Long,
+    ): Boolean {
+        if (playlistId <= 0L || songId <= 0L) return false
+        val ids = JSONArray().put(songId).toString()
+        return weapiWrite(
+            "/api/playlist/manipulate/tracks",
+            JSONObject()
+                .put("op", op)
+                .put("pid", playlistId)
+                .put("trackIds", ids)
+                .put("imme", "true"),
+        ) != null
+    }
+
+    override suspend fun addSongToPlaylist(
+        playlistId: Long,
+        songId: Long,
+    ): Boolean {
+        if (playlistId <= 0L || songId <= 0L) return false
+        // 「我喜欢的音乐」是特殊歌单：加入 / 移出要走红心广播接口，直接改歌单曲目会被服务端拒绝。
+        if (playlistId == likedPlaylist()) return likeSong(songId, like = true) == true
+        return manipulatePlaylistTrack("add", playlistId, songId)
+    }
+
+    override suspend fun removeSongFromPlaylist(
+        playlistId: Long,
+        songId: Long,
+    ): Boolean {
+        if (playlistId <= 0L || songId <= 0L) return false
+        if (playlistId == likedPlaylist()) return likeSong(songId, like = false) == true
+        return manipulatePlaylistTrack("del", playlistId, songId)
+    }
+
+    override suspend fun reorderPlaylistSongs(
+        playlistId: Long,
+        orderedLoadedSongIds: List<Long>,
+    ): Boolean {
+        if (playlistId <= 0L || orderedLoadedSongIds.isEmpty()) return false
+        if (orderedLoadedSongIds.any { it <= 0L }) return false
+        val cloudIds = fetchPlaylistTrackIds(playlistId) ?: return false
+        val merged = PlaylistOrderPolicy.mergeOrder(cloudIds, orderedLoadedSongIds)
+        if (merged.isEmpty()) return false
+        // 新版客户端已改用 playlist/manipulate/tracks 的 update 操作，旧的 song/order/update 会直接失败。
+        val data =
+            JSONObject()
+                .put("op", "update")
+                .put("pid", playlistId)
+                .put("trackIds", JSONArray(merged).toString())
+        return eapiWrite("/api/playlist/manipulate/tracks", data) != null ||
+            weapiWrite("/api/playlist/manipulate/tracks", data) != null
+    }
+
+    override suspend fun setPlaylistSubscribed(
+        playlistId: Long,
+        subscribed: Boolean,
+    ): Boolean {
+        if (playlistId <= 0L) return false
+        // 新版接口把收藏 / 取消收藏拆成 eapi 的 subscribe / unsubscribe，并校验 anti-cheat token。
+        return if (subscribed) {
+            val data = JSONObject().put("id", playlistId).put("checkToken", WRITE_CHECK_TOKEN)
+            eapiWrite("/api/playlist/subscribe", data, checkToken = true) != null ||
+                weapiWrite("/api/playlist/subscribe", JSONObject().put("id", playlistId).put("t", 1)) != null
+        } else {
+            eapiWrite("/api/playlist/unsubscribe", JSONObject().put("id", playlistId), checkToken = true) != null ||
+                weapiWrite("/api/playlist/subscribe", JSONObject().put("id", playlistId).put("t", 2)) != null
+        }
+    }
+
+    override suspend fun playlistSubscribed(playlistId: Long): Boolean? {
+        if (playlistId <= 0L) return null
+        val req = JSONObject().put("id", playlistId).put("n", 0).put("s", 0)
+        val playlist =
+            eapi("/api/v6/playlist/detail", req).body?.optJSONObject("playlist")
+                ?: weapi("/api/v6/playlist/detail", req).body?.optJSONObject("playlist")
+                ?: return null
+        return if (playlist.has("subscribed")) playlist.optBoolean("subscribed", false) else null
     }
 
     override suspend fun albumSongs(id: Long): List<Song>? {
@@ -1289,5 +1435,7 @@ class NeteaseDirect(
         const val UA_WEAPI =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0"
+        const val WRITE_CHECK_TOKEN =
+            "9ca17ae2e6ffcda170e2e6ee8af14fbabdb988f225b3868eb2c15a879b9a83d274a790ac8ff54a97b889d5d42af0feaec3b92af58cff99c470a7eafd88f75e839a9ea7c14e909da883e83fb692a3abdb6b92adee9e"
     }
 }

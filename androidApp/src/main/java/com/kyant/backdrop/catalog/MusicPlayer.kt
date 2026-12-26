@@ -33,6 +33,13 @@ import com.kyant.backdrop.catalog.appstore.music.CacheEvictionPolicy
 import com.kyant.backdrop.catalog.appstore.music.MusicState
 import com.kyant.backdrop.catalog.appstore.music.Song
 import com.kyant.backdrop.catalog.appstore.music.SongStorageInfo
+import com.kyant.backdrop.catalog.appstore.music.platformKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.io.File
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -77,6 +84,12 @@ class MusicPlayer(
 
     /** Called on each 500ms ticker tick while playing; used for threshold checkpointing. */
     @Volatile var onPlaybackTick: (() -> Unit)? = null
+
+    /** 由桥接层注入：加载歌曲封面的本地 JPEG（供系统 MediaSession / 通知 / 锁屏读取）。 */
+    @Volatile var artworkLoader: (suspend (Song) -> PlayerArtwork?)? = null
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var artworkJob: Job? = null
 
     @Volatile private var needsReload = false
     private val downloadsDir = File(context.filesDir, "downloads").apply { mkdirs() }
@@ -312,22 +325,30 @@ class MusicPlayer(
         song: Song,
         uri: String,
         cacheKey: String?,
+        artwork: PlayerArtwork? = null,
     ): MediaItem {
-        val metadata =
+        val metadataBuilder =
             MediaMetadata
                 .Builder()
                 .setTitle(song.name)
                 .setArtist(song.artist)
                 .setAlbumTitle(song.album)
-                .setArtworkUri(song.coverUrl?.let { Uri.parse(it) })
                 .setIsBrowsable(false)
                 .setIsPlayable(true)
-                .build()
+        if (artwork != null) {
+            metadataBuilder
+                .setArtworkData(artwork.bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                .setArtworkUri(artwork.uri)
+        } else {
+            // 远端封面 URL 仅作占位兜底；本地封面就绪后会通过 replaceMediaItem 替换为 artworkData + FileProvider URI。
+            metadataBuilder.setArtworkUri(song.coverUrl?.let { Uri.parse(it) })
+        }
         return MediaItem
             .Builder()
+            .setMediaId(song.platformKey)
             .setUri(uri)
             .setCustomCacheKey(cacheKey)
-            .setMediaMetadata(metadata)
+            .setMediaMetadata(metadataBuilder.build())
             .build()
     }
 
@@ -336,7 +357,36 @@ class MusicPlayer(
         song: Song,
         uri: String,
         quality: String?,
-    ): MediaItem = createMediaItem(song, uri, quality?.let { cacheKey(song.id, it) })
+        artwork: PlayerArtwork? = null,
+    ): MediaItem = createMediaItem(song, uri, quality?.let { cacheKey(song.id, it) }, artwork)
+
+    /** 封面加载完成后只更新当前 MediaItem 的 metadata，不重启播放、不改变进度。 */
+    private fun requestArtwork(song: Song) {
+        artworkJob?.cancel()
+        val loader = artworkLoader ?: return
+        val mediaId = song.platformKey
+        artworkJob =
+            scope.launch {
+                val artwork =
+                    try {
+                        loader(song)
+                    } catch (_: Throwable) {
+                        null
+                    } ?: return@launch
+                if (released) return@launch
+                val current = player.currentMediaItem ?: return@launch
+                if (current.mediaId != mediaId) return@launch
+                val index = player.currentMediaItemIndex
+                val metadata =
+                    current.mediaMetadata
+                        .buildUpon()
+                        .setArtworkData(artwork.bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                        .setArtworkUri(artwork.uri)
+                        .build()
+                player.replaceMediaItem(index, current.buildUpon().setMediaMetadata(metadata).build())
+                PlaybackService.refresh(song)
+            }
+    }
 
     fun cachedUrl(
         songId: Long,
@@ -364,6 +414,7 @@ class MusicPlayer(
         if (autoPlay) state.playing = true
         appContext.startService(Intent(appContext, PlaybackService::class.java))
         PlaybackService.refresh(song)
+        requestArtwork(song)
         if (autoPlay) startTicker()
     }
 
@@ -473,6 +524,8 @@ class MusicPlayer(
 
     fun release() {
         released = true
+        artworkJob?.cancel()
+        scope.cancel()
         tickerRunning = false
         handler.removeCallbacks(ticker)
         player.release()

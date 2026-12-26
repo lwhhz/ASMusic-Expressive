@@ -40,17 +40,27 @@ import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
 import com.asmusic.expressive.ui.design.AdaptiveRoundedRectShape
 import com.asmusic.expressive.ui.design.PlayerCoverShapeOption
+import com.asmusic.expressive.ui.design.PlaylistCoverShapeOption
+
+internal data class CoverShapeItem(
+    val id: String,
+    val label: String,
+    val polygon: RoundedPolygon?,
+)
 
 /**
- * Picker for the player artwork silhouette. "跟随歌曲" keeps the historical per-track shape;
- * the rest pin the cover and its rhythm ripple to one MaterialShape until changed again.
+ * Shared MaterialShape picker sheet used by the player artwork silhouette and per-playlist cover
+ * shape. [autoPolygon] previews what the "auto" option currently resolves to for this target.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PlayerCoverShapeSheet(
+internal fun CoverShapePickerSheet(
+    title: String,
+    description: String,
+    options: List<CoverShapeItem>,
     currentId: String,
     autoPolygon: RoundedPolygon,
-    onSelect: (PlayerCoverShapeOption) -> Unit,
+    onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -68,15 +78,15 @@ internal fun PlayerCoverShapeSheet(
                     .padding(horizontal = 20.dp)
                     .padding(top = 4.dp, bottom = 24.dp),
         ) {
-            Text("封面形状", style = MaterialTheme.typography.titleLargeEmphasized)
+            Text(title, style = MaterialTheme.typography.titleLargeEmphasized)
             Spacer(Modifier.height(4.dp))
             Text(
-                "选择播放页封面的轮廓，节奏波纹会跟着同一形状扩散。",
+                description,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(16.dp))
-            PlayerCoverShapeOption.entries.toList().chunked(3).forEach { rowOptions ->
+            options.chunked(3).forEach { rowOptions ->
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -117,7 +127,7 @@ internal fun PlayerCoverShapeSheet(
                                     ).selectable(
                                         selected = selected,
                                         role = Role.RadioButton,
-                                        onClick = { onSelect(option) },
+                                        onClick = { onSelect(option.id) },
                                     ),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -158,4 +168,57 @@ internal fun PlayerCoverShapeSheet(
             }
         }
     }
+}
+
+/**
+ * Picker for the player artwork silhouette. "跟随歌曲" keeps the historical per-track shape;
+ * the rest pin the cover and its rhythm ripple to one MaterialShape until changed again.
+ */
+@Composable
+internal fun PlayerCoverShapeSheet(
+    currentId: String,
+    autoPolygon: RoundedPolygon,
+    onSelect: (PlayerCoverShapeOption) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    CoverShapePickerSheet(
+        title = "封面形状",
+        description = "选择播放页封面的轮廓，节奏波纹会跟着同一形状扩散。",
+        options =
+            remember {
+                PlayerCoverShapeOption.entries.map { CoverShapeItem(it.id, it.label, it.polygon) }
+            },
+        currentId = currentId,
+        autoPolygon = autoPolygon,
+        onSelect = { id -> onSelect(PlayerCoverShapeOption.fromId(id)) },
+        onDismiss = onDismiss,
+    )
+}
+
+/** Picker for one user playlist's cover silhouette; changes apply to cards, detail and hero modules. */
+@Composable
+internal fun PlaylistCoverShapeSheet(
+    targetTitle: String,
+    currentId: String,
+    autoPolygon: RoundedPolygon,
+    onSelect: (PlaylistCoverShapeOption) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    CoverShapePickerSheet(
+        title = "歌单封面形状",
+        description =
+            if (targetTitle.isBlank()) {
+                "选择这张歌单的封面轮廓，歌单卡片、详情页与心动页模块会同步更新。"
+            } else {
+                "选择「$targetTitle」的封面轮廓，歌单卡片、详情页与心动页模块会同步更新。"
+            },
+        options =
+            remember {
+                PlaylistCoverShapeOption.entries.map { CoverShapeItem(it.id, it.label, it.polygon) }
+            },
+        currentId = currentId,
+        autoPolygon = autoPolygon,
+        onSelect = { id -> onSelect(PlaylistCoverShapeOption.fromId(id)) },
+        onDismiss = onDismiss,
+    )
 }

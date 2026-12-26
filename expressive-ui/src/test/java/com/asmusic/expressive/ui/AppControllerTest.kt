@@ -2,7 +2,10 @@ package com.asmusic.expressive.ui
 
 import com.asmusic.expressive.ui.port.FakeMusicState
 import com.asmusic.expressive.ui.port.PlayModeUi
+import com.asmusic.expressive.ui.port.PlaylistKindUi
+import com.asmusic.expressive.ui.port.TrackUi
 import com.asmusic.expressive.ui.port.fakePorts
+import com.asmusic.expressive.ui.registry.PlaylistCapabilityIds
 import com.asmusic.expressive.ui.registry.TrackActionContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -293,5 +296,185 @@ class AppControllerTest {
 
         controller.moveLocalPlaylist("9002", offset = -1)
         assertEquals(listOf("周末歌单", "本地收藏"), seed.localPlaylists.map { it.name })
+    }
+
+    private fun neteaseTrack(key: String = "wy:101"): TrackUi =
+        seed.tracks.first().copy(
+            key = key,
+            title = "网易云歌曲 $key",
+            platformId = "wy",
+            platformLabel = "网易云",
+        )
+
+    @Test
+    fun neteaseAddToPlaylistPickerListsOnlyOwnedEditableOnlinePlaylists() {
+        val owned = seed.addOnlinePlaylist("云端日常", tracks = listOf(neteaseTrack("wy:1")))
+        seed.addOnlinePlaylist("收藏的公开歌单", owned = false, subscribed = true)
+        seed.addOnlinePlaylist("未收藏的公开歌单", owned = false, subscribed = false)
+
+        controller.openAddToPlaylist(neteaseTrack())
+
+        val picker = controller.state.value.trackPlaylistPicker
+        assertNotNull(picker)
+        assertEquals(listOf(owned.id to "云端日常"), picker?.onlineEditablePlaylists?.map { it.id to it.title })
+        assertEquals(listOf("本地收藏"), picker?.localPlaylists?.map { it.title })
+    }
+
+    @Test
+    fun addTrackToOnlinePlaylistWritesCloudPlaylistAndClosesPicker() {
+        val playlist = seed.addOnlinePlaylist("云端日常", tracks = listOf(neteaseTrack("wy:1")))
+        val added = neteaseTrack("wy:202")
+        controller.openAddToPlaylist(added)
+
+        controller.addTrackToOnlinePlaylist(playlistId = playlist.id, playlistTitle = playlist.name, track = added)
+
+        assertNull(controller.state.value.trackPlaylistPicker)
+        assertTrue(
+            seed.onlinePlaylists
+                .single()
+                .tracks
+                .any { it.key == "wy:202" },
+        )
+        assertEquals("已添加到网易云歌单《云端日常》", controller.state.value.message)
+    }
+
+    @Test
+    fun requestCreateOnlinePlaylistCreatesCloudPlaylistWithTrack() {
+        val track = neteaseTrack("wy:303")
+        controller.openAddToPlaylist(track)
+        assertNotNull(controller.state.value.trackPlaylistPicker)
+
+        controller.requestCreateOnlinePlaylistForTrack(track)
+        assertNull(controller.state.value.trackPlaylistPicker)
+        assertNotNull(controller.state.value.textInputDialog)
+        controller.submitTextInput("云端新歌单")
+
+        val created = seed.onlinePlaylists.single()
+        assertEquals("云端新歌单", created.name)
+        assertTrue(created.owned)
+        assertEquals(listOf("wy:303"), created.tracks.map { it.key })
+        assertEquals("已创建网易云歌单《云端新歌单》并添加歌曲", controller.state.value.message)
+    }
+
+    @Test
+    fun createOnlinePlaylistFailureReportsLoginHint() {
+        seed.onlineWriteSucceeds = false
+        controller.createOnlinePlaylistWithTrack("云端新歌单", neteaseTrack("wy:404"))
+
+        assertTrue(seed.onlinePlaylists.isEmpty())
+        assertEquals("创建网易云歌单失败，请先登录网易云账号或稍后重试", controller.state.value.message)
+    }
+
+    @Test
+    fun reorderMoveAndRemoveOnlinePlaylistTracksSyncCloudState() {
+        val first = neteaseTrack("wy:1")
+        val second = neteaseTrack("wy:2")
+        val third = neteaseTrack("wy:3")
+        val playlist = seed.addOnlinePlaylist("云端日常", tracks = listOf(first, second, third))
+        val tokenBefore = controller.state.value.refreshToken
+        var callback: Boolean? = null
+
+        controller.reorderOnlinePlaylistTracks(playlist.id, listOf("wy:3", "wy:1", "wy:2")) { callback = it }
+
+        assertEquals(
+            listOf("wy:3", "wy:1", "wy:2"),
+            seed.onlinePlaylists
+                .single()
+                .tracks
+                .map { it.key },
+        )
+        assertEquals(true, callback)
+        assertEquals(tokenBefore + 1, controller.state.value.refreshToken)
+        assertEquals("已调整歌曲顺序", controller.state.value.message)
+
+        controller.moveOnlinePlaylistTrack(playlist.id, listOf("wy:3", "wy:1", "wy:2"), "wy:2", offset = -1)
+        assertEquals(
+            listOf("wy:3", "wy:2", "wy:1"),
+            seed.onlinePlaylists
+                .single()
+                .tracks
+                .map { it.key },
+        )
+
+        controller.removeTrackFromOnlinePlaylist(playlist.id, first)
+        assertEquals(
+            listOf("wy:3", "wy:2"),
+            seed.onlinePlaylists
+                .single()
+                .tracks
+                .map { it.key },
+        )
+        assertEquals("已从网易云歌单移除《网易云歌曲 wy:1》", controller.state.value.message)
+
+        seed.onlineWriteSucceeds = false
+        var failed: Boolean? = null
+        controller.reorderOnlinePlaylistTracks(playlist.id, listOf("wy:2", "wy:3")) { failed = it }
+        assertEquals(false, failed)
+        assertEquals("调整歌曲顺序失败，请稍后重试", controller.state.value.message)
+    }
+
+    @Test
+    fun setPlaylistSubscribedSyncsStateAndReports() {
+        val playlist = seed.addOnlinePlaylist("推荐歌单", owned = false, subscribed = false)
+
+        controller.setPlaylistSubscribed(playlist.id, playlist.name, subscribe = true)
+        assertTrue(seed.onlinePlaylists.single().subscribed)
+        assertTrue(playlist.id in seed.subscribedOnlineIds)
+        assertEquals("已收藏歌单《推荐歌单》", controller.state.value.message)
+
+        controller.setPlaylistSubscribed(playlist.id, playlist.name, subscribe = false)
+        assertFalse(seed.onlinePlaylists.single().subscribed)
+        assertFalse(playlist.id in seed.subscribedOnlineIds)
+        assertEquals("已取消收藏歌单《推荐歌单》", controller.state.value.message)
+    }
+
+    @Test
+    fun addToPlaylistPickerIncludesLikedPlaylistForNeteaseSongs() {
+        val likedTracks = listOf(neteaseTrack("wy:1"), neteaseTrack("wy:2"))
+        val liked = seed.addOnlinePlaylist("我喜欢的音乐", tracks = likedTracks, owned = true)
+        seed.likedPlaylistId = liked.id
+        val owned = seed.addOnlinePlaylist("云端日常", tracks = listOf(neteaseTrack("wy:9")))
+
+        controller.openAddToPlaylist(neteaseTrack("wy:303"))
+
+        val picker = controller.state.value.trackPlaylistPicker
+        assertNotNull(picker)
+        val online = picker?.onlineEditablePlaylists.orEmpty()
+        assertEquals(listOf(liked.id to "我喜欢的音乐", owned.id to "云端日常"), online.map { it.id to it.title })
+        assertEquals(PlaylistKindUi.Liked, online.first().kind)
+        assertTrue(PlaylistCapabilityIds.EDIT_TRACKS in online.first().capabilities)
+    }
+
+    @Test
+    fun createOnlinePlaylistFromMyPlaylistsCreatesCloudPlaylist() {
+        val tokenBefore = controller.state.value.refreshToken
+
+        controller.createOnlinePlaylist("我的云端新歌单")
+
+        val created = seed.onlinePlaylists.single()
+        assertEquals("我的云端新歌单", created.name)
+        assertTrue(created.owned)
+        assertEquals(tokenBefore + 1, controller.state.value.refreshToken)
+        assertEquals("已创建网易云歌单《我的云端新歌单》", controller.state.value.message)
+    }
+
+    @Test
+    fun reorderLikedPlaylistSyncsCloudOrder() {
+        val likedTracks = listOf(neteaseTrack("wy:1"), neteaseTrack("wy:2"), neteaseTrack("wy:3"))
+        val liked = seed.addOnlinePlaylist("我喜欢的音乐", tracks = likedTracks, owned = true)
+        seed.likedPlaylistId = liked.id
+        var callback: Boolean? = null
+
+        controller.reorderOnlinePlaylistTracks(liked.id, listOf("wy:3", "wy:1", "wy:2")) { callback = it }
+
+        assertEquals(true, callback)
+        assertEquals(
+            listOf("wy:3", "wy:1", "wy:2"),
+            seed.onlinePlaylists
+                .single()
+                .tracks
+                .map { it.key },
+        )
+        assertEquals("已调整歌曲顺序", controller.state.value.message)
     }
 }

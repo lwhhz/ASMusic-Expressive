@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.content.FileProvider
+import com.kyant.backdrop.catalog.appstore.music.MusicPlatform
 import com.kyant.backdrop.catalog.appstore.music.Song
 import com.kyant.backdrop.catalog.appstore.music.platformKey
 import kotlinx.coroutines.Dispatchers
@@ -39,11 +40,21 @@ internal class PlayerArtworkProvider(
 
     suspend fun load(song: Song): PlayerArtwork? =
         withContext(Dispatchers.IO) {
-            val coverUrl = song.coverUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return@withContext null
+            val isLocal = song.platform == MusicPlatform.Local
+            val coverUrl =
+                if (isLocal) {
+                    "embedded:" + song.sourceId
+                } else {
+                    song.coverUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return@withContext null
+                }
             val file = File(directory, "art_${cacheKey(song, coverUrl)}.jpg")
             if (file.isFile && file.length() > 0L) return@withContext toArtwork(file)
             val image =
-                runCatching { loadImage(coverUrl, maxEdge) }.getOrNull()
+                if (isLocal) {
+                    LocalEmbeddedArtwork.image(appContext, song.sourceId, maxEdge)
+                } else {
+                    runCatching { loadImage(coverUrl, maxEdge) }.getOrNull()
+                }
                     ?: return@withContext null
             val source = image.asAndroidBitmap()
             val scaled = scaleDown(source, maxEdge)

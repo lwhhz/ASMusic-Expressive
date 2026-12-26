@@ -40,6 +40,18 @@ class OnlineAdaptationTest {
     }
 
     @Test
+    fun localCoverUrlKeepsTheSourceUriAvailableForEmbeddedArtwork() {
+        val sourceUri = "content://media/external/audio/media/42?name=曲|track"
+        val url = LocalOnlineCover.urlFor("歌曲", "歌手", 213_000L, sourceUri)
+
+        assertEquals("歌曲", LocalOnlineCover.parse(url)?.first)
+        assertEquals("歌手", LocalOnlineCover.parse(url)?.second)
+        assertEquals(213_000L, LocalOnlineCover.parse(url)?.third)
+        assertEquals(sourceUri, LocalOnlineCover.sourceUri(url))
+        assertNull(LocalOnlineCover.sourceUri(LocalOnlineCover.urlFor("歌曲", "歌手", 213_000L)))
+    }
+
+    @Test
     fun matcherPicksExactTitleArtistAndDuration() {
         val candidates =
             listOf(

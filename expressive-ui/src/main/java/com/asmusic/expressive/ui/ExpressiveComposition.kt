@@ -34,6 +34,7 @@ import com.asmusic.expressive.ui.registry.PlaylistCapabilityIds
 import com.asmusic.expressive.ui.registry.PlaylistCreationEntry
 import com.asmusic.expressive.ui.registry.PlaylistOriginIds
 import com.asmusic.expressive.ui.registry.TrackActionSpec
+import com.asmusic.expressive.ui.screens.AboutScreen
 import com.asmusic.expressive.ui.screens.AccountsScreen
 import com.asmusic.expressive.ui.screens.AlbumDetailScreen
 import com.asmusic.expressive.ui.screens.ArtistDetailScreen
@@ -90,6 +91,7 @@ private fun ExpressiveRegistries.registerDefaultDestinations() {
     destinations.register<AppRoute.NewAlbums> { _, controller, state -> NewAlbumsScreen(controller, state) }
     destinations.register<AppRoute.Charts> { _, controller, state -> ChartsScreen(controller, state) }
     destinations.register<AppRoute.Settings> { _, controller, state -> SettingsScreen(controller, state) }
+    destinations.register<AppRoute.About> { _, controller, _ -> AboutScreen(controller) }
     destinations.register<AppRoute.Accounts> { _, controller, state -> AccountsScreen(controller, state) }
     destinations.register<AppRoute.Stats> { _, controller, state -> StatsScreen(controller, state) }
     destinations.register<AppRoute.SelfCheck> { _, controller, state -> SelfCheckScreen(controller, state) }

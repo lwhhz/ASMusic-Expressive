@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="assets/readme/app-icon.jpg" alt="Explayer 应用图标" width="180">
+  <img src="assets/readme/app-icon.png" alt="Explayer 应用图标" width="180">
 </p>
 
 # Explayer
 
-基于 **Material 3 Expressive** 的 Android 音乐播放器。项目由 ASMusic Expressive 更名而来，正式版本 `1.4.1`（versionCode 95，应用 ID `com.explayer.app`，minSdk 24，仅 arm64-v8a）。
+基于 **Material 3 Expressive** 的 Android 音乐播放器。项目由 ASMusic Expressive 更名而来，正式版本 `1.4.2`（versionCode 96，应用 ID `com.explayer.app`，minSdk 24，仅 arm64-v8a）。
 
 > 下载正式版：[Releases · lwhhz/Explayer](https://github.com/lwhhz/Explayer/releases/latest)
 
@@ -16,6 +16,7 @@
 - 首页新碟上架、排行榜、热门推荐直达「查看全部」分页
 - 顶部物理挂件与心动模式下滑页面、可自定义的 Hero 条与只读个人歌单模块
 - 我的歌单自定义封面 MaterialShape（本地歌单与个人在线歌单，支持跟随歌单 / 8 种固定形状）
+- 设置页「关于」：透明底应用徽章与软件信息，内置 GitHub 更新检查、下载和安装
 
 ## 特色展示
 

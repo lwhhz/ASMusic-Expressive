@@ -136,6 +136,18 @@ class LegacyMusicAdapter(
     }
     private val expressivePrefs: SharedPreferences =
         appContext.getSharedPreferences("expressive_ui_preferences", Context.MODE_PRIVATE)
+    private val updateManager: AppUpdateManager by lazy {
+        AppUpdateManager(
+            context = appContext,
+            scope = scope,
+            currentVersionName = bridge.appVersion,
+        )
+    }
+
+    internal fun onHostResume() {
+        updateManager.onHostResume()
+    }
+
     private val onlineMatchesPrefs: SharedPreferences =
         appContext.getSharedPreferences("expressive_local_matches_v1", Context.MODE_PRIVATE)
     private val legacyDownloadDetails = ConcurrentHashMap<Long, Song>()
@@ -440,6 +452,7 @@ class LegacyMusicAdapter(
             settings = settingsPort,
             scripts = scriptsPort,
             artwork = artworkPort,
+            update = updateManager,
             audio = audioPort,
             imports = importsPort,
             messages = bridgeMessages,

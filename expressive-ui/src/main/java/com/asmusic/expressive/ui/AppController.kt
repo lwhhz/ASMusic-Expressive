@@ -73,6 +73,8 @@ sealed interface AppRoute {
 
     data object Settings : AppRoute
 
+    data object About : AppRoute
+
     data object Accounts : AppRoute
 
     data object Stats : AppRoute

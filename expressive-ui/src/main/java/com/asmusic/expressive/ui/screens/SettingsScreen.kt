@@ -308,15 +308,11 @@ fun SettingsScreen(
             }
             item(key = "about") {
                 SettingSection("关于") {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Explayer", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            "版本 ${settings.appVersion()} · 与经典界面独立安装的数据空间",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    ActionSetting(
+                        title = "关于 Explayer",
+                        description = "版本 ${settings.appVersion()} · 软件信息与检查更新",
+                        onClick = { controller.push(AppRoute.About) },
+                    )
                 }
             }
         }

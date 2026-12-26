@@ -3,6 +3,7 @@ package com.asmusic.expressive.ui.port
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -806,6 +807,77 @@ interface SettingsPort {
     fun appVersion(): String
 }
 
+/** 一个新版本 Release 的下载信息；由宿主从 GitHub Release 解析后交给界面展示与下载。 */
+@Immutable
+data class AppUpdateInfoUi(
+    val versionName: String,
+    val tagName: String,
+    val releaseNotes: String = "",
+    val assetName: String,
+    val downloadUrl: String,
+    val sizeBytes: Long = 0L,
+    val sha256: String? = null,
+    val releaseUrl: String = "",
+)
+
+sealed interface AppUpdateCheckResultUi {
+    data object UpToDate : AppUpdateCheckResultUi
+
+    data class Available(
+        val info: AppUpdateInfoUi,
+    ) : AppUpdateCheckResultUi
+
+    data class Failed(
+        val message: String,
+    ) : AppUpdateCheckResultUi
+}
+
+/** 更新下载与安装请求的宿主状态；界面只读取并决定按钮文案和进度填充。 */
+@Immutable
+data class AppUpdateStateUi(
+    val available: AppUpdateInfoUi? = null,
+    val downloading: Boolean = false,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val installRequested: Boolean = false,
+    val error: String? = null,
+) {
+    val progress: Float
+        get() =
+            if (totalBytes > 0L) {
+                (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+}
+
+interface AppUpdatePort {
+    val state: StateFlow<AppUpdateStateUi>
+
+    /** 查询最新正式 Release 并与当前版本比较。 */
+    suspend fun checkForUpdate(): AppUpdateCheckResultUi
+
+    /** 开始下载（或恢复）已发现的新版本，下载完成后由宿主发起系统安装请求。 */
+    fun downloadAndInstall(info: AppUpdateInfoUi)
+
+    /** 已下载完成时再次发起安装请求（用户从安装器返回后可手动重试）。 */
+    fun requestInstall() = Unit
+
+    /** 从系统「允许安装未知应用」页面返回后，宿主用于继续发起安装请求。 */
+    fun onHostResume() = Unit
+
+    companion object {
+        val Unsupported: AppUpdatePort =
+            object : AppUpdatePort {
+                override val state: StateFlow<AppUpdateStateUi> = MutableStateFlow(AppUpdateStateUi())
+
+                override suspend fun checkForUpdate(): AppUpdateCheckResultUi = AppUpdateCheckResultUi.Failed("当前版本暂不支持检查更新")
+
+                override fun downloadAndInstall(info: AppUpdateInfoUi) = Unit
+            }
+    }
+}
+
 interface ScriptsPort {
     val scripts: StateFlow<List<ScriptUi>>
 
@@ -852,6 +924,7 @@ data class MusicPorts(
     val settings: SettingsPort,
     val scripts: ScriptsPort,
     val artwork: ArtworkPort,
+    val update: AppUpdatePort = AppUpdatePort.Unsupported,
     val audio: AudioReactivePort = AudioReactivePort.Silent,
     val imports: ImportFlowPort = ImportFlowPort.Unsupported,
     /** 宿主上报的瞬时提示（如本地文件不可用与自动跳过）；界面统一用 Snackbar 呈现。 */

@@ -47,6 +47,12 @@ class FakeMusicState {
     val downloadRequests = mutableListOf<Pair<List<String>, String?>>()
     val scripts = MutableStateFlow<List<ScriptUi>>(emptyList())
     var scriptPickerOpened = 0
+    val updateState = MutableStateFlow(AppUpdateStateUi())
+    var updateCheckResult: AppUpdateCheckResultUi = AppUpdateCheckResultUi.UpToDate
+    var updateCheckCalls = 0
+    val updateDownloadRequests = mutableListOf<AppUpdateInfoUi>()
+    var updateHostResumeCalls = 0
+    var updateInstallRequests = 0
 
     /** 测试可替换的导入流程实现；默认立即完成一次示例导入。 */
     var importFlow: ImportFlowPort =
@@ -1057,6 +1063,48 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
             override suspend fun palette(url: String): List<Int>? = null
         }
 
+    val update =
+        object : AppUpdatePort {
+            override val state: StateFlow<AppUpdateStateUi> = seed.updateState
+
+            override suspend fun checkForUpdate(): AppUpdateCheckResultUi {
+                seed.updateCheckCalls++
+                val result = seed.updateCheckResult
+                seed.updateState.value =
+                    when (result) {
+                        is AppUpdateCheckResultUi.Available -> {
+                            seed.updateState.value.copy(available = result.info, error = null)
+                        }
+
+                        else -> {
+                            seed.updateState.value.copy(available = null)
+                        }
+                    }
+                return result
+            }
+
+            override fun downloadAndInstall(info: AppUpdateInfoUi) {
+                seed.updateDownloadRequests += info
+                seed.updateState.value =
+                    seed.updateState.value.copy(
+                        available = info,
+                        downloading = true,
+                        downloadedBytes = 0L,
+                        totalBytes = info.sizeBytes,
+                        installRequested = false,
+                        error = null,
+                    )
+            }
+
+            override fun requestInstall() {
+                seed.updateInstallRequests++
+            }
+
+            override fun onHostResume() {
+                seed.updateHostResumeCalls++
+            }
+        }
+
     return MusicPorts(
         player = player,
         catalog = catalog,
@@ -1067,6 +1115,7 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
         settings = settings,
         scripts = scripts,
         artwork = artwork,
+        update = update,
         imports =
             object : ImportFlowPort, InteractiveImportFlowPort {
                 override suspend fun runImportFlow(

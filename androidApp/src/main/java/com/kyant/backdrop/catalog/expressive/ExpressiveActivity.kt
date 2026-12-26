@@ -44,6 +44,7 @@ class ExpressiveActivity :
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     private var mediaPermissionResult: ((Boolean) -> Unit)? = null
+    private var musicAdapter: LegacyMusicAdapter? = null
     private val mediaPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             val callback = mediaPermissionResult
@@ -150,7 +151,7 @@ class ExpressiveActivity :
                 context = applicationContext,
                 scope = uiScope,
                 folderPicker = ::pickFolderTree,
-            )
+            ).also { musicAdapter = it }
         systemMotionReduced = readSystemReduceMotion()
         setContent {
             ExpressiveApp(
@@ -204,9 +205,11 @@ class ExpressiveActivity :
     override fun onResume() {
         super.onResume()
         systemMotionReduced = readSystemReduceMotion()
+        musicAdapter?.onHostResume()
     }
 
     override fun onDestroy() {
+        musicAdapter = null
         AppHost.unregister(this)
         uiScope.cancel()
         super.onDestroy()

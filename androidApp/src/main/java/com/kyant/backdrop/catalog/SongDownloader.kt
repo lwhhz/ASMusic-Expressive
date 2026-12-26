@@ -27,6 +27,8 @@ internal class SongDownloader(
     private val resolveUrl: suspend (Song, String?) -> String?,
     private val download: suspend (Song, String) -> Unit,
     private val markDownloaded: (Song) -> Unit,
+    /** 下载完成后的旁路任务（如在线歌词预取），失败不影响下载结果。 */
+    private val onDownloaded: (Song) -> Unit = {},
     private val notify: (String) -> Unit,
     private val runAsync: (suspend () -> Unit) -> Unit,
     private val reportFailure: (Throwable) -> Unit,
@@ -80,6 +82,7 @@ internal class SongDownloader(
                             saved++
                         }
                         markDownloaded(song)
+                        runCatching { onDownloaded(song) }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {

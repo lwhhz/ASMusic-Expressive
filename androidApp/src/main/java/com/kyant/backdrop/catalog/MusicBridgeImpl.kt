@@ -67,6 +67,16 @@ import com.kyant.backdrop.catalog.appstore.music.TodayCardsPolicy
 import com.kyant.backdrop.catalog.appstore.music.UserProfile
 import com.kyant.backdrop.catalog.appstore.music.platformKey
 import com.kyant.backdrop.catalog.appstore.music.snapUiScale
+import com.kyant.backdrop.catalog.lyrics.AmllLyricProvider
+import com.kyant.backdrop.catalog.lyrics.KugouLyricProvider
+import com.kyant.backdrop.catalog.lyrics.LyricConnectivity
+import com.kyant.backdrop.catalog.lyrics.LyricLibrary
+import com.kyant.backdrop.catalog.lyrics.LyricQuery
+import com.kyant.backdrop.catalog.lyrics.MusicCacheLyricStore
+import com.kyant.backdrop.catalog.lyrics.NeteaseLyricProvider
+import com.kyant.backdrop.catalog.lyrics.OkHttpLyricHttp
+import com.kyant.backdrop.catalog.lyrics.OnlineLyricEngine
+import com.kyant.backdrop.catalog.lyrics.QqLyricProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -154,7 +164,9 @@ class MusicBridgeImpl(
 
     override suspend fun deleteDownloadedSong(song: Song): Boolean =
         withContext(Dispatchers.IO) {
-            localLibrary.deleteDownload(song)
+            val deleted = localLibrary.deleteDownload(song)
+            if (deleted) runCatching { onlineLyricEngine.forgetPersistent(song) }
+            deleted
         }
 
     override fun rememberDownloadedMeta(song: Song) {
@@ -186,6 +198,10 @@ class MusicBridgeImpl(
             },
             download = { song, url -> localLibrary.download(song, url) },
             markDownloaded = { song -> localLibrary.markDownloaded(song) },
+            onDownloaded = { song ->
+                // 下载完成即并行预取逐字歌词，成功后写入 filesDir 下的持久歌词库，离线播放也能用。
+                scope.launch { onlineLyricEngine.prefetchForDownload(song) }
+            },
             notify = { message -> showToast(message) },
             runAsync = { block -> scope.launch { block() } },
             reportFailure = { error ->
@@ -604,7 +620,11 @@ class MusicBridgeImpl(
         sourceId: String,
     ): PlatformArtist? = platformDetailRepository.artistDetail(platform, sourceId)
 
-    override suspend fun lyricFor(song: Song): List<LyricLine>? = platformDetailRepository.lyricFor(song)
+    override suspend fun lyricFor(song: Song): List<LyricLine>? {
+        if (song.platform == MusicPlatform.Local) return null
+        val query = LyricQuery.from(song) ?: return null
+        return onlineLyricEngine.load(query).bundle?.lines
+    }
 
     override suspend fun commentsFor(song: Song): List<CommentItem> = platformDetailRepository.commentsFor(song)
 
@@ -816,24 +836,38 @@ class MusicBridgeImpl(
 
     override suspend fun lyric(id: Long): List<LyricLine> = lyricResult(id).value
 
-    private val lyricRepository by lazy {
-        LyricRepository(
-            cache = cache,
-            state = st,
-            fetchLyricResult = { id -> api.lyricResult(id) },
-            fetchLyric = { id -> api.lyric(id) },
-            appContext = appContext,
-            isForeignSong = { id -> isForeignSong(id) },
-            isLocalSong = { id ->
-                localLibrary.contains(id) ||
-                    st.currentSong?.let { it.id == id && it.platform == MusicPlatform.Local } == true
-            },
-            songForKrc = { id -> st.currentSong?.takeIf { it.id == id } ?: queue.firstOrNull { it.id == id } },
-            backgroundScope = scope,
+    private val onlineLyricEngine by lazy {
+        val lyricHttp = OkHttpLyricHttp()
+        OnlineLyricEngine(
+            cacheStore = MusicCacheLyricStore(cache),
+            library = LyricLibrary(File(appContext.filesDir, "lyric_library")),
+            providers =
+                listOf(
+                    NeteaseLyricProvider(
+                        http = lyricHttp,
+                        fetchById = { id -> api.lyricResult(id) },
+                        searchSongs = { keyword -> api.search(keyword)?.songs.orEmpty() },
+                    ),
+                    QqLyricProvider(lyricHttp),
+                    KugouLyricProvider(lyricHttp),
+                    AmllLyricProvider(lyricHttp),
+                ),
+            isDownloaded = { query -> query.songKey in st.downloadedSongKeys },
+            isOnline = { LyricConnectivity.isOnline(appContext) },
+            workerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         )
     }
 
-    override suspend fun lyricResult(id: Long): MusicLoadResult<List<LyricLine>> = lyricRepository.lyricResult(id)
+    override suspend fun lyricResult(id: Long): MusicLoadResult<List<LyricLine>> {
+        val song =
+            st.currentSong?.takeIf { it.id == id }
+                ?: queue.firstOrNull { it.id == id }
+                ?: Song(id = id, name = "", artist = "", platform = MusicPlatform.Netease, sourceId = id.toString())
+        if (song.platform == MusicPlatform.Local) return MusicLoadResult(emptyList())
+        val query = LyricQuery.from(song) ?: return MusicLoadResult(emptyList())
+        val load = onlineLyricEngine.load(query)
+        return MusicLoadResult(load.bundle?.lines.orEmpty(), load.error)
+    }
 
     private val songExtrasRepository by lazy {
         SongExtrasRepository(

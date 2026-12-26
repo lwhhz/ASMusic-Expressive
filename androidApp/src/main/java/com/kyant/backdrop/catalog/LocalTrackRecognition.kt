@@ -1,0 +1,160 @@
+package com.kyant.backdrop.catalog
+
+import com.asmusic.expressive.ui.folder.TrackFileNameParser
+import com.kyant.backdrop.catalog.appstore.music.MusicPlatform
+import com.kyant.backdrop.catalog.appstore.music.Song
+import com.kyant.backdrop.catalog.appstore.music.syntheticSongId
+import java.util.Locale
+
+/**
+ * 从 MediaStore 游标读出的一行本地音频。
+ *
+ * [uri] 是最终用于播放与标识歌曲的 content URI；[relativePath] / [dataPath] 只用于判断
+ * 非音乐标记的音频是否值得纳入本地曲库以及是否属于系统提示音目录。
+ */
+internal data class LocalMediaRow(
+    val uri: String,
+    val displayName: String,
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val albumId: Long = 0L,
+    val durationMs: Long = 0L,
+    val trackNo: Int? = null,
+    val genre: String? = null,
+    val bitrateKbps: Int = 0,
+    val sizeBytes: Long = 0L,
+    val isMusic: Boolean = true,
+    val mimeType: String? = null,
+    val relativePath: String? = null,
+    val dataPath: String? = null,
+    val downloaded: Boolean = false,
+)
+
+/**
+ * 把一行 MediaStore 音频解析成可用的本地歌曲。以下情况返回 null：
+ * - 文件已不存在或当前无法打开（例如外部删除后 MediaStore 仍残留旧行）；
+ * - 非音乐标记且不符合兜底收录规则（系统提示音 / 录音等）；
+ * - 无法读出时长（损坏文件，或补探时长仍失败）。
+ *
+ * 元数据优先使用 MediaStore 标签；标签缺失，或标题只是由文件名回退而来时，
+ * 复用文件夹歌单的 [TrackFileNameParser]，从「歌手 - 歌名」等文件名中补全歌名、
+ * 歌手与曲目号，避免本地歌曲一律显示「未知艺人」。
+ */
+internal fun resolveLocalTrack(
+    row: LocalMediaRow,
+    isReadable: (String) -> Boolean,
+    probeDurationMs: (String) -> Long?,
+): Song? {
+    val normalizedPath = normalizeLocalPath(row.relativePath ?: row.dataPath.orEmpty())
+    if (!row.isMusic && !isFallbackPathCandidate(row, normalizedPath)) return null
+    if (!isReadable(row.uri)) return null
+    val durationMs =
+        row.durationMs.takeIf { it > 0L }
+            ?: probeDurationMs(row.uri)?.takeIf { it > 0L }
+            ?: return null
+    if (!row.isMusic && !isFallbackCandidate(row, normalizedPath, durationMs)) return null
+
+    val parsed = TrackFileNameParser.parse(row.displayName)
+    val fileStem = row.displayName.substringBeforeLast('.', row.displayName).trim()
+    val rawTitle = row.title?.trim()?.takeIf { it.isNotEmpty() }
+    val rawArtist = row.artist?.trim()?.takeIf { it.isNotEmpty() }
+    val titleFromFileName =
+        rawTitle == null ||
+            rawTitle.equals(fileStem, ignoreCase = true) ||
+            rawTitle.equals(row.displayName.trim(), ignoreCase = true)
+    val name =
+        (if (titleFromFileName) parsed.title else rawTitle)
+            .trim()
+            .ifBlank { parsed.title }
+            .ifBlank { "未知曲目" }
+    val artist = rawArtist ?: parsed.artist?.trim()?.takeIf { it.isNotEmpty() } ?: "未知艺人"
+    val trackNo = row.trackNo?.takeIf { it > 0 } ?: parsed.trackNumber ?: 1
+
+    return Song(
+        id = syntheticSongId(MusicPlatform.Local, row.uri),
+        name = name,
+        artist = artist,
+        album = row.album?.trim().orEmpty(),
+        albumId = row.albumId.coerceAtLeast(0L),
+        durationMs = durationMs,
+        trackNo = trackNo,
+        genre = row.genre?.trim().orEmpty(),
+        bitrateKbps = row.bitrateKbps.coerceAtLeast(0),
+        sizeBytes = row.sizeBytes.coerceAtLeast(0L),
+        platform = MusicPlatform.Local,
+        sourceId = row.uri,
+        downloaded = row.downloaded,
+    )
+}
+
+private val systemSoundDirs =
+    listOf("ringtones/", "notifications/", "alarms/", "podcasts/", "audiobooks/", "recordings/", "android/")
+
+private val fallbackMusicDirs = listOf("music/", "download/")
+
+private val supportedAudioExtensions =
+    setOf(
+        "mp3",
+        "flac",
+        "m4a",
+        "mp4",
+        "aac",
+        "ogg",
+        "oga",
+        "opus",
+        "wav",
+        "wave",
+        "amr",
+        "awb",
+        "wma",
+        "aif",
+        "aiff",
+        "webm",
+        "mka",
+    )
+
+private fun normalizeLocalPath(raw: String): String {
+    val path = raw.replace('\\', '/').trim().lowercase(Locale.ROOT)
+    if (path.isEmpty()) return ""
+    // 旧版 _data 路径形如 /storage/emulated/0/Music/...，归一化成相对存储根目录的路径。
+    val primary = path.indexOf("/0/")
+    return if (primary >= 0) path.substring(primary + 3).trimStart('/') else path.trimStart('/')
+}
+
+private fun hasDirectory(
+    path: String,
+    dir: String,
+): Boolean = path == dir.removeSuffix("/") || path.startsWith(dir) || path.contains("/$dir")
+
+private fun isSystemSoundPath(path: String): Boolean = systemSoundDirs.any { hasDirectory(path, it) }
+
+private fun isInFallbackMusicDir(path: String): Boolean = fallbackMusicDirs.any { hasDirectory(path, it) }
+
+private fun isSupportedAudio(row: LocalMediaRow): Boolean {
+    val extension = row.displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    if (extension in supportedAudioExtensions) return true
+    return row.mimeType
+        ?.trim()
+        ?.lowercase(Locale.ROOT)
+        ?.startsWith("audio/") == true
+}
+
+private fun isFallbackPathCandidate(
+    row: LocalMediaRow,
+    normalizedPath: String,
+): Boolean {
+    if (isSystemSoundPath(normalizedPath) || !isSupportedAudio(row)) return false
+    return isInFallbackMusicDir(normalizedPath) || row.durationMs >= NON_MUSIC_MIN_DURATION_MS
+}
+
+private fun isFallbackCandidate(
+    row: LocalMediaRow,
+    normalizedPath: String,
+    durationMs: Long,
+): Boolean {
+    if (isSystemSoundPath(normalizedPath) || !isSupportedAudio(row)) return false
+    return if (isInFallbackMusicDir(normalizedPath)) durationMs > 0L else durationMs >= NON_MUSIC_MIN_DURATION_MS
+}
+
+private const val NON_MUSIC_MIN_DURATION_MS = 30_000L

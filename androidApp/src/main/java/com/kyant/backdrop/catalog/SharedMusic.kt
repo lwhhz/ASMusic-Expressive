@@ -66,59 +66,104 @@ internal class SharedMusic(
     suspend fun scan(): List<Song> =
         withContext(Dispatchers.IO) {
             if (!canScan()) return@withContext emptyList()
-            val audio = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
             val modern = Build.VERSION.SDK_INT >= 29
-            val columns = arrayListOf("_id", "title", "_display_name", "artist", "album", "duration", "_size", "track")
-            columns += if (modern) "volume_name" else "_data"
+            val columns =
+                arrayListOf(
+                    "_id",
+                    "title",
+                    "_display_name",
+                    "artist",
+                    "album",
+                    "album_id",
+                    "duration",
+                    "_size",
+                    "track",
+                    "genre",
+                    "bitrate",
+                    "mime_type",
+                    "is_music",
+                )
+            columns += if (modern) "relative_path" else "_data"
+            val selection =
+                when {
+                    Build.VERSION.SDK_INT >= 30 -> "_size > 0 AND is_pending = 0 AND is_trashed = 0"
+                    modern -> "_size > 0 AND is_pending = 0"
+                    else -> "_size > 0"
+                }
             val downloads =
                 index.all.values
                     .filterIsInstance<String>()
                     .toHashSet()
+            val songs = mutableListOf<Song>()
             try {
-                resolver
-                    .query(
-                        audio,
-                        columns.toTypedArray(),
-                        if (modern) "is_music != 0 AND _size > 0 AND is_pending = 0" else "is_music != 0 AND _size > 0",
-                        null,
-                        "title COLLATE NOCASE ASC, _id ASC",
-                    )?.use { cursor ->
-                        buildList {
-                            while (cursor.moveToNext()) {
-                                currentCoroutineContext().ensureActive()
-                                val collection =
-                                    if (Build.VERSION.SDK_INT >= 29) {
-                                        cursor.text("volume_name")?.let { MediaStore.Audio.Media.getContentUri(it) } ?: audio
-                                    } else {
-                                        audio
-                                    }
-                                val uri = ContentUris.withAppendedId(collection, cursor.number("_id")).toString()
-                                val name = cursor.text("title") ?: cursor.text("_display_name")?.substringBeforeLast('.')
-                                val legacyFile = if (modern) null else cursor.text("_data")?.let { Uri.fromFile(File(it)).toString() }
-                                add(
-                                    Song(
-                                        id = syntheticSongId(MusicPlatform.Local, uri),
-                                        name = name ?: "未知曲目",
-                                        artist = cursor.text("artist") ?: "未知艺人",
-                                        album = cursor.text("album").orEmpty(),
-                                        durationMs = cursor.number("duration").coerceAtLeast(0L),
-                                        trackNo = (cursor.number("track") % 1000).toInt().coerceAtLeast(1),
-                                        genre = "",
-                                        bitrateKbps = 0,
-                                        sizeBytes = cursor.number("_size"),
-                                        platform = MusicPlatform.Local,
-                                        sourceId = uri,
-                                        downloaded = uri in downloads || (legacyFile != null && legacyFile in downloads),
-                                    ),
-                                )
+                for (collection in audioCollections()) {
+                    currentCoroutineContext().ensureActive()
+                    try {
+                        resolver
+                            .query(
+                                collection,
+                                columns.toTypedArray(),
+                                selection,
+                                null,
+                                null,
+                            )?.use { cursor ->
+                                while (cursor.moveToNext()) {
+                                    currentCoroutineContext().ensureActive()
+                                    val uri = ContentUris.withAppendedId(collection, cursor.number("_id")).toString()
+                                    val displayName =
+                                        cursor.text("_display_name") ?: cursor.text("title") ?: "未知曲目"
+                                    val legacyFile =
+                                        if (modern) {
+                                            null
+                                        } else {
+                                            cursor.text("_data")?.let { Uri.fromFile(File(it)).toString() }
+                                        }
+                                    val rawTrack = cursor.number("track")
+                                    val row =
+                                        LocalMediaRow(
+                                            uri = uri,
+                                            displayName = displayName,
+                                            title = cursor.text("title"),
+                                            artist = cursor.text("artist"),
+                                            album = cursor.text("album"),
+                                            albumId = cursor.number("album_id"),
+                                            durationMs = cursor.number("duration"),
+                                            trackNo = (rawTrack % 1000L).toInt().takeIf { it > 0 },
+                                            genre = cursor.text("genre"),
+                                            bitrateKbps = (cursor.number("bitrate") / 1000L).toInt(),
+                                            sizeBytes = cursor.number("_size"),
+                                            isMusic = cursor.number("is_music") != 0L,
+                                            mimeType = cursor.text("mime_type"),
+                                            relativePath = if (modern) cursor.text("relative_path") else null,
+                                            dataPath = if (modern) null else cursor.text("_data"),
+                                            downloaded = uri in downloads || (legacyFile != null && legacyFile in downloads),
+                                        )
+                                    resolveLocalTrack(
+                                        row = row,
+                                        isReadable = { value -> isReadable(Uri.parse(value)) },
+                                        probeDurationMs = { value -> probeDuration(Uri.parse(value)) },
+                                    )?.let(songs::add)
+                                }
                             }
-                        }
-                    }.orEmpty()
+                    } catch (_: IllegalArgumentException) {
+                        // 存储卷可能在枚举与查询之间被移除。
+                    }
+                }
             } catch (_: SecurityException) {
                 // Permission can be revoked while the scan is starting.
-                emptyList()
+                return@withContext emptyList()
             }
+            songs.sortedWith(compareBy<Song> { it.name.lowercase(Locale.ROOT) }.thenBy { it.id })
         }
+
+    private fun audioCollections(): List<Uri> {
+        if (Build.VERSION.SDK_INT < 29) return listOf(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
+        val volumes =
+            runCatching { MediaStore.getExternalVolumeNames(app) }.getOrDefault(emptySet())
+        return volumes
+            .map { volume -> MediaStore.Audio.Media.getContentUri(volume) }
+            .ifEmpty { listOf(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI) }
+    }
 
     data class DownloadedLibrary(
         val sourceKeys: Set<String>,
@@ -565,6 +610,23 @@ internal class SharedMusic(
     }
 
     private fun indexedUri(key: String): String? = index.getString(key, null)?.takeIf { isReadable(Uri.parse(it)) }
+
+    /** 仅在 MediaStore 缺少时长时补探；读取失败代表损坏文件，返回 null 由扫描过滤。 */
+    private fun probeDuration(uri: Uri): Long? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(app, uri)
+            retriever
+                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.trim()
+                ?.toLongOrNull()
+                ?.takeIf { it > 0L }
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
 
     private fun isReadable(uri: Uri): Boolean =
         try {

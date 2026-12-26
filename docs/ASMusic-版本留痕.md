@@ -282,3 +282,10 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 53. PR #1 合并、更新控件迁移、更新日志弹窗与 1.4.6 正式版发布
 
 - 2026-12-26：合并 `JoyinJoester` 的 PR #1（本地歌曲内嵌封面读取与在线封面回退兼容，6 文件 +117/-7，合并提交 `c598bdd`）。将更新控件从「关于」页迁移到「我的」页「设置」入口所属列表面板之后的独立区域（新建 `UpdateControl.kt`，不在设置入口列表内），关于页仅保留图标与软件信息；新增点击检查更新后的更新日志弹窗：无更新展示当前版本 Release 日志（同版复用 latest，高于最新正式版按 `releases/tags/v{当前版本}` 获取），有更新展示新版本日志，关闭后可再次点击下载安装。`AboutUpdateRobolectricTest` 4 项与 `AppUpdateManagerTest` 6 项（含本地模拟 GitHub API 校验三类日志获取分支）等全量门禁通过（expressive-ui 36/225、androidApp 76/423，0 失败），`:androidApp:assembleRelease` 通过；产物 `dist/Explayer-1.4.6-arm64.apk` 24,284,029 B、SHA-256 `6b5f036129617632844fceda9db0f8a7b76e35ef46589b6425da13ee436634b7`，v2 / v3 签名通过，证书沿用 1.4.0–1.4.5；版本升至 `1.4.6`（`versionCode` 100）。推送 `origin main` 与 tag `v1.4.6`，创建 GitHub 正式 Release（Latest）：https://github.com/lwhhz/Explayer/releases/tag/v1.4.6 ，Release 日志已向 PR 开发者 JoyinJoester（@JoyinJoester）致谢并列出 PR #1；按要求不推真机。详见 Redesign 文档第 73 节。
+## 54. 本地歌曲删除后刷新残留修复与本地识别完善（未升版）
+
+- 2026-12-26：修复本地歌曲在外部删除后音乐库右上角刷新仍显示的问题——真机确认 MediaStore 残留 10 条指向缺失文件的 `ASMusicAccept` 旧行且 URI 打开抛 `ENOENT`，新增 `LocalTrackRecognition.kt` 在扫描时校验每行 URI 可读性并过滤已删除/失效行，同时按已挂载卷查询、排除 `is_trashed`；完善本地识别：非 `is_music` 的 Music / Download 音频与常规长音频兜底纳入（排除系统提示音/录音目录与短片段），时长缺失用 `MediaMetadataRetriever` 补探并跳过损坏文件，MediaStore 标签缺失时用 `TrackFileNameParser` 从文件名补全歌手/歌名/曲目号，补齐专辑 ID、流派与码率，按最终歌名排序。新增 `LocalTrackRecognitionTest` 6 项；全量门禁通过（expressive-ui 36 套件 / 225 项、androidApp 77 套件 / 429 项，0 失败），`:androidApp:assembleRelease` 通过；未升版本、未发 Release、未推真机。详见 Redesign 文档第 74 节。
+
+## 55. Explayer 1.4.7-pre.1 公开预发布
+
+- 2026-12-27：发布 1.4.7-pre.1（`versionCode` 101）公开预发布，包含本地歌曲被外部删除后刷新残留修复与本地歌曲识别完善；全量门禁通过（expressive-ui 36/225、androidApp 77/429，0 失败），ktlint、`verifyExpressiveBoundary`、`:androidApp:assembleRelease` 通过；产物 `dist/Explayer-1.4.7-pre.1-arm64.apk` 24,286,645 B、SHA-256 `893b17bd56a07e5efb67839f2bb87c7b219582e9dfcd9d733f0d09c8ea9b0138`，`zipalign` 与 v2 / v3 签名验证通过，证书沿用 1.4.0–1.4.6；推送 `origin main` 与 tag `v1.4.7-pre.1` 并创建公开 Pre-release：https://github.com/lwhhz/Explayer/releases/tag/v1.4.7-pre.1 ，上传 APK、源码快照与 `SHA256SUMS.txt`，最新正式版仍为 1.4.6；按要求不推真机，待确认后转正。详见 Redesign 文档第 75 节。

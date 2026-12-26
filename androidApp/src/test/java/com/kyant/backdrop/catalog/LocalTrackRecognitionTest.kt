@@ -40,6 +40,33 @@ class LocalTrackRecognitionTest {
     )
 
     @Test
+    fun localFolderCarriesVolumeAndPreservesCase() {
+        val song =
+            resolveLocalTrack(
+                row =
+                    row(relativePath = "Music/林间电台/夜航/").copy(
+                        volumeId = "primary",
+                        volumeLabel = "内部存储",
+                        folder = normalizeLocalFolder("Music\\林间电台//夜航/"),
+                    ),
+                isReadable = { true },
+                probeDurationMs = { 0L },
+            )
+        assertNotNull(song)
+        assertEquals("primary", song!!.localVolumeId)
+        assertEquals("内部存储", song.localVolumeLabel)
+        assertEquals("Music/林间电台/夜航", song.localFolder)
+    }
+
+    @Test
+    fun legacyDataPathDerivesFolderRelativeToStorageRoot() {
+        assertEquals("Music/夜航", localFolderFromDataPath("/storage/emulated/0/Music/夜航/01 - Test.flac"))
+        assertEquals("Music/夜航", localFolderFromDataPath("/storage/1234-ABCD/Music/夜航/01 - Test.flac"))
+        assertEquals("Music", localFolderFromDataPath("/sdcard/Music/a.mp3"))
+        assertEquals("", normalizeLocalFolder(" / / "))
+    }
+
+    @Test
     fun deletedFileStillReturnedByMediaStoreIsDropped() {
         val alive =
             resolveLocalTrack(

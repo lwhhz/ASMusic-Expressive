@@ -29,6 +29,10 @@ internal data class LocalMediaRow(
     val relativePath: String? = null,
     val dataPath: String? = null,
     val downloaded: Boolean = false,
+    /** 所在存储卷与相对目录（只到文件夹，不含文件名）；旧调用方不用填写。 */
+    val volumeId: String = "",
+    val volumeLabel: String = "",
+    val folder: String = "",
 )
 
 /**
@@ -85,6 +89,9 @@ internal fun resolveLocalTrack(
         platform = MusicPlatform.Local,
         sourceId = row.uri,
         downloaded = row.downloaded,
+        localVolumeId = row.volumeId,
+        localVolumeLabel = row.volumeLabel,
+        localFolder = row.folder,
     )
 }
 
@@ -120,6 +127,50 @@ private fun normalizeLocalPath(raw: String): String {
     // 旧版 _data 路径形如 /storage/emulated/0/Music/...，归一化成相对存储根目录的路径。
     val primary = path.indexOf("/0/")
     return if (primary >= 0) path.substring(primary + 3).trimStart('/') else path.trimStart('/')
+}
+
+/** 目录展示路径保留原始大小写与 Unicode，只统一分隔符并去掉空段/`.` 段。 */
+internal fun normalizeLocalFolder(raw: String?): String =
+    raw
+        .orEmpty()
+        .replace('\\', '/')
+        .split('/')
+        .asSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && it != "." }
+        .joinToString("/")
+
+/** 旧系统没有 RELATIVE_PATH，从绝对文件路径推导相对存储根的目录（不含文件名）。 */
+internal fun localFolderFromDataPath(dataPath: String?): String {
+    val normalized = dataPath.orEmpty().replace('\\', '/').trim()
+    if (normalized.isEmpty()) return ""
+    val directory = normalized.substringBeforeLast('/', "")
+    if (directory.isEmpty()) return ""
+    val withoutRoot =
+        when {
+            directory.startsWith("/storage/emulated/") -> {
+                val parts = directory.split('/').filter { it.isNotEmpty() }
+                if (parts.size > 3) parts.drop(3).joinToString("/") else ""
+            }
+
+            directory.startsWith("/storage/") -> {
+                val parts = directory.split('/').filter { it.isNotEmpty() }
+                if (parts.size > 2) parts.drop(2).joinToString("/") else ""
+            }
+
+            directory.startsWith("/sdcard/") -> {
+                directory.removePrefix("/sdcard/")
+            }
+
+            directory.startsWith("/mnt/sdcard/") -> {
+                directory.removePrefix("/mnt/sdcard/")
+            }
+
+            else -> {
+                directory
+            }
+        }
+    return normalizeLocalFolder(withoutRoot)
 }
 
 private fun hasDirectory(

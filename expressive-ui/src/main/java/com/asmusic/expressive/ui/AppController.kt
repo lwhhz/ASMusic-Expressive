@@ -63,6 +63,11 @@ sealed interface AppRoute {
         val playlist: PlaylistUi,
     ) : AppRoute
 
+    /** 本地音乐目录页；[folderId] 为 `null` 时回到入口根页。 */
+    data class LocalFolder(
+        val folderId: String? = null,
+    ) : AppRoute
+
     data object LikedDetail : AppRoute
 
     data object HotPlaylists : AppRoute
@@ -254,6 +259,30 @@ class AppController(
     fun replaceTop(route: AppRoute) {
         _state.update { current ->
             current.copy(backStack = current.backStack.dropLast(1) + route, message = null)
+        }
+    }
+
+    /** 沿目录面包屑返回：根面包屑回到本地入口，其余优先退回已打开过的目录，否则替换为对应目录页。 */
+    fun backToLocalFolder(folderId: String?) {
+        _state.update { current ->
+            val stack = current.backStack
+            val existing =
+                stack.indexOfLast {
+                    it is AppRoute.LocalFolder && it.folderId == folderId
+                }
+            when {
+                existing >= 0 -> {
+                    current.copy(backStack = stack.take(existing + 1), message = null)
+                }
+
+                stack.lastOrNull() is AppRoute.LocalFolder -> {
+                    current.copy(backStack = stack.dropLast(1) + AppRoute.LocalFolder(folderId), message = null)
+                }
+
+                else -> {
+                    current.copy(backStack = stack + AppRoute.LocalFolder(folderId), message = null)
+                }
+            }
         }
     }
 
@@ -1514,6 +1543,7 @@ class AppController(
     // endregion
 
     fun refresh() {
+        ports.library.invalidateLocalCache()
         _state.update { it.copy(refreshToken = it.refreshToken + 1) }
     }
 

@@ -569,6 +569,35 @@ interface CatalogPort {
     ): Boolean = false
 }
 
+@Immutable
+data class LocalFolderCrumbUi(
+    /** `null` 指向入口根页；单存储卷时即该卷根目录。 */
+    val id: String? = null,
+    val label: String,
+)
+
+@Immutable
+data class LocalFolderEntryUi(
+    val id: String,
+    val name: String,
+    val songCount: Int,
+)
+
+/**
+ * 本地音乐目录页快照。只包含通往歌曲的目录路径；[folders] 是当前层的子目录，
+ * [tracks] 是当前目录直属歌曲，[allTracks] 用于“播放全部”。
+ */
+@Immutable
+data class LocalFolderPageUi(
+    val id: String? = null,
+    val title: String = "",
+    val breadcrumbs: List<LocalFolderCrumbUi> = emptyList(),
+    val folders: List<LocalFolderEntryUi> = emptyList(),
+    val tracks: List<TrackUi> = emptyList(),
+    val allTracks: List<TrackUi> = emptyList(),
+    val totalSongCount: Int = 0,
+)
+
 interface LibraryPort {
     suspend fun personalPlaylists(): List<PlaylistUi>
 
@@ -578,6 +607,12 @@ interface LibraryPort {
     suspend fun localPlaylists(): List<PlaylistUi>
 
     suspend fun localTracks(): List<TrackUi>
+
+    /** 本地音乐目录页；[folderId] 为 `null` 时返回入口根页。目录树只保留有歌曲的路径。 */
+    suspend fun localFolder(folderId: String? = null): LocalFolderPageUi = LocalFolderPageUi()
+
+    /** 显式刷新本地库前使宿主侧目录缓存失效。 */
+    fun invalidateLocalCache() = Unit
 
     suspend fun downloadedTracks(): List<TrackUi>
 

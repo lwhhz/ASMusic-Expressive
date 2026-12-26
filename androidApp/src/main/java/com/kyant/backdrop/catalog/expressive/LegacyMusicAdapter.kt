@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.asAndroidBitmap
+import com.asmusic.expressive.ui.local.LocalFolderTrack
+import com.asmusic.expressive.ui.local.LocalFolderTree
 import com.asmusic.expressive.ui.port.AccountUi
 import com.asmusic.expressive.ui.port.AccountsPort
 import com.asmusic.expressive.ui.port.ArtistUi
@@ -34,6 +36,7 @@ import com.asmusic.expressive.ui.port.ImportInputRecognitionUi
 import com.asmusic.expressive.ui.port.ImportSaveRequestUi
 import com.asmusic.expressive.ui.port.InteractiveImportFlowPort
 import com.asmusic.expressive.ui.port.LibraryPort
+import com.asmusic.expressive.ui.port.LocalFolderPageUi
 import com.asmusic.expressive.ui.port.LyricsPort
 import com.asmusic.expressive.ui.port.LyricsUi
 import com.asmusic.expressive.ui.port.MotionModeUi
@@ -944,6 +947,8 @@ class LegacyMusicAdapter(
     // region library / lyrics / accounts
     private val libraryPort =
         object : LibraryPort {
+            private var localFolderTree: LocalFolderTree? = null
+
             override suspend fun personalPlaylists(): List<PlaylistUi> =
                 safe(emptyList()) { bridge.personalPlaylists() }
                     .filterNot { it.kind == PlaylistKind.Liked || it.name.contains("喜欢的音乐") }
@@ -1102,7 +1107,30 @@ class LegacyMusicAdapter(
                 return safe(false) { bridge.reorderOnlinePlaylist(playlistId, ids) }
             }
 
-            override suspend fun localTracks(): List<TrackUi> = safe(emptyList()) { bridge.scanLocalMusic() }.map { it.toUi() }
+            override suspend fun localTracks(): List<TrackUi> = localFolder(null).allTracks
+
+            override suspend fun localFolder(folderId: String?): LocalFolderPageUi {
+                val tree =
+                    localFolderTree
+                        ?: safe<LocalFolderTree?>(null) {
+                            val songs = bridge.scanLocalMusic().filter { it.platform == MusicPlatform.Local }
+                            LocalFolderTree.build(
+                                songs.map { song ->
+                                    LocalFolderTrack(
+                                        volumeId = song.localVolumeId.ifBlank { "local" },
+                                        volumeLabel = song.localVolumeLabel.ifBlank { "本地存储" },
+                                        folderSegments = song.localFolder.split('/').filter { it.isNotBlank() },
+                                        track = song.toUi(),
+                                    )
+                                },
+                            )
+                        }?.also { localFolderTree = it }
+                return tree?.page(folderId) ?: LocalFolderPageUi()
+            }
+
+            override fun invalidateLocalCache() {
+                localFolderTree = null
+            }
 
             override suspend fun downloadedTracks(): List<TrackUi> =
                 safe(emptyList()) { bridge.scanDownloadedMusic() }

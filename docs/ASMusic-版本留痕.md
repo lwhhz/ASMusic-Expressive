@@ -289,3 +289,7 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 55. Explayer 1.4.7-pre.1 公开预发布
 
 - 2026-12-27：发布 1.4.7-pre.1（`versionCode` 101）公开预发布，包含本地歌曲被外部删除后刷新残留修复与本地歌曲识别完善；全量门禁通过（expressive-ui 36/225、androidApp 77/429，0 失败），ktlint、`verifyExpressiveBoundary`、`:androidApp:assembleRelease` 通过；产物 `dist/Explayer-1.4.7-pre.1-arm64.apk` 24,286,645 B、SHA-256 `893b17bd56a07e5efb67839f2bb87c7b219582e9dfcd9d733f0d09c8ea9b0138`，`zipalign` 与 v2 / v3 签名验证通过，证书沿用 1.4.0–1.4.6；推送 `origin main` 与 tag `v1.4.7-pre.1` 并创建公开 Pre-release：https://github.com/lwhhz/Explayer/releases/tag/v1.4.7-pre.1 ，上传 APK、源码快照与 `SHA256SUMS.txt`，最新正式版仍为 1.4.6；按要求不推真机，待确认后转正。详见 Redesign 文档第 75 节。
+
+## 56. Explayer 1.4.8-pre.1 公开预发布
+
+- 2026-12-27：在 1.4.7-pre.1（101）基础上逐项交付第 1 项「本地音乐按目录浏览」，`versionCode` 102。新增目录树纯逻辑与目录页：只保留有歌目录路径、子目录递归计数、单卷/多卷入口、直属歌曲与子树播放、面包屑与返回；扫描保留存储卷与相对目录，刷新使目录缓存失效。全量门禁通过（expressive-ui 38/230、androidApp 77/431，0 失败），ktlint、`verifyExpressiveBoundary`、`:androidApp:assembleRelease` 通过；产物 `dist/Explayer-1.4.8-pre.1-arm64.apk` 24,294,517 B、SHA-256 `7c1f38eadd8db59124c32f91bb1a0e3c99c450e954f4de48c1202706de476970`，`zipalign` 与 v2 / v3 签名验证通过，证书与 1.4.0–1.4.7 一致；发布时指定真机未连接 adb，未执行覆盖安装；推送 `origin main` 与 tag `v1.4.8-pre.1` 并创建公开 Pre-release。详见 Redesign 文档第 76 节。

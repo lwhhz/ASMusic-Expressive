@@ -3,6 +3,8 @@ package com.asmusic.expressive.ui.port
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.graphics.ImageBitmap
 import com.asmusic.expressive.ui.folder.FolderPlaylistCapabilities
+import com.asmusic.expressive.ui.local.LocalFolderTrack
+import com.asmusic.expressive.ui.local.LocalFolderTree
 import com.asmusic.expressive.ui.registry.PlaylistCapabilityIds
 import com.asmusic.expressive.ui.registry.PlaylistOriginIds
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -522,6 +524,30 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
                         isLocal = true,
                     )
                 }
+
+            override suspend fun localFolder(folderId: String?): LocalFolderPageUi =
+                LocalFolderTree
+                    .build(
+                        seed.tracks.take(4).mapIndexed { index, track ->
+                            LocalFolderTrack(
+                                volumeId = "primary",
+                                volumeLabel = "内部存储",
+                                folderSegments =
+                                    when (index) {
+                                        0, 1 -> listOf("音乐", "夜航")
+                                        2 -> listOf("音乐", "城市切片")
+                                        else -> emptyList()
+                                    },
+                                track =
+                                    track.copy(
+                                        key = "local:${track.key}",
+                                        platformId = "local",
+                                        platformLabel = "本地",
+                                        isLocal = true,
+                                    ),
+                            )
+                        },
+                    ).page(folderId)
 
             override suspend fun downloadedTracks() =
                 seed.tracks

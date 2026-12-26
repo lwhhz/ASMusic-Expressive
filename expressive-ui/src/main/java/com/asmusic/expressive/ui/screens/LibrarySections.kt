@@ -144,31 +144,29 @@ private fun LazyListScope.localSection(scope: LibrarySectionScope) {
     if (!data.hasPermission) {
         item(key = "local-permission") { LocalPermissionCard(onRequest = controller::requestLocalPermission) }
     }
-    if (data.localTracks.isNotEmpty()) {
-        item(key = "local-tracks-title") {
+    val root = data.localRoot
+    if (data.hasPermission && root.totalSongCount > 0) {
+        item(key = "local-folders-header") {
             SectionHeader(
-                title = "本地歌曲",
+                title = root.title.ifBlank { "本地音乐" },
                 actionLabel = "播放全部",
-                onAction = { controller.playAll(data.localTracks) },
+                onAction = { controller.playAll(root.allTracks) },
             )
         }
-        items(data.localTracks, key = { "local-${it.key}" }) { track ->
-            val current = state.player.current?.key == track.key
-            TrackRow(
-                track = track,
-                isCurrent = current,
-                isPlaying = current && state.player.isPlaying,
-                onClick = { controller.playFrom(data.localTracks, track) },
-            )
-        }
+        localFolderItems(
+            page = root,
+            keyPrefix = "local-root",
+            controller = controller,
+            state = state,
+            emptyTitle = "没有找到本地音乐",
+            emptyBody = "设备里暂时没有可扫描的音频文件。",
+        )
     }
-    if (data.localTracks.isEmpty()) {
+    if (data.hasPermission && root.totalSongCount == 0) {
         item(key = "local-empty") {
             EmptyBlock(
                 title = "没有找到本地音乐",
-                body = if (data.hasPermission) "设备里暂时没有可扫描的音频文件。" else "允许访问本地音乐后，会自动扫描设备中的音频。",
-                actionLabel = if (data.hasPermission) null else "允许访问",
-                onAction = if (data.hasPermission) null else controller::requestLocalPermission,
+                body = "设备里暂时没有可扫描的音频文件。",
             )
         }
     }

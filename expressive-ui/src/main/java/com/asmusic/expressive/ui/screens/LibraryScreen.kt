@@ -46,14 +46,16 @@ private suspend fun loadLibrary(library: LibraryPort): LibrarySectionData =
         val liked = async { library.likedTracks() }
         val recent = async { library.recentTracks() }
         val localPlaylists = async { library.localPlaylists() }
-        val localTracks = async { library.localTracks() }
+        val localRoot = async { library.localFolder(null) }
         val downloaded = async { library.downloadedTracks() }
+        val root = localRoot.await()
         LibrarySectionData(
             playlists = playlists.await(),
             liked = liked.await(),
             recent = recent.await(),
             localPlaylists = localPlaylists.await(),
-            localTracks = localTracks.await(),
+            localTracks = root.allTracks,
+            localRoot = root,
             downloaded = downloaded.await(),
             hasPermission = library.hasLocalPermission(),
         )

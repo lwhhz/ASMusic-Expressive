@@ -67,6 +67,10 @@ data class Song(
     val artistId: Long = 0L,
     /** All credited artists, in Netease order. */
     val artists: List<ArtistBrief> = emptyList(),
+    /** 本地扫描歌曲所在存储卷与相对目录（展示用，保留大小写）。 */
+    val localVolumeId: String = "",
+    val localVolumeLabel: String = "",
+    val localFolder: String = "",
 ) {
     val durationText: String
         get() {

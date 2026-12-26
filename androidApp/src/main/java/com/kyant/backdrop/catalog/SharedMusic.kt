@@ -101,7 +101,7 @@ internal class SharedMusic(
                     try {
                         resolver
                             .query(
-                                collection,
+                                collection.uri,
                                 columns.toTypedArray(),
                                 selection,
                                 null,
@@ -109,14 +109,22 @@ internal class SharedMusic(
                             )?.use { cursor ->
                                 while (cursor.moveToNext()) {
                                     currentCoroutineContext().ensureActive()
-                                    val uri = ContentUris.withAppendedId(collection, cursor.number("_id")).toString()
+                                    val uri = ContentUris.withAppendedId(collection.uri, cursor.number("_id")).toString()
                                     val displayName =
                                         cursor.text("_display_name") ?: cursor.text("title") ?: "未知曲目"
+                                    val dataPath = if (modern) null else cursor.text("_data")
                                     val legacyFile =
                                         if (modern) {
                                             null
                                         } else {
-                                            cursor.text("_data")?.let { Uri.fromFile(File(it)).toString() }
+                                            dataPath?.let { Uri.fromFile(File(it)).toString() }
+                                        }
+                                    val relativePath = if (modern) cursor.text("relative_path") else null
+                                    val folder =
+                                        if (modern) {
+                                            normalizeLocalFolder(relativePath)
+                                        } else {
+                                            localFolderFromDataPath(dataPath)
                                         }
                                     val rawTrack = cursor.number("track")
                                     val row =
@@ -134,9 +142,12 @@ internal class SharedMusic(
                                             sizeBytes = cursor.number("_size"),
                                             isMusic = cursor.number("is_music") != 0L,
                                             mimeType = cursor.text("mime_type"),
-                                            relativePath = if (modern) cursor.text("relative_path") else null,
-                                            dataPath = if (modern) null else cursor.text("_data"),
+                                            relativePath = relativePath,
+                                            dataPath = dataPath,
                                             downloaded = uri in downloads || (legacyFile != null && legacyFile in downloads),
+                                            volumeId = collection.volumeId,
+                                            volumeLabel = collection.volumeLabel,
+                                            folder = folder,
                                         )
                                     resolveLocalTrack(
                                         row = row,
@@ -156,13 +167,42 @@ internal class SharedMusic(
             songs.sortedWith(compareBy<Song> { it.name.lowercase(Locale.ROOT) }.thenBy { it.id })
         }
 
-    private fun audioCollections(): List<Uri> {
-        if (Build.VERSION.SDK_INT < 29) return listOf(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
+    private data class LocalAudioCollection(
+        val volumeId: String,
+        val volumeLabel: String,
+        val uri: Uri,
+    )
+
+    private fun audioCollections(): List<LocalAudioCollection> {
+        if (Build.VERSION.SDK_INT < 29) {
+            return listOf(
+                LocalAudioCollection(
+                    volumeId = "primary",
+                    volumeLabel = "内部存储",
+                    uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                ),
+            )
+        }
+        val primary = MediaStore.VOLUME_EXTERNAL_PRIMARY
         val volumes =
-            runCatching { MediaStore.getExternalVolumeNames(app) }.getOrDefault(emptySet())
-        return volumes
-            .map { volume -> MediaStore.Audio.Media.getContentUri(volume) }
-            .ifEmpty { listOf(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI) }
+            runCatching { MediaStore.getExternalVolumeNames(app) }
+                .getOrDefault(emptySet())
+                .sortedWith(compareBy<String> { if (it == primary) 0 else 1 }.thenBy { it })
+                .ifEmpty { setOf(primary) }
+        val extraVolumes = volumes.filter { it != primary }
+        return volumes.map { volume ->
+            val label =
+                when {
+                    volume == primary -> "内部存储"
+                    extraVolumes.size <= 1 -> "外置存储"
+                    else -> "外置存储 ${extraVolumes.indexOf(volume) + 1}"
+                }
+            LocalAudioCollection(
+                volumeId = volume,
+                volumeLabel = label,
+                uri = MediaStore.Audio.Media.getContentUri(volume),
+            )
+        }
     }
 
     data class DownloadedLibrary(

@@ -1728,6 +1728,9 @@
       lx._asmusicReset();
       var wait = lx._asmusicNextSend();
       var sid = String(song.sourceId || song.songmid || song.hash || song.id);
+      var sourceName = song.source || 'wy';
+      var qqMedia = song.strMediaMid || (sourceName === 'tx' ? song.platformExtra : '') || '';
+      var kgAlbumAudio = song.albumAudioId || (sourceName === 'kg' ? song.platformExtra : '') || '';
       var info = {
         songmid: sid,
         songId: sid,
@@ -1741,6 +1744,11 @@
         interval: String(Math.floor(Number(song.duration || 0) / 1000)),
         img: song.cover || '',
         hash: sid,
+        strMediaMid: qqMedia,
+        mediaId: song.mediaId || qqMedia,
+        albumAudioId: kgAlbumAudio,
+        album_audio_id: kgAlbumAudio,
+        platformExtra: song.platformExtra || '',
         copyrightId: '',
         source: song.source || 'wy',
         type: song.source || 'wy',

@@ -276,6 +276,37 @@ class QuickJsSourceSandboxTest {
     }
 
     @Test
+    fun lxHandlerReceivesPlatformExtraIdsForQqAndKugou() =
+        runBlocking {
+            val script =
+                """
+                const { EVENT_NAMES, on } = globalThis.lx;
+                on(EVENT_NAMES.request, async (req) => {
+                  const m = req.info.musicInfo;
+                  return 'https://cdn.example.com/' + m.songmid + '-' + m.strMediaMid + '-' +
+                    m.mediaId + '-' + m.platformExtra + '-' + m.albumAudioId;
+                });
+                """.trimIndent()
+            val qq =
+                """{"id":"42","source":"tx","sourceId":"003abc","platformExtra":"003media","name":"q","artist":"a"}"""
+            val kg =
+                """{"id":"43","source":"kg","sourceId":"HASH123","platformExtra":"107","name":"k","artist":"a"}"""
+
+            suspend fun resolve(songJson: String): String? {
+                val results =
+                    QuickJsSourceResolver.resolve(
+                        sources = listOf("test-source" to script),
+                        songJson = songJson,
+                        quality = "standard",
+                    )
+                assertEquals(1, results!!.size)
+                return results.single().url
+            }
+            assertEquals("https://cdn.example.com/003abc-003media-003media-003media-", resolve(qq))
+            assertEquals("https://cdn.example.com/HASH123---107-107", resolve(kg))
+        }
+
+    @Test
     fun scriptSyntaxErrorReturnsErrorInsteadOfCrash() {
         val result = resolveSingle("on('request', () => { this is not valid js")
         assertNull(result.url)

@@ -226,10 +226,11 @@ internal class AppUpdateManager(
 
     private fun downloadApk(info: AppUpdateInfoUi): File {
         val directory = File(appContext.cacheDir, UPDATE_DIR).apply { if (!exists()) mkdirs() }
+        // 新的下载任务开始前清理历史安装包、未完成的 .part 以及遗留临时文件。
+        cleanUpdateDirectory(directory)
         val safeName = info.assetName.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val finalFile = File(directory, safeName)
         val partFile = File(directory, "$safeName.part")
-        if (partFile.exists()) partFile.delete()
         val connection = openDownloadConnection(info.downloadUrl)
         try {
             val contentLength = connection.contentLengthLong
@@ -271,6 +272,10 @@ internal class AppUpdateManager(
             }
             if (totalBytes > 0L) _state.update { it.copy(downloadedBytes = totalBytes, totalBytes = totalBytes) }
             return finalFile
+        } catch (error: Throwable) {
+            // 失败或取消时移除半成品，避免残留占用缓存空间。
+            partFile.delete()
+            throw error
         } finally {
             connection.disconnect()
         }
@@ -328,6 +333,12 @@ internal class AppUpdateManager(
         const val UPDATE_DIR = "updates"
         const val MAX_REDIRECTS = 5
     }
+}
+
+/** 清理更新下载目录中的历史安装包、未完成 .part 与临时子目录；目录不存在时直接返回。 */
+internal fun cleanUpdateDirectory(directory: File) {
+    if (!directory.exists()) return
+    directory.listFiles()?.forEach { entry -> entry.deleteRecursively() }
 }
 
 internal fun isNewerVersionName(

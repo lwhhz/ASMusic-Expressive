@@ -102,6 +102,7 @@ class StreamCandidatePolicyTest {
                 coverUrl = "https://cover/x.jpg",
                 platform = MusicPlatform.QQMusic,
                 sourceId = "003abc",
+                platformExtra = "003media",
             )
 
         val json = JSONObject(StreamCandidatePolicy.songQuery(song)!!)
@@ -110,6 +111,32 @@ class StreamCandidatePolicyTest {
         assertEquals("003abc", json.getString("sourceId"))
         assertEquals("003abc", json.getString("songmid"))
         assertEquals("003abc", json.getString("hash"))
+        assertEquals("003media", json.getString("platformExtra"))
+        assertEquals("003media", json.getString("mediaId"))
+        assertEquals("003media", json.getString("strMediaMid"))
+        assertEquals("", json.getString("albumAudioId"))
         assertEquals("https://cover/x.jpg", json.getString("cover"))
+    }
+
+    @Test
+    fun kugouQueryMapsPlatformExtraToAlbumAudioId() {
+        val song =
+            Song(
+                id = 43,
+                name = "k",
+                artist = "a",
+                album = "b",
+                platform = MusicPlatform.Kugou,
+                sourceId = "HASH123",
+                platformExtra = "107",
+            )
+
+        val json = JSONObject(StreamCandidatePolicy.songQuery(song)!!)
+
+        assertEquals("kg", json.getString("source"))
+        assertEquals("HASH123", json.getString("hash"))
+        assertEquals("107", json.getString("platformExtra"))
+        assertEquals("107", json.getString("albumAudioId"))
+        assertEquals("", json.getString("strMediaMid"))
     }
 }

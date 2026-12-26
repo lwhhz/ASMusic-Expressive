@@ -14,9 +14,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * Shared policy for stream resolution priority and Netease official fallback.
  *
  * JS sources stay the first choice for Netease; when they are absent or fail,
- * Netease songs fall back to the official player/url endpoints. QQ / Kugou use
- * built-in platform resolution first and only fall back to JS sources when the
- * user has enabled them; failure copy is reason-aware (see [PlatformStreamPolicy]).
+ * Netease songs fall back to the official player/url endpoints. QQ / Kugou audio
+ * streams never request official endpoints and are resolved only by enabled JS
+ * sources; failure copy is handled by [PlatformStreamPolicy].
  */
 internal object OfficialStreamPolicy {
     /** Total budget for one official stream resolution (all levels + legacy API). */

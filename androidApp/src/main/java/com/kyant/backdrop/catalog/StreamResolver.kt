@@ -23,8 +23,8 @@ internal data class CachedStream(
  * 2. 先查 10 分钟有效的 URL 缓存，命中且探测可用就直接复用（保留实际生效档位）；
  * 3. 网易云：在总预算内并行请求官方取流（有启用脚本时先让脚本跑一段宽限期），
  *    同时让脚本音源解析候选并并发探测，先可用者胜出，脚本失败才采用官方结果；
- * 4. QQ / 酷狗：先走内置 [PlatformStreamResolver]（只向下回退档位、仅 HTTPS），
- *    失败且用户启用了脚本时才让脚本兜底；
+ * 4. QQ / 酷狗：不请求官方音频流，仅由第三方 JS 音源解析候选地址并探测；
+ *    未启用任何 JS 音源时直接失败并提示启用音源；
  * 5. 成功结果按 歌曲 + 请求档位 + 有效期 写回缓存；失败携带具体原因返回。
  */
 internal class StreamResolver(
@@ -36,9 +36,6 @@ internal class StreamResolver(
     private val candidatesFor: suspend (songJson: String, quality: String) -> List<String>,
     private val firstPlayable: suspend (candidates: List<String>, budgetMs: Long) -> String?,
     private val officialUrl: suspend (song: Song, quality: String) -> ResolvedStream?,
-    private val platformStream: suspend (Song, String) -> StreamOutcome = { _, _ ->
-        StreamOutcome.failure(StreamFailureReason.Unavailable)
-    },
     private val now: () -> Long = { System.currentTimeMillis() },
 ) {
     suspend fun resolve(
@@ -63,7 +60,7 @@ internal class StreamResolver(
             withTimeoutOrNull<StreamOutcome>(OfficialStreamPolicy.STREAM_TOTAL_BUDGET_MS) {
                 when (song.platform) {
                     MusicPlatform.Netease -> resolveNetease(song, json, requestedQuality)
-                    MusicPlatform.QQMusic, MusicPlatform.Kugou -> resolvePlatform(song, json, requestedQuality)
+                    MusicPlatform.QQMusic, MusicPlatform.Kugou -> resolveScriptOnly(json, requestedQuality)
                     else -> StreamOutcome.failure(StreamFailureReason.Unavailable)
                 }
             } ?: StreamOutcome.failure(StreamFailureReason.Unavailable)
@@ -129,22 +126,12 @@ internal class StreamResolver(
         }
     }
 
-    /** QQ / 酷狗：内置取流优先；仅当内置失败且用户启用了脚本时才用脚本兜底。 */
-    private suspend fun resolvePlatform(
-        song: Song,
+    /** QQ / 酷狗：不请求任何官方音频流，只使用用户启用的第三方 JS 音源。 */
+    private suspend fun resolveScriptOnly(
         json: String,
         requestedQuality: String,
     ): StreamOutcome {
-        val platformOutcome =
-            try {
-                platformStream(song, requestedQuality)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                StreamOutcome.failure(StreamFailureReason.Unavailable)
-            }
-        if (platformOutcome.stream != null) return platformOutcome
-        if (!hasEnabledScripts()) return platformOutcome
+        if (!hasEnabledScripts()) return StreamOutcome.failure(StreamFailureReason.SourceRequired)
         val candidates =
             withContext(Dispatchers.IO) {
                 withTimeoutOrNull(OfficialStreamPolicy.NODE_RESOLVE_BUDGET_MS) {
@@ -156,7 +143,7 @@ internal class StreamResolver(
         return if (best != null) {
             StreamOutcome.success(best, requestedQuality)
         } else {
-            platformOutcome
+            StreamOutcome.failure(StreamFailureReason.Unavailable)
         }
     }
 

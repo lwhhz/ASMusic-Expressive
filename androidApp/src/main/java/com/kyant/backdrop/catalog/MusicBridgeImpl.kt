@@ -1844,15 +1844,6 @@ class MusicBridgeImpl(
      * callers decide whether the result is still current before applying it.
      */
 
-    private val platformStreamResolver by lazy {
-        PlatformStreamResolver(
-            ensureReady = { platform -> ensureMusicApiReady(platform) },
-            isLoggedIn = { platform -> platform in st.loggedInPlatforms },
-            kugouAuth = { kugouSession.cookieParam(config.cookieKg) },
-            firstPlayable = { candidates, budget -> streamProber.firstPlayable(candidates, budget) },
-        )
-    }
-
     private val streamResolver: StreamResolver by lazy {
         StreamResolver(
             scope = scope,
@@ -1867,7 +1858,6 @@ class MusicBridgeImpl(
                     ResolvedStream(stream.url, stream.level)
                 }
             },
-            platformStream = { song, quality -> platformStreamResolver.resolve(song, quality) },
         )
     }
 

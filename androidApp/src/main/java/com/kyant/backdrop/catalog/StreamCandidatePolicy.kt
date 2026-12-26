@@ -10,7 +10,8 @@ import org.json.JSONObject
  * - 探测结果判定：任何 2xx / 3xx 都算可用；416 表示 Range 不被支持，需要改用 HEAD 再探一次；
  * - 候选排序：丢弃空链接，按延迟升序，去重；
  * - 脚本检索协议用的歌曲 JSON：本地歌曲不需要脚本解析（返回 null）；平台内真实 ID 为空时
- *   回落到歌曲 id，并同时写入 sourceId / songmid / hash 三个字段。
+ *   回落到歌曲 id，并同时写入 sourceId / songmid / hash 三个字段；QQ 的 mediaId / strMediaMid
+ *   与酷狗的 albumAudioId 从 platformExtra 透传，供第三方 LX 音源直接取流。
  */
 internal object StreamCandidatePolicy {
     fun isAcceptableProbeCode(code: Int?): Boolean = code != null && code in 200..399
@@ -27,6 +28,9 @@ internal object StreamCandidatePolicy {
     fun songQuery(song: Song): String? {
         if (song.platform == MusicPlatform.Local) return null
         val sourceId = song.sourceId.ifBlank { song.id.toString() }
+        val platformExtra = song.platformExtra.trim()
+        val qqMediaId = if (song.platform == MusicPlatform.QQMusic) platformExtra.ifBlank { sourceId } else ""
+        val kugouAlbumAudioId = if (song.platform == MusicPlatform.Kugou) platformExtra else ""
         return JSONObject()
             .put("id", song.id)
             .put("name", song.name)
@@ -39,6 +43,10 @@ internal object StreamCandidatePolicy {
             .put("sourceId", sourceId)
             .put("songmid", sourceId)
             .put("hash", sourceId)
+            .put("platformExtra", platformExtra)
+            .put("mediaId", qqMediaId)
+            .put("strMediaMid", qqMediaId)
+            .put("albumAudioId", kugouAlbumAudioId)
             .put("albumId", song.albumId)
             .toString()
     }

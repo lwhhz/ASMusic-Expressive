@@ -16,8 +16,8 @@ android {
         applicationId = "com.explayer.app"
         minSdk = 24
         targetSdk = 37
-        versionCode = 97
-        versionName = "1.4.3"
+        versionCode = 98
+        versionName = "1.4.4"
         androidResources.localeFilters += arrayOf("en")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Node 运行时 libnode/libnode_exec 仅提供 arm64-v8a（jniLibs 下只有这一个 ABI），

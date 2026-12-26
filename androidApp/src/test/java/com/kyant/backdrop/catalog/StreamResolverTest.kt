@@ -3,12 +3,13 @@ package com.kyant.backdrop.catalog
 import com.kyant.backdrop.catalog.appstore.music.MusicPlatform
 import com.kyant.backdrop.catalog.appstore.music.Song
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 取流编排：QQ/酷狗内置优先、脚本仅兜底、网易云脚本优先+官方兜底、缓存保留实际档位。 */
+/** 取流编排：QQ/酷狗仅走已启用 JS 音源且绝不请求官方，网易云脚本优先+官方兜底，缓存保留实际档位。 */
 class StreamResolverTest {
     private fun song(
         platform: MusicPlatform,
@@ -26,17 +27,17 @@ class StreamResolverTest {
         )
 
     private class Counters {
-        var platformCalls: Int = 0
         var scriptCalls: Int = 0
         var officialCalls: Int = 0
     }
 
     @Test
-    fun qqPlatformSuccessSkipsScriptsAndCachesEffectiveLevel() =
+    fun qqUsesContractScriptsAndCachesEffectiveLevelWithoutOfficialRequests() =
         runBlocking {
             val cache = HashMap<String, CachedStream>()
             val counters = Counters()
             var now = 1_000L
+            var seenJson: JSONObject? = null
             val resolver =
                 StreamResolver(
                     scope = this,
@@ -44,69 +45,48 @@ class StreamResolverTest {
                     putCachedUrl = { key, value -> cache[key] = value },
                     isPlayable = { true },
                     hasEnabledScripts = { true },
-                    candidatesFor = { _, _ ->
+                    candidatesFor = { json, _ ->
                         counters.scriptCalls++
+                        seenJson = JSONObject(json)
                         listOf("https://js.example/q.mp3")
                     },
                     firstPlayable = { candidates, _ -> candidates.firstOrNull() },
-                    officialUrl = { _, _ -> null },
-                    platformStream = { _, _ ->
-                        counters.platformCalls++
-                        StreamOutcome.success("https://cdn.example/q.mp3", "standard")
+                    officialUrl = { _, _ ->
+                        counters.officialCalls++
+                        ResolvedStream("https://official.example/should-not-be-used.mp3", "standard")
                     },
                     now = { now },
                 )
-            val first = resolver.resolveOutcome(song(MusicPlatform.QQMusic), "exhigh")
-            assertEquals("https://cdn.example/q.mp3", first.stream?.url)
-            assertEquals("standard", first.stream?.effectiveLevel)
-            assertEquals(1, counters.platformCalls)
-            assertEquals(0, counters.scriptCalls)
+            val first = resolver.resolveOutcome(song(MusicPlatform.QQMusic, extra = "media1"), "exhigh")
+            assertEquals("https://js.example/q.mp3", first.stream?.url)
+            assertEquals("exhigh", first.stream?.effectiveLevel)
+            assertEquals(1, counters.scriptCalls)
+            assertEquals(0, counters.officialCalls)
+            val query = seenJson!!
+            assertEquals("tx", query.getString("source"))
+            assertEquals("mid1", query.getString("songmid"))
+            assertEquals("media1", query.getString("mediaId"))
+            assertEquals("media1", query.getString("strMediaMid"))
+            assertEquals("", query.getString("albumAudioId"))
             val cached = cache["1:exhigh"]
             assertNotNull(cached)
-            assertEquals("standard", cached?.effectiveLevel)
-            // 缓存命中必须保留实际生效档位（exhigh 请求回退到 128 → standard），且不重新取流。
+            assertEquals("exhigh", cached?.effectiveLevel)
+            // 缓存命中必须保留实际生效档位，且不重新取流。
             val second = resolver.resolveOutcome(song(MusicPlatform.QQMusic), "exhigh")
-            assertEquals("standard", second.stream?.effectiveLevel)
-            assertEquals(1, counters.platformCalls)
+            assertEquals("exhigh", second.stream?.effectiveLevel)
+            assertEquals(1, counters.scriptCalls)
             // 超过 10 分钟有效期后必须重新取流。
             now += StreamResolver.CACHE_TTL_MS + 1
             resolver.resolveOutcome(song(MusicPlatform.QQMusic), "exhigh")
-            assertEquals(2, counters.platformCalls)
+            assertEquals(2, counters.scriptCalls)
+            assertEquals(0, counters.officialCalls)
         }
 
     @Test
-    fun qqPlatformFailureWithoutScriptsKeepsReasonAndSkipsScripts() =
+    fun kugouUsesOnlyEnabledScriptsWithoutOfficialRequests() =
         runBlocking {
             val counters = Counters()
-            val resolver =
-                StreamResolver(
-                    scope = this,
-                    cachedUrl = { null },
-                    putCachedUrl = { _, _ -> },
-                    isPlayable = { true },
-                    hasEnabledScripts = { false },
-                    candidatesFor = { _, _ ->
-                        counters.scriptCalls++
-                        listOf("https://js.example/q.mp3")
-                    },
-                    firstPlayable = { candidates, _ -> candidates.firstOrNull() },
-                    officialUrl = { _, _ -> null },
-                    platformStream = { _, _ ->
-                        counters.platformCalls++
-                        StreamOutcome.failure(StreamFailureReason.NoPermission)
-                    },
-                )
-            val outcome = resolver.resolveOutcome(song(MusicPlatform.QQMusic), "lossless")
-            assertNull(outcome.stream)
-            assertEquals(StreamFailureReason.NoPermission, outcome.failure)
-            assertEquals(1, counters.platformCalls)
-            assertEquals(0, counters.scriptCalls)
-        }
-
-    @Test
-    fun qqPlatformFailureFallsBackToScriptsOnlyWhenEnabled() =
-        runBlocking {
-            val counters = Counters()
+            var seenJson: JSONObject? = null
             val resolver =
                 StreamResolver(
                     scope = this,
@@ -114,27 +94,64 @@ class StreamResolverTest {
                     putCachedUrl = { _, _ -> },
                     isPlayable = { true },
                     hasEnabledScripts = { true },
-                    candidatesFor = { _, _ ->
+                    candidatesFor = { json, quality ->
                         counters.scriptCalls++
-                        listOf("https://js.example/q.mp3")
+                        seenJson = JSONObject(json)
+                        assertEquals("lossless", quality)
+                        listOf("https://js.example/kg.mp3")
                     },
                     firstPlayable = { candidates, _ -> candidates.firstOrNull() },
-                    officialUrl = { _, _ -> null },
-                    platformStream = { _, _ ->
-                        counters.platformCalls++
-                        StreamOutcome.failure(StreamFailureReason.LoginExpired)
+                    officialUrl = { _, _ ->
+                        counters.officialCalls++
+                        ResolvedStream("https://official.example/kg.mp3", "lossless")
                     },
                 )
             val outcome = resolver.resolveOutcome(song(MusicPlatform.Kugou, sourceId = "HASH", extra = "107"), "lossless")
-            assertEquals("https://js.example/q.mp3", outcome.stream?.url)
+            assertEquals("https://js.example/kg.mp3", outcome.stream?.url)
             assertEquals("lossless", outcome.stream?.effectiveLevel)
-            assertEquals(1, counters.platformCalls)
             assertEquals(1, counters.scriptCalls)
+            assertEquals(0, counters.officialCalls)
+            val query = seenJson!!
+            assertEquals("kg", query.getString("source"))
+            assertEquals("HASH", query.getString("hash"))
+            assertEquals("107", query.getString("albumAudioId"))
+            assertEquals("", query.getString("strMediaMid"))
         }
 
     @Test
-    fun qqScriptFallbackFailureKeepsPlatformReason() =
+    fun qqAndKugouWithoutEnabledScriptsFailWithSourceRequiredAndNeverTouchCandidatesOrOfficial() =
         runBlocking {
+            for (platform in listOf(MusicPlatform.QQMusic, MusicPlatform.Kugou)) {
+                val counters = Counters()
+                val resolver =
+                    StreamResolver(
+                        scope = this,
+                        cachedUrl = { null },
+                        putCachedUrl = { _, _ -> },
+                        isPlayable = { true },
+                        hasEnabledScripts = { false },
+                        candidatesFor = { _, _ ->
+                            counters.scriptCalls++
+                            listOf("https://js.example/unused.mp3")
+                        },
+                        firstPlayable = { candidates, _ -> candidates.firstOrNull() },
+                        officialUrl = { _, _ ->
+                            counters.officialCalls++
+                            ResolvedStream("https://official.example/should-not-be-used.mp3", "standard")
+                        },
+                    )
+                val outcome = resolver.resolveOutcome(song(platform), "lossless")
+                assertNull(outcome.stream)
+                assertEquals(StreamFailureReason.SourceRequired, outcome.failure)
+                assertEquals(0, counters.scriptCalls)
+                assertEquals(0, counters.officialCalls)
+            }
+        }
+
+    @Test
+    fun qqScriptWithNoPlayableCandidateFailsUnavailableWithoutOfficialRequests() =
+        runBlocking {
+            val counters = Counters()
             val resolver =
                 StreamResolver(
                     scope = this,
@@ -142,14 +159,21 @@ class StreamResolverTest {
                     putCachedUrl = { _, _ -> },
                     isPlayable = { true },
                     hasEnabledScripts = { true },
-                    candidatesFor = { _, _ -> listOf("https://js.example/q.mp3") },
+                    candidatesFor = { _, _ ->
+                        counters.scriptCalls++
+                        listOf("https://js.example/dead.mp3")
+                    },
                     firstPlayable = { _, _ -> null },
-                    officialUrl = { _, _ -> null },
-                    platformStream = { _, _ -> StreamOutcome.failure(StreamFailureReason.NoPermission) },
+                    officialUrl = { _, _ ->
+                        counters.officialCalls++
+                        ResolvedStream("https://official.example/q.mp3", "standard")
+                    },
                 )
             val outcome = resolver.resolveOutcome(song(MusicPlatform.QQMusic), "standard")
             assertNull(outcome.stream)
-            assertEquals(StreamFailureReason.NoPermission, outcome.failure)
+            assertEquals(StreamFailureReason.Unavailable, outcome.failure)
+            assertEquals(1, counters.scriptCalls)
+            assertEquals(0, counters.officialCalls)
         }
 
     @Test
@@ -177,6 +201,7 @@ class StreamResolverTest {
             assertEquals("https://js.example/n.mp3", outcome.stream?.url)
             assertEquals("lossless", outcome.stream?.effectiveLevel)
             assertEquals(1, counters.scriptCalls)
+            assertEquals(0, counters.officialCalls)
         }
 
     @Test
@@ -206,33 +231,36 @@ class StreamResolverTest {
         }
 
     @Test
-    fun cachedDeadUrlTriggersFreshResolution() =
+    fun cachedDeadUrlTriggersFreshScriptResolution() =
         runBlocking {
             val cache = HashMap<String, CachedStream>()
-            var platformCalls = 0
+            val counters = Counters()
             val resolver =
                 StreamResolver(
                     scope = this,
                     cachedUrl = { cache[it] },
                     putCachedUrl = { key, value -> cache[key] = value },
                     isPlayable = { url -> !url.contains("dead") },
-                    hasEnabledScripts = { false },
-                    candidatesFor = { _, _ -> emptyList() },
-                    firstPlayable = { _, _ -> null },
-                    officialUrl = { _, _ -> null },
-                    platformStream = { _, _ ->
-                        platformCalls++
-                        if (platformCalls == 1) {
-                            StreamOutcome.success("https://cdn.example/dead.mp3", "standard")
+                    hasEnabledScripts = { true },
+                    candidatesFor = { _, _ ->
+                        counters.scriptCalls++
+                        if (counters.scriptCalls == 1) {
+                            listOf("https://cdn.example/dead.mp3")
                         } else {
-                            StreamOutcome.success("https://cdn.example/fresh.mp3", "standard")
+                            listOf("https://cdn.example/fresh.mp3")
                         }
+                    },
+                    firstPlayable = { candidates, _ -> candidates.firstOrNull() },
+                    officialUrl = { _, _ ->
+                        counters.officialCalls++
+                        ResolvedStream("https://official.example/should-not-be-used.mp3", "standard")
                     },
                 )
             val first = resolver.resolveOutcome(song(MusicPlatform.QQMusic), "standard")
             assertEquals("https://cdn.example/dead.mp3", first.stream?.url)
             val second = resolver.resolveOutcome(song(MusicPlatform.QQMusic), "standard")
             assertEquals("https://cdn.example/fresh.mp3", second.stream?.url)
-            assertEquals(2, platformCalls)
+            assertEquals(2, counters.scriptCalls)
+            assertEquals(0, counters.officialCalls)
         }
 }

@@ -266,3 +266,11 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 49. 检查更新按钮流星减速与三倍数量、1.4.3 公开预发布
 
 - 2026-12-26：调整检查更新按钮流星特效：速度降为约 0.62 倍（0.38–0.80 倍按钮高度/秒），发射率 22→66/s，粒子上限 64→192；补充三倍密度与速度上限单测。版本升至 `1.4.3`（`versionCode` 97，`README.md` 同步），全量门禁通过（expressive-ui 36/224、androidApp 78/439，0 失败）；产物 `dist/Explayer-1.4.3-arm64.apk` 24,281,817 B、SHA-256 `971d0c5bfc27194aee4074afb2cabc36b127c542d15af6c465f52828931ce5c8`，v2 / v3 签名通过；推送 `origin main` 与 tag `v1.4.3`，创建公开 Pre-release：https://github.com/lwhhz/Explayer/releases/tag/v1.4.3 （Latest 正式版仍为 1.4.2），待用户确认后转正式 Release。按要求不推真机。详见 Redesign 文档第 69 节。
+
+## 50. 1.4.3 转正、QQ/酷狗仅 JS 音源取流与更新下载清理
+
+- 2026-12-26：`v1.4.3` 已由公开 Pre-release 转为正式 Release 并设为 Latest（https://github.com/lwhhz/Explayer/releases/tag/v1.4.3 ）。QQ / 酷狗播放与下载取流改为仅依赖已启用的第三方 JS 音源，移除 `PlatformStreamResolver` / `PlatformQualityPolicy` 及 26 项旧测试，未启用音源返回 `SourceRequired`；脚本查询透传 QQ `mediaId/strMediaMid` 与酷狗 `albumAudioId`，LX `musicInfo` 同步补充字段。更新下载器每次新任务前清理 cache `updates` 旧 APK / `.part` / 临时目录，失败或取消删除半成品。全量门禁通过（expressive-ui 36/224、androidApp 76/417，0 失败），`:androidApp:assembleRelease` 通过；本轮未升版本、未发布、未推真机。详见 Redesign 文档第 70 节。
+
+## 51. Explayer 1.4.4 正式版发布
+
+- 2026-12-26：发布 1.4.4（`versionCode` 98），包含 QQ/酷狗仅 JS 音源取流与更新下载目录清理；全量门禁通过（expressive-ui 36/224、androidApp 76/417，0 失败）；产物 `dist/Explayer-1.4.4-arm64.apk` 24,277,589 B、SHA-256 `a04fc7c08cf1c1ca27c83d8dd3ad7e6235c902248da9a4576451b5e2695ba24c`，v2 / v3 签名通过；推送 `origin main` 与 tag `v1.4.4` 并创建 GitHub 正式 Release（Latest）：https://github.com/lwhhz/Explayer/releases/tag/v1.4.4 ，不推真机。详见 Redesign 文档第 71 节。

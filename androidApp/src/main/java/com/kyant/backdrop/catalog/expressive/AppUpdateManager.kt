@@ -28,6 +28,7 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.security.MessageDigest
 
 /**
@@ -40,8 +41,10 @@ internal class AppUpdateManager(
     private val currentVersionName: String = BuildConfig.VERSION_NAME,
     private val repository: String = DEFAULT_REPOSITORY,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    apiBaseUrl: String = DEFAULT_API_BASE,
 ) : AppUpdatePort {
     private val appContext = context.applicationContext
+    private val releaseApiBase = apiBaseUrl.trimEnd('/')
     private val _state = MutableStateFlow(AppUpdateStateUi())
     override val state: StateFlow<AppUpdateStateUi> = _state.asStateFlow()
 
@@ -52,13 +55,22 @@ internal class AppUpdateManager(
     override suspend fun checkForUpdate(): AppUpdateCheckResultUi =
         withContext(ioDispatcher) {
             try {
-                val info = fetchLatestRelease()
-                if (isNewerVersionName(info.versionName, currentVersionName)) {
-                    _state.update { it.copy(available = info, error = null) }
-                    AppUpdateCheckResultUi.Available(info)
+                val latest = fetchLatestRelease()
+                if (isNewerVersionName(latest.versionName, currentVersionName)) {
+                    _state.update { it.copy(available = latest, error = null) }
+                    AppUpdateCheckResultUi.Available(latest)
                 } else {
+                    val notes =
+                        if (!isNewerVersionName(currentVersionName, latest.versionName)) {
+                            latest.releaseNotes
+                        } else {
+                            fetchCurrentVersionReleaseNotes()
+                        }
                     _state.update { it.copy(available = null, error = null) }
-                    AppUpdateCheckResultUi.UpToDate
+                    AppUpdateCheckResultUi.UpToDate(
+                        versionName = currentVersionName,
+                        releaseNotes = notes,
+                    )
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -167,24 +179,7 @@ internal class AppUpdateManager(
     }
 
     private fun fetchLatestRelease(): AppUpdateInfoUi {
-        val connection =
-            (URL("https://api.github.com/repos/$repository/releases/latest").openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 12_000
-                readTimeout = 15_000
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-                setRequestProperty("User-Agent", "Explayer-Android/$currentVersionName")
-            }
-        val text =
-            try {
-                val code = connection.responseCode
-                if (code != HttpURLConnection.HTTP_OK) throw IOException("服务返回 HTTP $code")
-                connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            } finally {
-                connection.disconnect()
-            }
-        val json = JSONObject(text)
+        val json = fetchReleaseJson("$releaseApiBase/repos/$repository/releases/latest")
         if (json.optBoolean("draft") || json.optBoolean("prerelease")) {
             throw IOException("最新发布不是正式版本")
         }
@@ -209,6 +204,41 @@ internal class AppUpdateManager(
             sha256 = digest,
             releaseUrl = json.optString("html_url", ""),
         )
+    }
+
+    /** 当前安装版本比最新正式版还新（或对应 Release 不是 Latest）时，按版本标签取回它自己的更新日志。 */
+    private fun fetchCurrentVersionReleaseNotes(): String {
+        val candidates = listOf("v$currentVersionName", currentVersionName).distinct()
+        for (tag in candidates) {
+            val encoded = URLEncoder.encode(tag, Charsets.UTF_8.name()).replace("+", "%20")
+            val json =
+                runCatching {
+                    fetchReleaseJson("$releaseApiBase/repos/$repository/releases/tags/$encoded")
+                }.getOrNull() ?: continue
+            return json.optString("body", "")
+        }
+        return ""
+    }
+
+    private fun fetchReleaseJson(url: String): JSONObject {
+        val connection =
+            (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 12_000
+                readTimeout = 15_000
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                setRequestProperty("User-Agent", "Explayer-Android/$currentVersionName")
+            }
+        val text =
+            try {
+                val code = connection.responseCode
+                if (code != HttpURLConnection.HTTP_OK) throw IOException("服务返回 HTTP $code")
+                connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } finally {
+                connection.disconnect()
+            }
+        return JSONObject(text)
     }
 
     private fun selectApkAsset(assets: JSONArray?): JSONObject {
@@ -330,6 +360,7 @@ internal class AppUpdateManager(
 
     private companion object {
         const val DEFAULT_REPOSITORY = "lwhhz/Explayer"
+        const val DEFAULT_API_BASE = "https://api.github.com"
         const val UPDATE_DIR = "updates"
         const val MAX_REDIRECTS = 5
     }

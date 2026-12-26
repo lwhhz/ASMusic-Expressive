@@ -310,7 +310,7 @@ fun SettingsScreen(
                 SettingSection("关于") {
                     ActionSetting(
                         title = "关于 Explayer",
-                        description = "版本 ${settings.appVersion()} · 软件信息与检查更新",
+                        description = "版本 ${settings.appVersion()} · 软件信息与设计说明",
                         onClick = { controller.push(AppRoute.About) },
                     )
                 }

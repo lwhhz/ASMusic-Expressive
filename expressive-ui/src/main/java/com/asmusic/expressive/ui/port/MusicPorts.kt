@@ -821,7 +821,11 @@ data class AppUpdateInfoUi(
 )
 
 sealed interface AppUpdateCheckResultUi {
-    data object UpToDate : AppUpdateCheckResultUi
+    /** 当前已是最新版本时，同时带回当前版本号与对应 Release 的更新日志。 */
+    data class UpToDate(
+        val versionName: String = "",
+        val releaseNotes: String = "",
+    ) : AppUpdateCheckResultUi
 
     data class Available(
         val info: AppUpdateInfoUi,

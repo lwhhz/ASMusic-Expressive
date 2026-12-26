@@ -53,11 +53,15 @@ class AboutUpdateRobolectricTest {
         rule.mainClock.autoAdvance = false
     }
 
-    private fun openAbout(seed: FakeMusicState) {
+    private fun openProfile(seed: FakeMusicState) {
         mount(fakePorts(seed))
         waitForText("每日精选")
         rule.onNodeWithText("我的").performClick()
         waitForText("账号与登录")
+    }
+
+    private fun openAbout(seed: FakeMusicState) {
+        openProfile(seed)
         scrollAndClick("设置")
         waitForText("外观")
         rule.mainClock.autoAdvance = true
@@ -67,6 +71,13 @@ class AboutUpdateRobolectricTest {
         waitForText("软件简介")
     }
 
+    private fun scrollProfileTo(text: String) {
+        rule.mainClock.autoAdvance = true
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(text))
+        rule.mainClock.autoAdvance = false
+        waitForText(text)
+    }
+
     private fun clickUpdateButton(label: String) {
         rule.mainClock.autoAdvance = true
         rule.onNodeWithText(label).performScrollTo()
@@ -74,8 +85,17 @@ class AboutUpdateRobolectricTest {
         rule.onNodeWithText(label).performSemanticsAction(SemanticsActions.OnClick)
     }
 
+    private fun dismissChangelog() {
+        rule.mainClock.autoAdvance = true
+        rule.onNodeWithText("关闭").performClick()
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText("关闭").fetchSemanticsNodes().isEmpty()
+        }
+        rule.mainClock.autoAdvance = false
+    }
+
     @Test
-    fun settingsAboutEntryOpensAboutScreenWithAppInfo() {
+    fun settingsAboutEntryOpensAboutScreenWithAppInfoWithoutUpdateButton() {
         openAbout(FakeMusicState())
 
         assertTrue(rule.onAllNodesWithText("Explayer").fetchSemanticsNodes().isNotEmpty())
@@ -83,39 +103,63 @@ class AboutUpdateRobolectricTest {
         waitForText("技术栈")
         waitForText("设计规范")
         waitForText("参考项目")
-        rule.mainClock.autoAdvance = true
-        rule.onNodeWithText("点击检查更新").performScrollTo()
-        rule.mainClock.autoAdvance = false
-        assertTrue(rule.onAllNodesWithText("preview").fetchSemanticsNodes().isNotEmpty())
-        assertTrue(rule.onAllNodesWithText("点击检查更新").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodesWithText("点击检查更新").fetchSemanticsNodes().isEmpty())
     }
 
     @Test
-    fun checkUpdateWhenUpToDateShowsLatestState() {
+    fun profileShowsStandaloneUpdateControlBelowSettingsEntry() {
+        openProfile(FakeMusicState())
+
+        scrollProfileTo("点击检查更新")
+        assertTrue(rule.onAllNodesWithText("点击检查更新").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodesWithText("当前版本").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodesWithText("preview").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun checkUpdateWhenUpToDateShowsCurrentVersionChangelog() {
         val seed = FakeMusicState()
-        seed.updateCheckResult = AppUpdateCheckResultUi.UpToDate
-        openAbout(seed)
+        seed.updateCheckResult =
+            AppUpdateCheckResultUi.UpToDate(
+                versionName = "1.4.5",
+                releaseNotes = "当前版本更新日志：修复本地歌曲内嵌封面与播放稳定性。",
+            )
+        openProfile(seed)
+        scrollProfileTo("点击检查更新")
 
         clickUpdateButton("点击检查更新")
-        waitForText("已是最新 · 重新检查")
+        waitForText("更新日志")
+        waitForText("当前版本 1.4.5")
+        waitForText("当前版本更新日志：修复本地歌曲内嵌封面与播放稳定性。")
         assertEquals(1, seed.updateCheckCalls)
+
+        dismissChangelog()
+        waitForText("已是最新 · 重新检查")
     }
 
     @Test
-    fun availableUpdateDownloadsShowsProgressAndRequestsInstall() {
+    fun availableUpdateShowsNewVersionChangelogThenDownloads() {
         val seed = FakeMusicState()
         val info =
             AppUpdateInfoUi(
                 versionName = "1.4.2",
                 tagName = "v1.4.2",
+                releaseNotes = "新版本更新日志：新增更新日志弹窗与下载进度优化。",
                 assetName = "Explayer-1.4.2-arm64.apk",
                 downloadUrl = "https://example.com/Explayer-1.4.2-arm64.apk",
                 sizeBytes = 1000L,
             )
         seed.updateCheckResult = AppUpdateCheckResultUi.Available(info)
-        openAbout(seed)
+        openProfile(seed)
+        scrollProfileTo("点击检查更新")
 
         clickUpdateButton("点击检查更新")
+        waitForText("更新日志")
+        waitForText("新版本 1.4.2")
+        waitForText("新版本更新日志：新增更新日志弹窗与下载进度优化。")
+        assertTrue(seed.updateDownloadRequests.isEmpty())
+        dismissChangelog()
+
         waitForText("发现 1.4.2 · 点击下载")
         clickUpdateButton("发现 1.4.2 · 点击下载")
         waitForText("正在下载 0%")

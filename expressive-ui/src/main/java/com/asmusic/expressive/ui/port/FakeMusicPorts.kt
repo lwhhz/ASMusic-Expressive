@@ -48,7 +48,7 @@ class FakeMusicState {
     val scripts = MutableStateFlow<List<ScriptUi>>(emptyList())
     var scriptPickerOpened = 0
     val updateState = MutableStateFlow(AppUpdateStateUi())
-    var updateCheckResult: AppUpdateCheckResultUi = AppUpdateCheckResultUi.UpToDate
+    var updateCheckResult: AppUpdateCheckResultUi = AppUpdateCheckResultUi.UpToDate()
     var updateCheckCalls = 0
     val updateDownloadRequests = mutableListOf<AppUpdateInfoUi>()
     var updateHostResumeCalls = 0

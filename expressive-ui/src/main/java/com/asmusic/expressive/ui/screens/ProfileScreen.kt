@@ -214,6 +214,12 @@ fun ProfileScreen(
                 }
             }
         }
+        item(key = "update") {
+            UpdateControl(
+                controller = controller,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         item(key = "version") {
             Text(
                 text = "Explayer · ${controller.ports.settings.appVersion()}",

@@ -1526,6 +1526,61 @@
     return data;
   }
 
+  function lxBytesArg(value) {
+    if (typeof value === 'string') return stringToBytes(value, 'utf8');
+    if (value == null) return new Uint8Array(0);
+    if (value instanceof ArrayBuffer || value instanceof Uint8Array || ArrayBuffer.isView(value)) {
+      return toUint8Array(value);
+    }
+    return stringToBytes(String(value), 'utf8');
+  }
+
+  function lxMakeBoundary() {
+    var chars = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    var out = '----AsMusicBoundary';
+    for (var i = 0; i < 24; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
+
+  function lxSerializeFormData(formData, headers) {
+    var boundary = lxMakeBoundary();
+    var text = '';
+    var keys = Object.keys(formData || {});
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      var value = formData[key];
+      var values = Array.isArray(value) ? value : [value];
+      for (var j = 0; j < values.length; j++) {
+        var item = values[j];
+        if (item == null) continue;
+        text += '--' + boundary + '\r\n';
+        if (item && typeof item === 'object' && item.filename) {
+          var bytes = lxBytesArg(item.data !== undefined ? item.data : item.content);
+          text +=
+            'Content-Disposition: form-data; name="' +
+            String(key).replace(/"/g, '%22') +
+            '"; filename="' +
+            String(item.filename).replace(/"/g, '%22') +
+            '"\r\n';
+          if (item.contentType) text += 'Content-Type: ' + String(item.contentType) + '\r\n';
+          text += '\r\n' + bytesToString(bytes, 'latin1') + '\r\n';
+        } else {
+          text +=
+            'Content-Disposition: form-data; name="' +
+            String(key).replace(/"/g, '%22') +
+            '"\r\n\r\n' +
+            String(item) +
+            '\r\n';
+        }
+      }
+    }
+    text += '--' + boundary + '--\r\n';
+    if (!headers.has('content-type')) {
+      headers.set('Content-Type', 'multipart/form-data; boundary=' + boundary);
+    }
+    return text;
+  }
+
   var lx = {
     EVENT_NAMES: {
       request: 'request',
@@ -1551,10 +1606,21 @@
     request: function (url, options, callback) {
       var opts = options || {};
       var target = String(url || '');
-      var headers = opts.headers || {};
+      var headers = new Headers(opts.headers || {});
       var method = opts.method || 'GET';
       var body = opts.body;
-      if (
+      if (opts.form !== undefined && opts.form !== null && body === undefined) {
+        if (typeof opts.form === 'string') {
+          body = opts.form;
+        } else {
+          body = new URLSearchParams(opts.form).toString();
+        }
+        if (!headers.has('content-type')) {
+          headers.set('Content-Type', 'application/x-www-form-urlencoded;charset=UTF-8');
+        }
+      } else if (opts.formData !== undefined && opts.formData !== null && body === undefined) {
+        body = lxSerializeFormData(opts.formData, headers);
+      } else if (
         body &&
         typeof body !== 'string' &&
         !(body instanceof Uint8Array) &&
@@ -1563,12 +1629,19 @@
         !ArrayBuffer.isView(body)
       ) {
         body = JSON.stringify(body);
-        headers['Content-Type'] = headers['Content-Type'] || headers['content-type'] || 'application/json';
+        if (!headers.has('content-type')) headers.set('Content-Type', 'application/json');
+      }
+      var timeoutMs = 20000;
+      if (opts.timeout !== undefined && opts.timeout !== null) {
+        var parsedTimeout = Number(opts.timeout);
+        if (isFinite(parsedTimeout) && parsedTimeout > 0) {
+          timeoutMs = Math.min(Math.max(Math.floor(parsedTimeout), 500), 20000);
+        }
       }
       var controller = new AbortController();
       var timer = setTimeout(function () {
         controller.abort();
-      }, 20000);
+      }, timeoutMs);
       var promise = fetch(target, {
         method: method,
         headers: headers,
@@ -1601,23 +1674,103 @@
             throw err;
           }
         );
+      var cancel = function () {
+        clearTimeout(timer);
+        controller.abort();
+      };
       if (typeof callback === 'function') {
         promise.then(
           function (resp) {
-            callback(null, resp);
+            callback(null, resp, resp.body);
           },
           function (err) {
-            callback({ message: err && err.message ? err.message : String(err) }, null);
+            callback(
+              {
+                name: err && err.name ? err.name : 'RequestError',
+                message: err && err.message ? err.message : String(err)
+              },
+              null,
+              null
+            );
           }
         );
-        return;
+        return cancel;
       }
+      promise.cancel = cancel;
       return promise;
     },
-    utils: {},
-    env: { os: 'android', appVersion: '2.9.0', version: '2.9.0', isMobile: true },
+    utils: {
+      buffer: {
+        from: function (value, encoding) {
+          return Buffer.from(value, encoding);
+        },
+        bufToString: function (value, format) {
+          if (typeof value === 'string') return value;
+          return Buffer.from(value).toString(format || 'utf8');
+        }
+      },
+      crypto: {
+        md5: function (value) {
+          var bytes = lxBytesArg(value);
+          return bytesToString(digestBytes('md5', bytes), 'hex');
+        },
+        aesEncrypt: function (buffer, mode, key, iv) {
+          var dataBytes = lxBytesArg(buffer);
+          var keyBytes = lxBytesArg(key);
+          var ivBytes = lxBytesArg(iv);
+          var out = cryptoHost('aesEncrypt', {
+            data: bytesToBase64(dataBytes),
+            mode: String(mode || 'aes-128-ecb'),
+            key: bytesToBase64(keyBytes),
+            iv: bytesToBase64(ivBytes)
+          });
+          return Buffer.from(out);
+        },
+        rsaEncrypt: function (buffer, key) {
+          var dataBytes = lxBytesArg(buffer);
+          var out = cryptoHost('rsaEncrypt', {
+            data: bytesToBase64(dataBytes),
+            key: String(key == null ? '' : key)
+          });
+          return Buffer.from(out);
+        },
+        randomBytes: function (size) {
+          return randomBytes(size);
+        }
+      },
+      zlib: {
+        inflate: function (buffer) {
+          return new Promise(function (resolve, reject) {
+            try {
+              var data = bytesToBase64(lxBytesArg(buffer));
+              resolve(Buffer.from(cryptoHost('inflate', { data: data })));
+            } catch (err) {
+              reject(err);
+            }
+          });
+        },
+        deflate: function (buffer) {
+          return new Promise(function (resolve, reject) {
+            try {
+              var data = bytesToBase64(lxBytesArg(buffer));
+              resolve(Buffer.from(cryptoHost('deflate', { data: data })));
+            } catch (err) {
+              reject(err);
+            }
+          });
+        }
+      }
+    },
+    env: 'mobile',
     version: '2.9.0',
-    currentScriptInfo: {},
+    currentScriptInfo: {
+      name: '',
+      description: '',
+      version: '',
+      author: '',
+      homepage: '',
+      rawScript: ''
+    },
     _asmusicReset: function () {
       __lxSentUrl = null;
       __lxWaiter = null;

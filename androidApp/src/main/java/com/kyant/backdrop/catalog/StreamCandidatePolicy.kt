@@ -22,8 +22,22 @@ internal object StreamCandidatePolicy {
         results
             .filter { !it.url.isNullOrBlank() }
             .sortedBy { it.latencyMs }
-            .mapNotNull { it.url }
+            .mapNotNull { it.url?.let(::normalizeStreamUrl) }
+            .filter { it.isNotBlank() }
             .distinct()
+
+    /**
+     * 第三方音源（QQ / 酷狗等 CDN）经常返回 http:// 地址，而 App 全局禁止明文流量；
+     * 这些 CDN 同时支持 HTTPS，因此与官方地址一样统一升级协议，不放宽 cleartext 策略。
+     */
+    fun normalizeStreamUrl(url: String): String {
+        val trimmed = url.trim()
+        return if (trimmed.startsWith("http://", ignoreCase = true)) {
+            "https://" + trimmed.substring("http://".length)
+        } else {
+            trimmed
+        }
+    }
 
     fun songQuery(song: Song): String? {
         if (song.platform == MusicPlatform.Local) return null

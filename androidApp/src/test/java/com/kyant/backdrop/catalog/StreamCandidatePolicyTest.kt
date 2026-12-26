@@ -54,6 +54,26 @@ class StreamCandidatePolicyTest {
     }
 
     @Test
+    fun orderCandidatesUpgradesPlainHttpStreamUrlToHttps() {
+        val results =
+            listOf(
+                NodeScriptResult("a", "http://ws.stream.qqmusic.qq.com/a.mp3", null, latencyMs = 100),
+                NodeScriptResult("b", "https://ws.stream.qqmusic.qq.com/a.mp3", null, latencyMs = 200),
+                NodeScriptResult("c", "http://fsandroid.tx.kugou.com/b.mp3", null, latencyMs = 300),
+                NodeScriptResult("d", "  HTTPS://cdn.example.com/c.mp3  ", null, latencyMs = 400),
+            )
+
+        assertEquals(
+            listOf(
+                "https://ws.stream.qqmusic.qq.com/a.mp3",
+                "https://fsandroid.tx.kugou.com/b.mp3",
+                "HTTPS://cdn.example.com/c.mp3",
+            ),
+            StreamCandidatePolicy.orderCandidates(results),
+        )
+    }
+
+    @Test
     fun localSongHasNoScriptQuery() {
         val local = Song(id = 1, name = "local", artist = "a", platform = MusicPlatform.Local)
 

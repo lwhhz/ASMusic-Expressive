@@ -142,6 +142,89 @@ class QuickJsSourceSandboxTest {
     }
 
     @Test
+    fun lxProtocolCompatSupportsMobileEnvScriptInfoUtilsAndRequestOptions() {
+        val fetcher =
+            FakeFetcher {
+                SourceHttpResponse(
+                    status = 200,
+                    statusText = "OK",
+                    url = "https://api.example.com/form",
+                    headers = listOf("content-type" to "application/json"),
+                    body = """{"ok":true}""".toByteArray(),
+                )
+            }
+        val script =
+            """
+            /**
+             * @name 测试音源
+             * @description 测试描述
+             * @version 2.0.0
+             * @author tester
+             * @homepage https://example.com/source
+             */
+            const { EVENT_NAMES, request, on, utils, env, currentScriptInfo } = globalThis.lx;
+            on(EVENT_NAMES.request, async () => {
+              if (env !== 'mobile') throw new Error('env mismatch: ' + env);
+              if (
+                currentScriptInfo.name !== '测试音源' ||
+                currentScriptInfo.description !== '测试描述' ||
+                currentScriptInfo.version !== '2.0.0' ||
+                currentScriptInfo.author !== 'tester' ||
+                currentScriptInfo.homepage !== 'https://example.com/source'
+              ) {
+                throw new Error('script info mismatch');
+              }
+              if (!currentScriptInfo.rawScript || currentScriptInfo.rawScript.indexOf('@name 测试音源') < 0) {
+                throw new Error('rawScript missing');
+              }
+              if (utils.crypto.md5('abc') !== '900150983cd24fb0d6963f7d28e17f72') {
+                throw new Error('md5 mismatch');
+              }
+              const ecb = utils.crypto.aesEncrypt(Buffer.from('hello world'), 'aes-128-ecb', 'e82ckenh8dichen8', '');
+              if (Buffer.from(ecb).toString('hex') !== '5aa3f15581585a4011834699fd2472e7') {
+                throw new Error('aes ecb mismatch: ' + Buffer.from(ecb).toString('hex'));
+              }
+              const cbc = utils.crypto.aesEncrypt('hello world', 'aes-128-cbc', Buffer.from('0123456789abcdef'), Buffer.from('abcdef0123456789'));
+              if (Buffer.from(cbc).toString('hex') !== '6242beb704a47ff7ef24eefa7f75c0f4') {
+                throw new Error('aes cbc mismatch: ' + Buffer.from(cbc).toString('hex'));
+              }
+              if (utils.buffer.bufToString(utils.buffer.from('hello'), 'hex') !== '68656c6c6f') {
+                throw new Error('buffer mismatch');
+              }
+              const zipped = await utils.zlib.deflate(Buffer.from('hello zlib'));
+              const unzipped = await utils.zlib.inflate(zipped);
+              if (Buffer.from(unzipped).toString('utf8') !== 'hello zlib') {
+                throw new Error('zlib mismatch');
+              }
+              let cancelFn = null;
+              const resp = await new Promise((resolve, reject) => {
+                cancelFn = request(
+                  'https://api.example.com/form',
+                  { method: 'POST', form: { a: '1', b: '2' }, timeout: 2000 },
+                  (err, res, body) => {
+                    if (err) return reject(err);
+                    if (body !== res.body) return reject(new Error('body arg mismatch'));
+                    resolve(res);
+                  }
+                );
+              });
+              if (typeof cancelFn !== 'function') throw new Error('cancel not returned');
+              if (resp.body !== '{"ok":true}') throw new Error('unexpected body: ' + resp.body);
+              return 'https://cdn.example.com/compat.mp3';
+            });
+            """.trimIndent()
+
+        val result = resolveSingle(script, fetcher)
+        assertEquals("error=${result.error}", "https://cdn.example.com/compat.mp3", result.url)
+        assertNull(result.error)
+        val request = fetcher.requests.single()
+        assertEquals("POST", request.method)
+        assertEquals("a=1&b=2", String(request.body ?: ByteArray(0), Charsets.UTF_8))
+        val contentType = request.headers.toMap()["content-type"].orEmpty()
+        assertTrue(contentType.startsWith("application/x-www-form-urlencoded"))
+    }
+
+    @Test
     fun scriptCannotAccessNodeProcessOrFilesystemAndFetchIsRestricted() {
         val script =
             """

@@ -274,3 +274,7 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 51. Explayer 1.4.4 正式版发布
 
 - 2026-12-26：发布 1.4.4（`versionCode` 98），包含 QQ/酷狗仅 JS 音源取流与更新下载目录清理；全量门禁通过（expressive-ui 36/224、androidApp 76/417，0 失败）；产物 `dist/Explayer-1.4.4-arm64.apk` 24,277,589 B、SHA-256 `a04fc7c08cf1c1ca27c83d8dd3ad7e6235c902248da9a4576451b5e2695ba24c`，v2 / v3 签名通过；推送 `origin main` 与 tag `v1.4.4` 并创建 GitHub 正式 Release（Latest）：https://github.com/lwhhz/Explayer/releases/tag/v1.4.4 ，不推真机。详见 Redesign 文档第 71 节。
+
+## 52. Explayer 1.4.5 正式版发布
+
+- 2026-12-26：发布 1.4.5（`versionCode` 99），修复第三方 JS 音源无法取流：真机提取 9 个启用脚本并复现，定位为脚本返回的 `http://` CDN 地址被 `usesCleartextTraffic=false` 拦截（`StreamCandidatePolicy.normalizeStreamUrl` 统一升级 HTTPS 后再探测），以及 QuickJS LX 协议兼容层缺口（`lx.request` 三参回调、`lx.utils` buffer/crypto/zlib、`lx.env='mobile'`、`lx.currentScriptInfo` 注入、`form/formData/timeout/cancel` 与 Kotlin AES/RSA/zlib 宿主实现）。新增对应 QuickJS 沙箱与候选地址升级测试；全量门禁通过（expressive-ui 36/224、androidApp 76/419，0 失败），ktlint、`verifyExpressiveBoundary`、`:androidApp:assembleRelease` 通过；产物 `dist/Explayer-1.4.5-arm64.apk` 24,280,757 B、SHA-256 `f2b7e50a4ae9c6a5d8bbdac2b65b111e7469042ae48a3c54d32f8558d9a76574`，v2 / v3 签名通过；推送 `origin main` 与 tag `v1.4.5` 并创建 GitHub 正式 Release（Latest）：https://github.com/lwhhz/Explayer/releases/tag/v1.4.5 。详见 Redesign 文档第 72 节。

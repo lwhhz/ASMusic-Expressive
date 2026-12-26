@@ -23,14 +23,22 @@ import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.net.URI
+import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
 import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.Deflater
+import java.util.zip.Inflater
+import javax.crypto.Cipher
 import javax.crypto.Mac
+import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 internal data class QuickJsSandboxConfig(
@@ -217,6 +225,8 @@ internal object QuickJsSourceResolver {
                     }
 
                     js.evaluate<Any?>(bootstrap, "asmusic-bootstrap.js", false)
+                    // LX 协议要求脚本在初始化阶段即可读取 lx.currentScriptInfo（包括原始脚本内容）。
+                    js.evaluate<Any?>(scriptInfoAssignment(scriptContent), "asmusic-script-info.js", false)
                     try {
                         js.evaluate<Any?>(scriptContent, "$safeId.js", false)
                     } catch (e: QuickJsException) {
@@ -430,6 +440,45 @@ internal object QuickJsSourceResolver {
                     cryptoOk(encodeBase64(uuid))
                 }
 
+                "aesEncrypt" -> {
+                    val data = decodeBase64(payload.optString("data"), "crypto data")
+                    val key = decodeBase64(payload.optString("key"), "crypto key")
+                    val iv = decodeBase64(payload.optString("iv"), "crypto iv")
+                    val mode = payload.optString("mode", "aes-128-ecb").lowercase()
+                    val isCbc = mode.contains("cbc")
+                    val transformation = if (isCbc) "AES/CBC/PKCS5Padding" else "AES/ECB/PKCS5Padding"
+                    val cipher = Cipher.getInstance(transformation)
+                    val keySpec = SecretKeySpec(key, "AES")
+                    if (isCbc) {
+                        cipher.init(Cipher.ENCRYPT_MODE, keySpec, IvParameterSpec(iv.copyOf(16)))
+                    } else {
+                        cipher.init(Cipher.ENCRYPT_MODE, keySpec)
+                    }
+                    cryptoOk(encodeBase64(cipher.doFinal(data)))
+                }
+
+                "rsaEncrypt" -> {
+                    val data = decodeBase64(payload.optString("data"), "crypto data")
+                    val keyText = payload.optString("key")
+                    val pem =
+                        keyText
+                            .replace("-----BEGIN PUBLIC KEY-----", "")
+                            .replace("-----END PUBLIC KEY-----", "")
+                            .replace("-----BEGIN RSA PUBLIC KEY-----", "")
+                            .replace("-----END RSA PUBLIC KEY-----", "")
+                            .replace(Regex("\\s+"), "")
+                    val keyBytes = Base64.getDecoder().decode(pem)
+                    val publicKey = KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(keyBytes))
+                    val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding")
+                    cipher.init(Cipher.ENCRYPT_MODE, publicKey)
+                    cryptoOk(encodeBase64(cipher.doFinal(data)))
+                }
+
+                "inflate", "deflate" -> {
+                    val data = decodeBase64(payload.optString("data"), "crypto data")
+                    cryptoOk(encodeBase64(zlibTransform("inflate" == op, data)))
+                }
+
                 else -> {
                     throw IllegalArgumentException("unsupported crypto operation: $op")
                 }
@@ -532,6 +581,64 @@ internal object QuickJsSourceResolver {
     ): ByteArray =
         text.decodeBase64()?.toByteArray()
             ?: throw SourceFetchException("invalid $label in source sandbox")
+
+    private fun zlibTransform(
+        inflate: Boolean,
+        input: ByteArray,
+    ): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(4096)
+        if (inflate) {
+            val inflater = Inflater()
+            try {
+                inflater.setInput(input)
+                while (!inflater.finished()) {
+                    val count = inflater.inflate(buffer)
+                    if (count > 0) {
+                        output.write(buffer, 0, count)
+                    } else {
+                        if (inflater.needsInput() || inflater.needsDictionary()) break
+                    }
+                }
+            } finally {
+                inflater.end()
+            }
+        } else {
+            val deflater = Deflater()
+            try {
+                deflater.setInput(input)
+                deflater.finish()
+                while (!deflater.finished()) {
+                    val count = deflater.deflate(buffer)
+                    if (count > 0) output.write(buffer, 0, count) else break
+                }
+            } finally {
+                deflater.end()
+            }
+        }
+        return output.toByteArray()
+    }
+
+    private fun scriptInfoAssignment(scriptContent: String): String {
+        val header = scriptContent.take(8 * 1024)
+
+        fun field(name: String): String =
+            Regex("@$name\\s+([^\\r\\n*]+)")
+                .find(header)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.trim()
+                .orEmpty()
+        val info =
+            JSONObject()
+                .put("name", field("name"))
+                .put("description", field("description"))
+                .put("version", field("version"))
+                .put("author", field("author"))
+                .put("homepage", field("homepage"))
+                .put("rawScript", scriptContent)
+        return "globalThis.lx && (globalThis.lx.currentScriptInfo = $info); 0"
+    }
 
     private fun formatQuickJsError(error: QuickJsException): String {
         if (error is QuickJsInterruptedException) return "script timeout"

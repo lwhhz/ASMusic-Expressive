@@ -36,6 +36,16 @@ object SafTreeUris {
             segments[3].isNotBlank()
     }
 
+    /** 从文档 URI 还原它所属授权树的树 URI；不是 `content://authority/tree/<treeId>/document/<docId>` 时返回 null。 */
+    fun treeUriOfDocument(documentUri: String): String? {
+        val parsed = parse(documentUri) ?: return null
+        val segments = parsed.segments
+        if (segments.size < 4 || segments[0] != "tree" || segments[2] != "document" || segments[3].isBlank()) {
+            return null
+        }
+        return "content://${parsed.authority}/tree/${segments[1]}"
+    }
+
     /** [documentUri] 是否属于 [treeUri] 指向的同一棵授权树。 */
     fun isDocumentUnderTree(
         treeUri: String,

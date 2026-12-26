@@ -1,17 +1,22 @@
 package com.kyant.backdrop.catalog.expressive
 
 import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.view.View
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,7 +40,8 @@ import kotlinx.coroutines.cancel
 
 class ExpressiveActivity :
     ComponentActivity(),
-    AppHost {
+    AppHost,
+    ExternalTagEditHost {
     private lateinit var picker: ActivityResultLauncher<String>
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var systemMotionReduced by mutableStateOf(false)
@@ -53,6 +59,72 @@ class ExpressiveActivity :
         }
 
     private var folderPickCallback: ((FolderPickResult) -> Unit)? = null
+
+    private var safWriteCallback: ((Boolean) -> Unit)? = null
+    private var safWriteDocumentUri: String? = null
+    private val safWritePicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            val callback = safWriteCallback
+            val documentUri = safWriteDocumentUri
+            safWriteCallback = null
+            safWriteDocumentUri = null
+            if (uri == null || documentUri == null) {
+                callback?.invoke(false)
+                return@registerForActivityResult
+            }
+            val store = SafFolderPermissionStore(contentResolver)
+            val granted = store.takePersistableAccess(uri) && store.isDocumentWritable(documentUri)
+            callback?.invoke(granted)
+        }
+
+    override fun requestSafWriteAccess(
+        documentUri: String,
+        onResult: (Boolean) -> Unit,
+    ) {
+        if (safWriteCallback != null) {
+            onResult(false)
+            return
+        }
+        val treeUri =
+            com.asmusic.expressive.ui.folder.SafTreeUris
+                .treeUriOfDocument(documentUri)
+                ?.let(Uri::parse)
+        if (treeUri == null) {
+            onResult(false)
+            return
+        }
+        safWriteCallback = onResult
+        safWriteDocumentUri = documentUri
+        runCatching { safWritePicker.launch(treeUri) }.onFailure {
+            safWriteCallback = null
+            safWriteDocumentUri = null
+            onResult(false)
+        }
+    }
+
+    private var writeAccessCallback: ((Boolean) -> Unit)? = null
+    private var pendingLyricoCallback: ((LyricoEditOutcome) -> Unit)? = null
+    private var pendingLyricoUri: String? = null
+    private val writeAccessLauncher =
+        registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+            val callback = writeAccessCallback
+            writeAccessCallback = null
+            callback?.invoke(result.resultCode == Activity.RESULT_OK)
+        }
+    private val lyricoEditLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val callback = pendingLyricoCallback
+            val originalUri = pendingLyricoUri
+            pendingLyricoCallback = null
+            pendingLyricoUri = null
+            val outcome =
+                if (result.resultCode == Activity.RESULT_OK) {
+                    LyricoEditOutcome.Saved(result.data?.data?.toString() ?: originalUri)
+                } else {
+                    LyricoEditOutcome.Cancelled
+                }
+            callback?.invoke(outcome)
+        }
     private val folderPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             val callback = folderPickCallback
@@ -63,7 +135,7 @@ class ExpressiveActivity :
                         FolderPickResult.Cancelled
                     }
 
-                    SafFolderPermissionStore(contentResolver).takePersistableRead(uri) -> {
+                    SafFolderPermissionStore(contentResolver).takePersistableAccess(uri) -> {
                         FolderPickResult.Picked(uri.toString())
                     }
 
@@ -84,6 +156,76 @@ class ExpressiveActivity :
         runCatching { folderPicker.launch((null as Uri?)) }.onFailure {
             folderPickCallback = null
             onResult(FolderPickResult.Failed("无法打开系统文件夹选择器"))
+        }
+    }
+
+    override fun requestRecoverableWrite(
+        intentSender: IntentSender,
+        onResult: (Boolean) -> Unit,
+    ) {
+        launchWriteAccess(intentSender, onResult)
+    }
+
+    override fun requestMediaStoreWrite(
+        uri: Uri,
+        onResult: (Boolean) -> Unit,
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            onResult(false)
+            return
+        }
+        val pendingIntent =
+            runCatching { MediaStore.createWriteRequest(contentResolver, listOf(uri)) }.getOrNull()
+        if (pendingIntent == null) {
+            onResult(false)
+            return
+        }
+        launchWriteAccess(pendingIntent.intentSender, onResult)
+    }
+
+    override fun requestLegacyWritePermission(onResult: (Boolean) -> Unit) {
+        requestMediaPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) { granted -> onResult(granted) }
+    }
+
+    private fun launchWriteAccess(
+        intentSender: IntentSender,
+        onResult: (Boolean) -> Unit,
+    ) {
+        if (writeAccessCallback != null) {
+            onResult(false)
+            return
+        }
+        writeAccessCallback = onResult
+        runCatching {
+            writeAccessLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+        }.onFailure {
+            writeAccessCallback = null
+            onResult(false)
+        }
+    }
+
+    override fun launchLyricoEditor(
+        uri: Uri,
+        onResult: (LyricoEditOutcome) -> Unit,
+    ) {
+        if (pendingLyricoCallback != null) {
+            onResult(LyricoEditOutcome.Failed("外部标签编辑器正在打开，请稍候"))
+            return
+        }
+        pendingLyricoCallback = onResult
+        pendingLyricoUri = uri.toString()
+        runCatching {
+            lyricoEditLauncher.launch(LyricoContract.buildEditIntent(uri))
+        }.onFailure { error ->
+            pendingLyricoCallback = null
+            pendingLyricoUri = null
+            onResult(
+                if (error is ActivityNotFoundException) {
+                    LyricoEditOutcome.NotInstalled
+                } else {
+                    LyricoEditOutcome.Failed("无法打开 Lyrico：${error.message ?: "未知错误"}")
+                },
+            )
         }
     }
 
@@ -151,6 +293,7 @@ class ExpressiveActivity :
                 context = applicationContext,
                 scope = uiScope,
                 folderPicker = ::pickFolderTree,
+                externalTagEditHost = this,
             ).also { musicAdapter = it }
         systemMotionReduced = readSystemReduceMotion()
         setContent {

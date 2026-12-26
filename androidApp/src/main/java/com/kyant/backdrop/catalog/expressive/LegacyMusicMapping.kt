@@ -1,6 +1,7 @@
 package com.kyant.backdrop.catalog.expressive
 
 import com.asmusic.expressive.ui.folder.FolderPlaylistCapabilities
+import com.asmusic.expressive.ui.local.LocalTagEditPolicy
 import com.asmusic.expressive.ui.port.ArtistUi
 import com.asmusic.expressive.ui.port.FolderPlaylistMeta
 import com.asmusic.expressive.ui.port.ImportedPlaylistCapabilities
@@ -39,8 +40,18 @@ private fun MusicPlatform.sourceLabels(): List<String> = if (isThirdPartySource(
 internal fun Song.toExpressiveTrack(
     downloadedKeys: Set<String> = emptySet(),
     downloadedOverride: Boolean = false,
+    safDocumentAccessible: (String) -> Boolean = { false },
 ): TrackUi {
     val key = platformKey
+    val resolvedDownloaded = downloaded || downloadedOverride || downloadedKeys.contains(key)
+    val canEditLocalTags =
+        LocalTagEditPolicy.canEdit(
+            platformId = platform.id,
+            isLocal = platform == MusicPlatform.Local,
+            downloaded = resolvedDownloaded,
+            sourceId = sourceId,
+            safAccessible = safDocumentAccessible(sourceId),
+        )
     // 平台详情字段只在网易云回退到数字 ID；QQ / 酷狗必须使用平台字符串 ID。
     val resolvedAlbumSourceId =
         albumSourceId.ifBlank {
@@ -62,7 +73,7 @@ internal fun Song.toExpressiveTrack(
         albumId = albumId,
         artistId = artistId,
         isLocal = platform == MusicPlatform.Local,
-        downloaded = downloaded || downloadedOverride || downloadedKeys.contains(key),
+        downloaded = resolvedDownloaded,
         sourceLabel = if (platform.isThirdPartySource()) platform.label else "",
         sources =
             displayTags
@@ -82,6 +93,7 @@ internal fun Song.toExpressiveTrack(
         lyricist = lyricist,
         hasEmbeddedArtwork = hasEmbeddedArtwork,
         hasEmbeddedLyrics = hasEmbeddedLyrics,
+        canEditLocalTags = canEditLocalTags,
     )
 }
 

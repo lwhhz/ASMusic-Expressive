@@ -186,6 +186,18 @@ class MusicState {
     var playQueue by mutableStateOf<List<Song>>(emptyList())
     var queueIndex by mutableStateOf(0)
 
+    /**
+     * 外部标签编辑器保存后，用重新读取的同 id 歌曲替换当前曲与播放队列中的旧元数据；
+     * 只更新展示/媒体信息，不切换或重启正在播放的音频。
+     */
+    fun replaceLocalSongMetadata(updated: Song) {
+        val sameSong = { existing: Song -> existing.id == updated.id && existing.platform == updated.platform }
+        if (currentSong?.let(sameSong) == true) currentSong = updated
+        if (playQueue.any(sameSong)) {
+            playQueue = playQueue.map { if (sameSong(it)) updated else it }
+        }
+    }
+
     /** Playback order (顺序 / 循环 / 单曲 / 随机). */
     var playMode by mutableStateOf(PlayMode.LoopAll)
 

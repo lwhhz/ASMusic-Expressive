@@ -15,6 +15,7 @@ import com.asmusic.expressive.ui.port.ImportSaveRequestUi
 import com.asmusic.expressive.ui.port.ImportStageUi
 import com.asmusic.expressive.ui.port.ImportStepUi
 import com.asmusic.expressive.ui.port.InteractiveImportFlowPort
+import com.asmusic.expressive.ui.port.LocalTagEditResultUi
 import com.asmusic.expressive.ui.port.PlaybackProgress
 import com.asmusic.expressive.ui.port.PlayerUiState
 import com.asmusic.expressive.ui.port.PlaylistKindUi
@@ -235,6 +236,12 @@ class AppController(
         scope.launch {
             ports.settings.preferences.collect { preferences ->
                 _state.update { it.copy(preferences = preferences) }
+            }
+        }
+        scope.launch {
+            ports.localLibraryChanges.collect {
+                refresh()
+                showMessage("检测到本地歌曲文件变化，已刷新")
             }
         }
     }
@@ -1262,6 +1269,37 @@ class AppController(
     }
 
     private fun TrackUi.isNeteaseTrack(): Boolean = !isLocal && (platformId.isBlank() || platformId == "wy")
+
+    /** 本地歌曲外部标签编辑；动作只在 [TrackUi.canEditLocalTags] 为真时出现，控制器不按平台猜能力。 */
+    fun editLocalTags(track: TrackUi) {
+        if (!track.canEditLocalTags) return
+        val prefix = track.platformId + ":"
+        val audioUri = track.key.removePrefix(prefix).takeIf { track.key.startsWith(prefix) && it.isNotBlank() }
+        if (audioUri == null) {
+            showMessage("无法识别本地歌曲文件，暂时不能编辑标签")
+            return
+        }
+        scope.launch {
+            when (val result = ports.localTagEditor.editTag(audioUri)) {
+                LocalTagEditResultUi.Saved -> {
+                    refresh()
+                    showMessage("标签已保存，本地歌曲信息已刷新")
+                }
+
+                LocalTagEditResultUi.Cancelled -> {
+                    Unit
+                }
+
+                LocalTagEditResultUi.NotInstalled -> {
+                    showMessage("未安装 Lyrico，请先安装 Lyrico 标签编辑器后重试（replica0110.github.io/Lyrico）")
+                }
+
+                is LocalTagEditResultUi.Failed -> {
+                    showMessage(result.message)
+                }
+            }
+        }
+    }
 
     fun dismissTrackPlaylistPicker() {
         _state.update { it.copy(trackPlaylistPicker = null) }

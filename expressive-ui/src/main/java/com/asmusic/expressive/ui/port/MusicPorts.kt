@@ -57,6 +57,11 @@ data class TrackUi(
     val lyricist: String = "",
     val hasEmbeddedArtwork: Boolean = false,
     val hasEmbeddedLyrics: Boolean = false,
+    /**
+     * 本地标签外部编辑能力：仅本地扫描且文件可写的歌曲为 true；
+     * 在线歌曲、软件内下载（含历史本地化下载）与只读文件夹歌曲保持 false，动作菜单据此显隐。
+     */
+    val canEditLocalTags: Boolean = false,
 ) {
     /**
      * 评论区能力：QQ 音乐 / 酷狗上游不提供评论，界面不显示入口且数据层不发起请求；
@@ -964,6 +969,32 @@ interface ArtworkPort {
     suspend fun palette(url: String): List<Int>?
 }
 
+/** 调用外部标签编辑器的结果；界面只按结果给出提示或刷新，不解析宿主 Intent。 */
+sealed interface LocalTagEditResultUi {
+    data object Saved : LocalTagEditResultUi
+
+    data object Cancelled : LocalTagEditResultUi
+
+    data object NotInstalled : LocalTagEditResultUi
+
+    data class Failed(
+        val message: String,
+    ) : LocalTagEditResultUi
+}
+
+/**
+ * 本地歌曲外部标签编辑端口。实现方负责取写权限、调起外部编辑器、保存后只重读该曲并刷新缓存；
+ * 界面与控制器不直接依赖具体编辑器（当前由 Android 宿主接入 Lyrico）。
+ */
+fun interface LocalTagEditorPort {
+    suspend fun editTag(audioUri: String): LocalTagEditResultUi
+
+    companion object {
+        val Unsupported: LocalTagEditorPort =
+            LocalTagEditorPort { LocalTagEditResultUi.Failed("当前环境不支持外部标签编辑") }
+    }
+}
+
 data class MusicPorts(
     val player: PlayerPort,
     val catalog: CatalogPort,
@@ -979,4 +1010,8 @@ data class MusicPorts(
     val imports: ImportFlowPort = ImportFlowPort.Unsupported,
     /** 宿主上报的瞬时提示（如本地文件不可用与自动跳过）；界面统一用 Snackbar 呈现。 */
     val messages: Flow<String> = emptyFlow(),
+    /** 宿主在外部编辑返回前台并检测到文件变化、但未走保存结果回调时发出，由控制器统一刷新。 */
+    val localLibraryChanges: Flow<Unit> = emptyFlow(),
+    /** 本地歌曲外部标签编辑端口；未接入时返回失败提示，不显示动作入口。 */
+    val localTagEditor: LocalTagEditorPort = LocalTagEditorPort.Unsupported,
 )

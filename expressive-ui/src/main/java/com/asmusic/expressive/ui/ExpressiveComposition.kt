@@ -129,6 +129,17 @@ private fun ExpressiveRegistries.registerDefaultTrackActions(controller: AppCont
                     priority = 10,
                 ),
             )
+            if (context.track.canEditLocalTags) {
+                add(
+                    TrackActionSpec(
+                        id = "edit-local-tags",
+                        label = "用 Lyrico 编辑标签",
+                        icon = Icons.Rounded.Edit,
+                        priority = 6,
+                        contentDescription = "在 Lyrico 中编辑本地歌曲标签",
+                    ),
+                )
+            }
             if ((context.localPlaylistId != null || context.onlinePlaylistId != null) && context.orderedTrackKeys.isNotEmpty()) {
                 val index = context.orderedTrackKeys.indexOf(context.track.key)
                 if (index > 0) {
@@ -163,6 +174,7 @@ private fun ExpressiveRegistries.registerDefaultTrackActions(controller: AppCont
         }
     }
     trackActions.registerHandler("add-to-playlist") { context -> controller.openAddToPlaylist(context.track) }
+    trackActions.registerHandler("edit-local-tags") { context -> controller.editLocalTags(context.track) }
     trackActions.registerHandler("move-up") { context ->
         val onlineId = context.onlinePlaylistId
         if (onlineId != null) {

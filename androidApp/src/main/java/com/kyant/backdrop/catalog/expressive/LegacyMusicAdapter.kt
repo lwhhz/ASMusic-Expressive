@@ -1,7 +1,11 @@
 package com.kyant.backdrop.catalog.expressive
 
+import android.app.RecoverableSecurityException
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import android.util.Log
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -37,6 +41,8 @@ import com.asmusic.expressive.ui.port.ImportSaveRequestUi
 import com.asmusic.expressive.ui.port.InteractiveImportFlowPort
 import com.asmusic.expressive.ui.port.LibraryPort
 import com.asmusic.expressive.ui.port.LocalFolderPageUi
+import com.asmusic.expressive.ui.port.LocalTagEditResultUi
+import com.asmusic.expressive.ui.port.LocalTagEditorPort
 import com.asmusic.expressive.ui.port.LyricsPort
 import com.asmusic.expressive.ui.port.LyricsUi
 import com.asmusic.expressive.ui.port.MotionModeUi
@@ -70,6 +76,7 @@ import com.kyant.backdrop.catalog.LocalEmbeddedArtwork
 import com.kyant.backdrop.catalog.LocalPlaybackPolicy
 import com.kyant.backdrop.catalog.LocalSidecarLyrics
 import com.kyant.backdrop.catalog.MusicRuntime
+import com.kyant.backdrop.catalog.PlaybackService
 import com.kyant.backdrop.catalog.appstore.music.AlbumBrief
 import com.kyant.backdrop.catalog.appstore.music.ArtistBrief
 import com.kyant.backdrop.catalog.appstore.music.ArtistInfo
@@ -99,6 +106,7 @@ import com.kyant.backdrop.catalog.appstore.music.ScriptInfo
 import com.kyant.backdrop.catalog.appstore.music.SelfCheckItem
 import com.kyant.backdrop.catalog.appstore.music.SelfCheckLevel
 import com.kyant.backdrop.catalog.appstore.music.Song
+import com.kyant.backdrop.catalog.appstore.music.platformKey
 import com.kyant.backdrop.catalog.appstore.music.syntheticSongId
 import com.kyant.backdrop.catalog.parseLrc
 import com.kyant.backdrop.catalog.parsePlainLyric
@@ -134,16 +142,40 @@ class LegacyMusicAdapter(
     private val folderPicker: ((FolderPickResult) -> Unit) -> Unit = { onResult ->
         onResult(FolderPickResult.Failed("当前环境不支持选择文件夹"))
     },
+    private val externalTagEditHost: ExternalTagEditHost = ExternalTagEditHost.Unsupported,
 ) {
     private val appContext = context.applicationContext
     private val state: MusicState = bridge.state
 
     /** 把旧的 `state.toast` 瞬时提示转给 Expressive 界面的 Snackbar。 */
     private val bridgeMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    /** 外部编辑返回前台但未走保存结果时，用来通知控制器统一刷新本地库。 */
+    private val localLibraryChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    private class PendingExternalEdit(
+        val uri: String,
+        val before: LocalFileFingerprint?,
+    ) {
+        private var finished = false
+
+        @Synchronized
+        fun claim(): Boolean {
+            if (finished) return false
+            finished = true
+            return true
+        }
+    }
+
+    @Volatile
+    private var pendingExternalEdit: PendingExternalEdit? = null
     private val trackCache = ConcurrentHashMap<String, Song>()
     private val safFolderPermissions: SafFolderPermissionStore by lazy {
         SafFolderPermissionStore(appContext.contentResolver)
     }
+
+    /** 本地目录树缓存；外部标签保存后失效，下次进入本地目录按新标签重建。 */
+    private var localFolderTree: LocalFolderTree? = null
     private val expressivePrefs: SharedPreferences =
         appContext.getSharedPreferences("expressive_ui_preferences", Context.MODE_PRIVATE)
     private val updateManager: AppUpdateManager by lazy {
@@ -156,6 +188,175 @@ class LegacyMusicAdapter(
 
     internal fun onHostResume() {
         updateManager.onHostResume()
+        val pending = pendingExternalEdit ?: return
+        scope.launch {
+            val after = withContext(Dispatchers.IO) { queryLocalFileFingerprint(appContext, pending.uri) }
+            if (after == null || after == pending.before) return@launch
+            if (pendingExternalEdit !== pending || !pending.claim()) return@launch
+            refreshLocalSongAfterExternalEdit(pending.uri)
+            if (pendingExternalEdit === pending) pendingExternalEdit = null
+            localLibraryChanges.tryEmit(Unit)
+        }
+    }
+
+    /**
+     * 调起 Lyrico 外部标签编辑器：先确认可写权限（MediaStore 按系统版本申请，SAF 要求持久读写授权），
+     * 保存成功后只重读该曲并刷新目录树、本地歌单与当前播放元数据，不重启音频。
+     */
+    private suspend fun editLocalTagsExternally(uriString: String): LocalTagEditResultUi {
+        if (!uriString.startsWith("content://") && !uriString.startsWith("file://")) {
+            return LocalTagEditResultUi.Failed("仅支持编辑本地音频文件")
+        }
+        val uri = Uri.parse(uriString)
+        val before = withContext(Dispatchers.IO) { queryLocalFileFingerprint(appContext, uriString) }
+        val access = ensureLocalWriteAccess(uriString, uri)
+        if (access != null) return access
+        val pending = PendingExternalEdit(uriString, before)
+        pendingExternalEdit = pending
+        val outcome =
+            suspendCancellableCoroutine { continuation ->
+                externalTagEditHost.launchLyricoEditor(uri) { result ->
+                    if (continuation.isActive) continuation.resume(result)
+                }
+            }
+        if (outcome is LyricoEditOutcome.Saved) {
+            val returnedUri = outcome.returnedUri?.takeIf { it == uriString } ?: uriString
+            if (pending.claim()) {
+                refreshLocalSongAfterExternalEdit(returnedUri)
+            }
+            if (pendingExternalEdit === pending) pendingExternalEdit = null
+            return LocalTagEditResultUi.Saved
+        }
+        if (outcome is LyricoEditOutcome.Cancelled) {
+            // 未点保存退出：只有检测到文件大小/修改时间变化才重读，否则不打扰当前播放。
+            val changed =
+                withContext(Dispatchers.IO) {
+                    val after = queryLocalFileFingerprint(appContext, uriString)
+                    after != null && after != before
+                }
+            if (changed && pending.claim()) {
+                refreshLocalSongAfterExternalEdit(uriString)
+            } else {
+                pending.claim()
+            }
+            if (pendingExternalEdit === pending) pendingExternalEdit = null
+            return LocalTagEditResultUi.Cancelled
+        }
+        pending.claim()
+        if (pendingExternalEdit === pending) pendingExternalEdit = null
+        return when (outcome) {
+            is LyricoEditOutcome.NotInstalled -> LocalTagEditResultUi.NotInstalled
+            is LyricoEditOutcome.Failed -> LocalTagEditResultUi.Failed(outcome.message)
+        }
+    }
+
+    /** 返回 null 表示已具备写权限可以调起 Lyrico，否则返回给界面的失败/拒绝结果。 */
+    private suspend fun ensureLocalWriteAccess(
+        uriString: String,
+        uri: Uri,
+    ): LocalTagEditResultUi? {
+        if (uriString.startsWith("file://")) {
+            return if (runCatching { java.io.File(uri.path.orEmpty()).canWrite() }.getOrDefault(false)) {
+                null
+            } else {
+                LocalTagEditResultUi.Failed("该文件不可写，无法编辑标签")
+            }
+        }
+        if (isSafDocumentUri(uriString)) {
+            if (!safFolderPermissions.isDocumentWritable(uriString)) {
+                // 旧版只持久化了读权限的文件夹：先引导重新选择同一文件夹补齐读写授权。
+                val granted =
+                    awaitHostAccess { callback -> externalTagEditHost.requestSafWriteAccess(uriString, callback) }
+                if (!granted || !safFolderPermissions.isDocumentWritable(uriString)) {
+                    return LocalTagEditResultUi.Failed("未获得该文件夹的写入权限，无法编辑标签；可在文件夹歌单菜单重新授权后再试")
+                }
+            }
+            val canOpenRw =
+                withContext(Dispatchers.IO) {
+                    runCatching { appContext.contentResolver.openFileDescriptor(uri, "rw")?.close() != null }
+                        .getOrDefault(false)
+                }
+            return if (canOpenRw) null else LocalTagEditResultUi.Failed("无法以写入方式打开该文件夹歌曲，请重新授权文件夹")
+        }
+        if (!uriString.startsWith("content://media/")) {
+            return LocalTagEditResultUi.Failed("仅支持编辑本地音频文件")
+        }
+        // MediaStore：已可写直接继续；否则按系统版本申请写授权，拿不到就提示，不复制临时文件。
+        val openFailure =
+            withContext(Dispatchers.IO) {
+                runCatching { appContext.contentResolver.openFileDescriptor(uri, "rw")?.close() }.exceptionOrNull()
+            }
+        if (openFailure == null) return null
+        val granted =
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+                    awaitHostAccess { callback -> externalTagEditHost.requestMediaStoreWrite(uri, callback) }
+                }
+
+                Build.VERSION.SDK_INT == Build.VERSION_CODES.Q &&
+                    openFailure is RecoverableSecurityException -> {
+                    val sender = openFailure.userAction.actionIntent.intentSender
+                    awaitHostAccess { callback -> externalTagEditHost.requestRecoverableWrite(sender, callback) }
+                }
+
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.Q -> {
+                    awaitHostAccess { callback -> externalTagEditHost.requestLegacyWritePermission(callback) }
+                }
+
+                else -> {
+                    false
+                }
+            }
+        return if (granted) null else LocalTagEditResultUi.Failed("未获得该歌曲文件的写入授权，无法编辑标签")
+    }
+
+    private suspend fun awaitHostAccess(request: ((Boolean) -> Unit) -> Unit): Boolean =
+        suspendCancellableCoroutine { continuation ->
+            request { granted -> if (continuation.isActive) continuation.resume(granted) }
+        }
+
+    private fun isSafDocumentUri(uriString: String): Boolean =
+        com.asmusic.expressive.ui.folder.SafTreeUris
+            .isDocumentUri(uriString)
+
+    /** 在调用方协程（主线程）上完成元数据替换，确保 Compose 状态与媒体通知在主线程更新。 */
+    private suspend fun refreshLocalSongAfterExternalEdit(uri: String) {
+        val fresh = withContext(Dispatchers.IO) { refreshEditedLocalSongOnIo(uri) }
+        if (fresh != null) {
+            trackCache[fresh.platformKey] = fresh
+            state.replaceLocalSongMetadata(fresh)
+            PlaybackService.refresh(fresh)
+        }
+    }
+
+    /**
+     * 保存后重读：失效该曲的标签快照 → 重新读取标签并写回文件夹歌单条目 → 重新扫描本地库拿到该曲。
+     * 返回重新读到的本地库歌曲（不在本地库时返回 null）。调用方在 IO 线程执行。
+     */
+    private suspend fun refreshEditedLocalSongOnIo(uri: String): Song? {
+        runCatching { LocalTagStore.get(appContext).invalidate(uri) }
+        localFolderTree = null
+        refreshFolderPlaylistSong(uri)
+        return runCatching { bridge.scanLocalMusic() }
+            .getOrNull()
+            ?.firstOrNull { it.platform == MusicPlatform.Local && it.sourceId == uri }
+    }
+
+    private suspend fun refreshFolderPlaylistSong(uri: String) {
+        val playlists = runCatching { bridge.localPlaylists() }.getOrDefault(emptyList())
+        for (playlist in playlists) {
+            val old = playlist.songs.firstOrNull { it.platform == MusicPlatform.Local && it.sourceId == uri } ?: continue
+            val tags = runCatching { AndroidFolderTagReader(appContext).read(uri) }.getOrNull()
+            val fingerprint =
+                queryLocalFileFingerprint(appContext, uri)
+                    ?: LocalFileFingerprint(old.sizeBytes, old.localFileModifiedMs)
+            val updated = refreshFolderSongInPlaylist(playlist.songs, uri, tags, fingerprint) ?: continue
+            val updatedSong = updated.first { it.platform == MusicPlatform.Local && it.sourceId == uri }
+            trackCache[updatedSong.platformKey] = updatedSong
+            if (updated != playlist.songs) {
+                runCatching { bridge.replaceLocalPlaylistSongs(playlist.id, updated, playlist.metadata) }
+            }
+        }
     }
 
     private val onlineMatchesPrefs: SharedPreferences =
@@ -466,18 +667,23 @@ class LegacyMusicAdapter(
             audio = audioPort,
             imports = importsPort,
             messages = bridgeMessages,
+            localLibraryChanges = localLibraryChanges,
+            localTagEditor = LocalTagEditorPort { uri -> editLocalTagsExternally(uri) },
         )
     }
 
     // region conversion
     private fun Song.toUi(): TrackUi =
-        toExpressiveTrack(state.downloadedSongKeys)
+        toExpressiveTrack(state.downloadedSongKeys, safDocumentAccessible = safFolderPermissions::isDocumentAccessible)
             .withOnlineCoverHint(this)
             .also { trackCache[it.key] = this }
 
     private fun Song.toUi(downloadedOverride: Boolean): TrackUi =
-        toExpressiveTrack(state.downloadedSongKeys, downloadedOverride)
-            .withOnlineCoverHint(this)
+        toExpressiveTrack(
+            state.downloadedSongKeys,
+            downloadedOverride,
+            safDocumentAccessible = safFolderPermissions::isDocumentAccessible,
+        ).withOnlineCoverHint(this)
             .also { trackCache[it.key] = this }
 
     /**
@@ -957,8 +1163,6 @@ class LegacyMusicAdapter(
     // region library / lyrics / accounts
     private val libraryPort =
         object : LibraryPort {
-            private var localFolderTree: LocalFolderTree? = null
-
             override suspend fun personalPlaylists(): List<PlaylistUi> =
                 safe(emptyList()) { bridge.personalPlaylists() }
                     .filterNot { it.kind == PlaylistKind.Liked || it.name.contains("喜欢的音乐") }

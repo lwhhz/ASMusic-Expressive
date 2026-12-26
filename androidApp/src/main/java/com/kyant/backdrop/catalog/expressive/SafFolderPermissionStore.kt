@@ -34,6 +34,48 @@ internal class SafFolderPermissionStore(
             hasPersistedRead(uri.toString())
         }.getOrDefault(false)
 
+    /**
+     * 优先取得并持久化 [uri] 的读写权限（供 Lyrico 外部标签编辑写回原文件）；
+     * 提供方只给读权限时回退为只读授权，只要读授权生效就视为选目录成功。
+     */
+    fun takePersistableAccess(uri: Uri): Boolean {
+        val readWrite =
+            runCatching {
+                resolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+                hasPersistedRead(uri.toString())
+            }.getOrDefault(false)
+        return readWrite || takePersistableRead(uri)
+    }
+
+    /** 当前应用持有读写持久授权的文档树 URI；没有写授权的旧授权树不在此列。 */
+    private fun persistedWritableTrees(): List<String> =
+        runCatching {
+            resolver.persistedUriPermissions
+                .filter { it.isReadPermission && it.isWritePermission }
+                .map { it.uri.toString() }
+        }.getOrDefault(emptyList())
+
+    /**
+     * [documentUri] 是否属于当前持有持久读授权的文档树（即本地歌单可正常读取的 SAF 歌曲）。
+     * 这类歌曲在能力上允许编辑；若尚未持有写权限，调起编辑器前由宿主引导重新授权补齐。
+     */
+    fun isDocumentAccessible(documentUri: String): Boolean {
+        if (!SafTreeUris.isDocumentUri(documentUri)) return false
+        return SafTreeUris.isDocumentUnderAnyTree(documentUri, persistedReadTrees())
+    }
+
+    /**
+     * [documentUri] 是否属于当前持有持久「读 + 写」授权的文档树。
+     * 只检查持久授权状态，不打开文件；实际写入仍由系统在外部编辑器打开时校验。
+     */
+    fun isDocumentWritable(documentUri: String): Boolean {
+        if (!SafTreeUris.isDocumentUri(documentUri)) return false
+        return SafTreeUris.isDocumentUnderAnyTree(documentUri, persistedWritableTrees())
+    }
+
     /** [treeUri] 是否仍是当前应用持有的、只读可用的持久化文档树授权。 */
     fun hasPersistedRead(treeUri: String): Boolean {
         if (!SafTreeUris.isTreeUri(treeUri)) return false
@@ -65,11 +107,19 @@ internal class SafFolderPermissionStore(
     /** 释放指定文档树的持久授权；用于歌单删除或重新选择文件夹后的清理。 */
     fun release(treeUri: String) {
         if (!SafTreeUris.isTreeUri(treeUri)) return
-        runCatching {
-            resolver.releasePersistableUriPermission(
-                Uri.parse(treeUri),
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
+        val uri = Uri.parse(treeUri)
+        val readWrite =
+            runCatching {
+                resolver.releasePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+                true
+            }.getOrDefault(false)
+        if (!readWrite) {
+            runCatching {
+                resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
         }
     }
 }

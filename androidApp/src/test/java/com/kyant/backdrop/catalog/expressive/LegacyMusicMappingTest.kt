@@ -275,4 +275,46 @@ class LegacyMusicMappingTest {
         assertEquals(600L, port.words[1].durationMs)
         assertEquals("world", port.words[1].text)
     }
+
+    @Test
+    fun localTagEditCapabilityOnlyForWritableLocalScans() {
+        val mediaUri = "content://media/external/audio/media/42"
+        val treeUri = "content://com.android.externalstorage.documents/tree/primary%3AMusic"
+        val safUri = "$treeUri/document/primary%3AMusic%2Fsong.flac"
+
+        fun song(
+            platform: MusicPlatform,
+            sourceId: String,
+            downloaded: Boolean = false,
+        ) = Song(
+            id = 1L,
+            name = "Song",
+            artist = "Artist",
+            platform = platform,
+            sourceId = sourceId,
+            downloaded = downloaded,
+        )
+
+        assertTrue(song(MusicPlatform.Local, mediaUri).toExpressiveTrack().canEditLocalTags)
+        // 软件内下载（含历史本地化下载）即使平台为本地也不可编辑。
+        assertFalse(song(MusicPlatform.Local, mediaUri, downloaded = true).toExpressiveTrack().canEditLocalTags)
+        assertFalse(
+            song(MusicPlatform.Local, mediaUri).toExpressiveTrack(downloadedKeys = setOf("local:$mediaUri")).canEditLocalTags,
+        )
+        // 在线歌曲永远不可编辑。
+        assertFalse(song(MusicPlatform.Netease, "12345").toExpressiveTrack().canEditLocalTags)
+        assertFalse(song(MusicPlatform.QQMusic, "0039MnYb0qxYhV").toExpressiveTrack().canEditLocalTags)
+        // SAF 文档需要属于当前持久授权的文档树；未授权树不可编辑。
+        assertFalse(song(MusicPlatform.Local, safUri).toExpressiveTrack().canEditLocalTags)
+        assertFalse(
+            song(MusicPlatform.Local, safUri)
+                .toExpressiveTrack(safDocumentAccessible = { false })
+                .canEditLocalTags,
+        )
+        assertTrue(
+            song(MusicPlatform.Local, safUri)
+                .toExpressiveTrack(safDocumentAccessible = { it == safUri })
+                .canEditLocalTags,
+        )
+    }
 }

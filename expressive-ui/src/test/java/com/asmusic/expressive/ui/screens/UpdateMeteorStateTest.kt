@@ -18,12 +18,15 @@ class UpdateMeteorStateTest {
             repeat(8) { state.step(0.05f) }
 
             assertTrue("expected particles around the update button", state.particles.isNotEmpty())
-            assertTrue("particles should stay capped", state.particles.size <= 64)
+            assertTrue("particles should be emitted at triple density", state.particles.size >= 20)
+            assertTrue("particles should stay capped", state.particles.size <= 192)
             val centerX = rect.center.x
             val centerY = rect.center.y
             state.particles.forEach { particle ->
                 assertTrue("button meteors should stay smaller than cover meteors", particle.width < 1.6f)
                 assertTrue("button meteors should be short-tailed", particle.tailLength < 48f)
+                val speed = kotlin.math.sqrt(particle.vx * particle.vx + particle.vy * particle.vy)
+                assertTrue("button meteors should drift slower", speed <= rect.height * 0.85f)
                 val outwardDot =
                     (particle.x - centerX) * particle.vx +
                         (particle.y - centerY) * particle.vy

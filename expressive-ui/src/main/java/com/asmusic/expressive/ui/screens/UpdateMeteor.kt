@@ -103,7 +103,7 @@ internal class UpdateMeteorState {
         if (particles.size >= MAX_PARTICLES) return
         val sample = sampleRoundedRectPerimeter(buttonRect, cornerRadiusPx, Random)
         val height = min(buttonRect.width, buttonRect.height)
-        val speed = height * (0.62f + Random.nextFloat() * 0.66f)
+        val speed = height * (0.38f + Random.nextFloat() * 0.42f)
         val life = 0.46f + Random.nextFloat() * 0.42f
         val sideBias = (Random.nextFloat() - 0.5f) * 0.34f
         val tangent = Offset(-sample.normal.y, sample.normal.x)
@@ -130,8 +130,8 @@ internal class UpdateMeteorState {
 
     private companion object {
         const val TAU = (PI * 2.0).toFloat()
-        const val EMIT_RATE = 22f
-        const val MAX_PARTICLES = 64
+        const val EMIT_RATE = 66f
+        const val MAX_PARTICLES = 192
     }
 }
 

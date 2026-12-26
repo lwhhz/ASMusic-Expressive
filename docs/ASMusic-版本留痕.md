@@ -262,3 +262,7 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 ## 48. 关于页透明原图与 1.4.2 正式版发布
 
 - 2026-12-26：关于页图标改为直接展示透明底 `logo.png` 原图（无圆角底板）并放大到 184dp；桌面图标保留透明背景 adaptive + `ic_expressive_foreground`（ColorOS 下呈黑色圆角底板 + 白色徽章）；README 头图替换为无损透明 PNG `assets/readme/app-icon.png`（与 `logo.png` 同源同哈希）；版本升至 `1.4.2`（`versionCode` 96，`README.md` 同步）。全量质量门禁通过（expressive-ui 36 套件 / 224 项、androidApp 78 套件 / 439 项，0 失败）；产物 `dist/Explayer-1.4.2-arm64.apk` 24,281,817 B、SHA-256 `f556a0f5ac06cb2a335d028889d66d4c93b9e5f67ceea29d84fcb22fccf37a8c`，v2 / v3 签名校验通过，证书沿用 1.4.0 / 1.4.1；生成 `dist/Explayer-1.4.2-source.zip` 与 `SHA256SUMS.txt`，推送 `origin main` 与 tag `v1.4.2` 并创建 GitHub 正式 Release（Latest）：https://github.com/lwhhz/Explayer/releases/tag/v1.4.2 。按要求不推真机，由用户用 1.4.1 实测更新功能。详见 Redesign 文档第 68 节。
+
+## 49. 检查更新按钮流星减速与三倍数量、1.4.3 公开预发布
+
+- 2026-12-26：调整检查更新按钮流星特效：速度降为约 0.62 倍（0.38–0.80 倍按钮高度/秒），发射率 22→66/s，粒子上限 64→192；补充三倍密度与速度上限单测。版本升至 `1.4.3`（`versionCode` 97，`README.md` 同步），全量门禁通过（expressive-ui 36/224、androidApp 78/439，0 失败）；产物 `dist/Explayer-1.4.3-arm64.apk` 24,281,817 B、SHA-256 `971d0c5bfc27194aee4074afb2cabc36b127c542d15af6c465f52828931ce5c8`，v2 / v3 签名通过；推送 `origin main` 与 tag `v1.4.3`，创建公开 Pre-release：https://github.com/lwhhz/Explayer/releases/tag/v1.4.3 （Latest 正式版仍为 1.4.2），待用户确认后转正式 Release。按要求不推真机。详见 Redesign 文档第 69 节。
